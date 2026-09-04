@@ -145,6 +145,16 @@ defmodule Atelier.Chains do
     |> repo().insert()
   end
 
+  @doc "Make `version` the chain's live version."
+  @spec activate(Chain.t(), ChainVersion.t()) :: {:ok, Chain.t()} | {:error, term()}
+  def activate(%Chain{} = chain, %ChainVersion{chain_id: chain_id, id: id}) when chain_id == chain.id do
+    chain
+    |> Chain.changeset(%{active_version_id: id})
+    |> repo().update()
+  end
+
+  def activate(%Chain{}, %ChainVersion{}), do: {:error, :not_this_chain}
+
   @doc """
   Reorder a chain's steps, producing a new version.
 

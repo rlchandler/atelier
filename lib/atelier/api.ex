@@ -17,11 +17,12 @@ defmodule Atelier.API do
 
   `Atelier` and `Atelier.Test` are the two facades.
 
-  Five behaviours, because `@behaviour` names a module and hiding it behind an
+  Six behaviours, because `@behaviour` names a module and hiding it behind an
   alias would hide the compiler's "function required by behaviour X is not
   implemented" message — one of the most useful things a host gets:
   `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
-  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`.
+  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`, and
+  `Atelier.Chains.Host` — what a host adds around a chain run.
 
   Three structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition`, `Atelier.Actor`, and
@@ -52,6 +53,7 @@ defmodule Atelier.API do
     Atelier.Tools.Registry,
     Atelier.Middleware.Registry,
     Atelier.Context.Registry,
+    Atelier.Chains.Host,
     Atelier.Definition,
     Atelier.Actor,
     Atelier.Subject,

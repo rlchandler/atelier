@@ -96,6 +96,7 @@ defmodule Atelier.Runs do
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
     * `:step_position` — for a chain's step runs, which step this was
+    * `:trusted` — a host's own production run, which no refusal applies to
 
   A failure to build the request is recorded as an errored run rather than
   returned as a bare error: an attempt that failed because a required context
@@ -259,6 +260,13 @@ defmodule Atelier.Runs do
     dangerous = Tools.not_invocable(definition.tools)
 
     cond do
+      # A host's own production run — a chain worker driving the runner — is
+      # not a person at a screen, and the tools it executes are the tools
+      # production executes. The host says so by passing `trusted: true`,
+      # which nothing in the builder ever does.
+      Keyword.get(opts, :trusted, false) == true ->
+        nil
+
       not Actor.can?(actor, :execute) ->
         "running tools for real needs the execute permission"
 

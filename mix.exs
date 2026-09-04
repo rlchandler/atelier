@@ -106,7 +106,8 @@ defmodule Atelier.MixProject do
           Atelier.Runtime,
           Atelier.Tools.Registry,
           Atelier.Middleware.Registry,
-          Atelier.Context.Registry
+          Atelier.Context.Registry,
+          Atelier.Chains.Host
         ],
         "Names you write": [
           Atelier.Definition,

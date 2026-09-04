@@ -135,11 +135,7 @@ defmodule Atelier.Web.ChainShowLive do
     end
   end
 
-  defp activate(chain, version) do
-    chain
-    |> Atelier.Schema.Chain.changeset(%{active_version_id: version.id})
-    |> Atelier.Config.repo!().update()
-  end
+  defp activate(chain, version), do: Chains.activate(chain, version)
 
   defp move(order, key, "up") do
     case Enum.find_index(order, &(&1 == key)) do

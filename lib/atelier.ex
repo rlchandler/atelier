@@ -482,6 +482,9 @@ defmodule Atelier do
   @doc "Record a human verdict on a run."
   defdelegate review(run, attrs), to: Runs
 
+  @doc "A run's answer as plain text."
+  defdelegate response_text(run), to: Schema.Run
+
   @doc """
   Why this definition may not be run in this mode, or `nil` when it may.
 
@@ -795,6 +798,9 @@ defmodule Atelier do
   @doc "Record a new version of a chain."
   defdelegate create_chain_version(chain, steps, opts \\ []), to: Chains, as: :create_version
 
+  @doc "Make a chain version the live one."
+  defdelegate activate_chain_version(chain, version), to: Chains, as: :activate
+
   @doc "Reorder a chain's steps."
   defdelegate reorder_chain(chain, step_names, opts \\ []), to: Chains, as: :reorder
 
@@ -827,6 +833,9 @@ defmodule Atelier do
 
   @doc "A chain run's step runs, in order, every attempt included."
   defdelegate chain_step_runs(chain_run), to: Chains.Runner, as: :steps
+
+  @doc "Reopen a failed chain run so the next `advance_chain/2` retries its failed step."
+  defdelegate retry_chain(chain_run), to: Chains.Runner, as: :retry
 
   # ── Environments and transfer ──────────────────────────────────────────────
 

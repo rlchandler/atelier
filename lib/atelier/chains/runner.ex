@@ -63,7 +63,8 @@ defmodule Atelier.Chains.Runner do
   Open a chain run without running anything.
 
   `chain_or_version` is a chain (its live version runs) or one version.
-  Options: `:mode`, `:tool_stubs`, `:target`, `:actor`, `:label`.
+  Options: `:mode`, `:tool_stubs`, `:target`, `:actor`, `:label`, and
+  `:trusted` for a host's own production run.
   """
   @spec start(Chain.t() | ChainVersion.t(), Fixture.t() | map(), keyword()) ::
           {:ok, Run.t()} | {:error, term()}
@@ -91,7 +92,10 @@ defmodule Atelier.Chains.Runner do
           "interactions" => [],
           "approved" => false,
           "tool_stubs" => Keyword.get(opts, :tool_stubs, %{}),
-          "actor" => actor_id(opts)
+          "actor" => actor_id(opts),
+          # A host's production run: no builder refusal applies, and the host's
+          # runtime may spend. Never set from the builder.
+          "trusted" => Keyword.get(opts, :trusted, false) == true
         }
       })
       |> Runs.insert()
@@ -183,6 +187,17 @@ defmodule Atelier.Chains.Runner do
     end
   end
 
+  @doc """
+  Reopen a failed chain run so `advance/2` tries the failed step again.
+
+  What a host's job retry means: the steps already recorded stay recorded,
+  and the next advance re-attempts the one that failed. The failed attempts
+  stay on the run too.
+  """
+  @spec retry(Run.t()) :: {:ok, Run.t()} | {:error, term()}
+  def retry(%Run{status: "error"} = chain_run), do: Runs.close(chain_run, %{status: "running", error: nil})
+  def retry(%Run{} = chain_run), do: {:ok, chain_run}
+
   @doc "The step runs of a chain run, in order, every attempt included."
   @spec steps(Run.t()) :: [Run.t()]
   def steps(%Run{} = chain_run) do
@@ -273,7 +288,8 @@ defmodule Atelier.Chains.Runner do
           step_position: step["position"],
           label: step_label(step, attempts),
           target: current_target(chain_run),
-          actor: Keyword.get(opts, :actor)
+          actor: Keyword.get(opts, :actor),
+          trusted: chain_run.execution["trusted"] == true
         ]
         |> Keyword.merge(host_build_opts(chain_run, step, mode))
 
