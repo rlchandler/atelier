@@ -19,7 +19,12 @@ defmodule Atelier.Web.ChainShowLive do
 
   alias Atelier.Chains
   alias Atelier.Definitions
+  alias Atelier.Fixtures
+  alias Atelier.Subject
+  alias Atelier.Tests
   alias Atelier.Web.Paths
+  alias Atelier.Web.Testing.RunModal
+  alias Atelier.Web.Testing.Targets
 
   @impl true
   def mount(%{"chain_key" => key}, session, socket) do
@@ -27,7 +32,14 @@ defmodule Atelier.Web.ChainShowLive do
 
     {:ok,
      socket
-     |> assign(prefix: prefix, key: key, page_title: key, flash_note: nil)
+     |> assign(
+       prefix: prefix,
+       key: key,
+       page_title: key,
+       flash_note: nil,
+       actor: Atelier.Web.Router.actor_from_session(session),
+       rt: nil
+     )
      |> load()}
   end
 
@@ -36,11 +48,17 @@ defmodule Atelier.Web.ChainShowLive do
     chain = Chains.get(key)
     version = chain && Chains.active_version(key)
 
+    subject = chain && Subject.chain(chain)
+
     assign(socket,
       chain: chain,
+      subject: subject,
       version: version,
       versions: (chain && Chains.versions(chain)) || [],
-      steps: annotate(version)
+      steps: annotate(version),
+      cases: (subject && Tests.list(subject)) || [],
+      fixtures: (subject && Fixtures.list(subject)) || [],
+      last_test_run: (subject && subject |> Tests.list_runs(limit: 1) |> List.first()) || nil
     )
   end
 
@@ -77,7 +95,21 @@ defmodule Atelier.Web.ChainShowLive do
     end)
   end
 
+  # Against the live chain version, through the same dialog an agent's page
+  # opens. A chain test runs the runner production runs.
   @impl true
+  def handle_event("open_run_tests", _params, socket) do
+    {:noreply,
+     RunModal.open(socket,
+       tab: if(socket.assigns.cases == [], do: :fixture, else: :cases),
+       case_ids: Enum.map(socket.assigns.cases, & &1.id),
+       targets: Targets.for_chain(socket.assigns.chain)
+     )}
+  end
+
+  def handle_event("rt_" <> _ = event, params, socket),
+    do: RunModal.handle_event(event, params, socket)
+
   def handle_event("move", %{"agent_key" => agent_key, "direction" => direction}, socket) do
     order = Enum.map(socket.assigns.steps, & &1["agent_key"])
     moved = move(order, agent_key, direction)
@@ -140,12 +172,27 @@ defmodule Atelier.Web.ChainShowLive do
       subtitle={@chain && @chain.description}
       prefix={@prefix}
       active={:chains}
+      subject={@chain && {:chain, @key}}
     >
       <:breadcrumb>
         <a href={Paths.chains(@prefix)}>Chains</a> / {@key}
       </:breadcrumb>
 
+      <:actions>
+        <button :if={@version} phx-click="open_run_tests">Run tests</button>
+      </:actions>
+
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
+
+      <RunModal.run_modal
+        :if={@rt}
+        rt={@rt}
+        subject={@subject}
+        actor={@actor}
+        cases={@cases}
+        fixtures={@fixtures}
+        runs_href={Paths.testing(@prefix, :chain, @key, ["runs"])}
+      />
 
       <div :if={is_nil(@chain)} class="ab-card">
         <p class="ab-empty">No chain adopted under <span class="ab-mono">{@key}</span>.</p>
@@ -176,6 +223,7 @@ defmodule Atelier.Web.ChainShowLive do
               <th>Step</th>
               <th>Agent</th>
               <th>Pinned</th>
+              <th>Runs as</th>
               <th>Order</th>
             </tr>
           </thead>
@@ -197,6 +245,17 @@ defmodule Atelier.Web.ChainShowLive do
                 <span :if={step["missing?"]} class="ab-pill err">agent not adopted</span>
               </td>
               <td>
+                <span class="ab-pill mute">{step["handoff"] || "accumulate"}</span>
+                <span :if={step["gate"]} class="ab-pill warn">gate: {step["gate"]}</span>
+                <span :if={step["verify"]} class="ab-pill mute">verify: {step["verify"]}</span>
+                <span :if={step["repair"]} class="ab-pill mute">
+                  repair ×{step["repair"]["max"] || 1}{if step["repair"]["step"], do: " via #{step["repair"]["step"]}"}
+                </span>
+                <span :if={step["context"] && step["context"] != []} class="ab-mono ab-desc">
+                  needs {Enum.join(step["context"], ", ")}
+                </span>
+              </td>
+              <td>
                 <button phx-click="move" phx-value-agent_key={step["agent_key"]} phx-value-direction="up">
                   ↑
                 </button>
@@ -207,6 +266,31 @@ defmodule Atelier.Web.ChainShowLive do
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div :if={@chain} class="ab-card">
+        <h2>Testing</h2>
+        <p class="ab-desc">
+          A chain is tested end to end, through the runner production drives: a
+          fixture is the first step's input and the context every step reads, a
+          case says what has to be true of the last step's answer.
+        </p>
+        <dl class="ab-kv">
+          <dt>Fixtures</dt>
+          <dd><a href={Paths.testing(@prefix, :chain, @key, ["fixtures"])}>{length(@fixtures)} fixture(s)</a></dd>
+          <dt>Test cases</dt>
+          <dd><a href={Paths.testing(@prefix, :chain, @key, ["cases"])}>{length(@cases)} case(s)</a></dd>
+          <dt>Last suite run</dt>
+          <dd>
+            <span :if={is_nil(@last_test_run)} class="ab-empty">none yet</span>
+            <a :if={@last_test_run} href={Paths.testing(@prefix, :chain, @key, ["runs"])}>
+              <span class={"ab-pill #{if @last_test_run.failed == 0, do: "ok", else: "err"}"}>
+                {@last_test_run.passed}/{@last_test_run.total} passed
+              </span>
+              <span :if={@last_test_run.partial} class="ab-pill warn">partial</span>
+            </a>
+          </dd>
+        </dl>
       </div>
 
       <div :if={@versions != []} class="ab-card ab-scroll">

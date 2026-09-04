@@ -38,7 +38,7 @@ defmodule Atelier.Tests.Assertion do
 
   @kinds %{
     "structural" =>
-      ~w(tool_called tool_not_called tool_arguments no_error matches_output_schema turns_at_most),
+      ~w(tool_called tool_not_called tool_arguments no_error matches_output_schema turns_at_most step_completed),
     "budget" => ~w(latency_under tokens_under),
     "textual" => ~w(contains not_contains matches equals),
     "snapshot" => ~w(unchanged),
@@ -142,6 +142,18 @@ defmodule Atelier.Tests.Assertion do
           do: {:pass, "#{name} called with the expected arguments"},
           else: {:fail, "#{name} arguments differed: #{Enum.join(mismatched, ", ")}"}
     end
+  end
+
+  # A chain run records each step it completed; an agent run has no steps and
+  # cannot have completed one.
+  defp check("structural", "step_completed", %{"name" => name}, run) do
+    steps = ((run.execution || %{})["steps"] || []) |> Enum.filter(&(&1["status"] == "completed"))
+
+    if Enum.any?(steps, &(&1["name"] == name)),
+      do: {:pass, "step #{name} completed"},
+      else:
+        {:fail,
+         "step #{name} did not complete (completed: #{Enum.map_join(steps, ", ", & &1["name"])})"}
   end
 
   defp check("structural", "no_error", _config, run) do

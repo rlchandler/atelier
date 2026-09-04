@@ -87,6 +87,15 @@ defmodule Atelier.Config do
   @spec context_registry() :: module() | nil
   def context_registry, do: Application.get_env(:atelier, :context_registry)
 
+  @doc """
+  The host's `Atelier.Chains.Host` implementation, or nil.
+
+  Optional, because a chain runs without one: the runner sequences steps on
+  its own and a host only adds what production needs around them.
+  """
+  @spec chain_host() :: module() | nil
+  def chain_host, do: Application.get_env(:atelier, :chain_host)
+
   @doc "The host's `Phoenix.PubSub` server. Raises when unconfigured."
   @spec pubsub!() :: atom()
   def pubsub!, do: fetch!(:pubsub)

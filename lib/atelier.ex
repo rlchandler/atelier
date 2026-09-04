@@ -104,7 +104,8 @@ defmodule Atelier do
   ### Chains
 
   `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`, `adopt_chain/3`,
-  `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`.
+  `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`, `start_chain/3`,
+  `advance_chain/2`, `approve_chain/2`, `run_chain/3`, `chain_step_runs/1`.
 
   ### Environments and transfer
 
@@ -799,6 +800,33 @@ defmodule Atelier do
 
   @doc "The definition a chain step runs."
   defdelegate chain_step(chain_key, step_name), to: Chains, as: :step_definition
+
+  @doc """
+  Open a chain run, without running anything yet.
+
+  The same runner production drives (`Atelier.Chains.Host`) and the builder's
+  chain tests run through; see `advance_chain/2`.
+  """
+  defdelegate start_chain(chain_or_version, fixture_or_input, opts \\ []),
+    to: Chains.Runner,
+    as: :start
+
+  @doc """
+  Run a chain run's next incomplete step and return: `{:advanced, run}`,
+  `{:gated, run, step}`, `{:done, run}`, or `{:failed, run, step, reason}`.
+  """
+  defdelegate advance_chain(chain_run, opts \\ []), to: Chains.Runner, as: :advance
+
+  @doc "Record that `actor` approved a chain run past its gate."
+  defdelegate approve_chain(chain_run, actor), to: Chains.Runner, as: :approve
+
+  @doc "Run a chain to the end, or to its gate; `approve: true` approves inline."
+  defdelegate run_chain(chain_or_version, fixture_or_input, opts \\ []),
+    to: Chains.Runner,
+    as: :run
+
+  @doc "A chain run's step runs, in order, every attempt included."
+  defdelegate chain_step_runs(chain_run), to: Chains.Runner, as: :steps
 
   # ── Environments and transfer ──────────────────────────────────────────────
 

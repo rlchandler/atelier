@@ -101,12 +101,12 @@ defmodule Atelier.Tests.Runner do
     run_tool_suite(Keyword.put(opts, :tool_name, tool_name))
   end
 
-  def run_suite(subject_or_id, %Definition{} = definition, opts) do
+  def run_suite(subject_or_id, definition, opts) do
     subject = Subject.from(subject_or_id)
     population = Tests.list(subject)
     cases = select(population, Keyword.get(opts, :case_ids))
     mode = Keyword.get(opts, :mode, :live)
-    estimate = Budget.estimate(cases, mode: mode, model: definition.model["model"])
+    estimate = Budget.estimate(cases, mode: mode, model: model_of(definition))
 
     # Checked before anything runs. A suite that discovers it is over budget
     # halfway through has already spent the money it was trying not to.
@@ -137,7 +137,7 @@ defmodule Atelier.Tests.Runner do
         |> Map.merge(Atelier.Runs.target_attrs(opts))
         |> Map.merge(%{
           agent_version_id: Keyword.get(opts, :version_id),
-          definition_hash: Definition.content_hash(definition),
+          definition_hash: hash_of(definition),
           suite_revision_id: revision_id,
           started_at: started,
           finished_at: DateTime.utc_now(),
@@ -185,6 +185,15 @@ defmodule Atelier.Tests.Runner do
     end
   end
 
+  # A chain is run by its version, an agent by its definition; the suite does
+  # not care which, but the hash and the model live in different places.
+  defp hash_of(%Definition{} = definition), do: Definition.content_hash(definition)
+  defp hash_of(%{content_hash: hash}), do: hash
+  defp hash_of(_other), do: nil
+
+  defp model_of(%Definition{model: model}), do: model["model"]
+  defp model_of(_other), do: nil
+
   defp from_tool(%TestCase{} = test_case) do
     run = Invocation.run(test_case)
     assertions = Enum.map(test_case.assertions, &Assertion.evaluate(&1, run))
@@ -215,7 +224,7 @@ defmodule Atelier.Tests.Runner do
           "cassette is held for review: #{test_case.cassette_pending_detail}"
         )
 
-      Cassette.stale?(test_case, definition.model["model"]) ->
+      Cassette.stale?(test_case, model_of(definition)) ->
         not_evaluated(test_case, "cassette is stale — re-record it")
 
       true ->
@@ -297,7 +306,7 @@ defmodule Atelier.Tests.Runner do
       |> Keyword.put(:mode, TestCase.run_mode(test_case))
       |> Keyword.put(:tool_stubs, test_case.tool_stubs || %{})
 
-    case Runs.run(subject, definition, fixture, run_opts) do
+    case run_sample(subject, definition, fixture, run_opts) do
       {:ok, run} ->
         assertions = Enum.map(test_case.assertions, &Assertion.evaluate(&1, run))
 
@@ -313,6 +322,16 @@ defmodule Atelier.Tests.Runner do
         %{passed?: false, assertions: [], run_id: nil}
     end
   end
+
+  # A chain case runs the whole chain, approving its gate as it goes: the suite
+  # is the person who would have approved, and a suite that parked at a gate
+  # would never report.
+  defp run_sample(%Subject{kind: :chain}, version, fixture, run_opts) do
+    Atelier.Chains.Runner.run(version, fixture, Keyword.put(run_opts, :approve, true))
+  end
+
+  defp run_sample(subject, definition, fixture, run_opts),
+    do: Runs.run(subject, definition, fixture, run_opts)
 
   defp fixture_for(%TestCase{fixture_id: nil}), do: nil
   defp fixture_for(%TestCase{fixture_id: id}), do: Fixtures.get(id)

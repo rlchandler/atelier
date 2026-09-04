@@ -206,6 +206,22 @@ defmodule Atelier.Chains do
   end
 
   @doc """
+  The definition one step of a given version runs: its pin, or live.
+
+  The version rather than the chain, so a run against v3 of a chain resolves
+  v3's pins even after v4 was published.
+  """
+  @spec resolve_step(ChainVersion.t(), map()) :: {:ok, Definition.t()} | {:error, term()}
+  def resolve_step(%ChainVersion{}, %{"agent_key" => agent_key} = step) do
+    case step["agent_version"] do
+      nil -> live_definition(agent_key)
+      pinned -> pinned_definition(agent_key, pinned)
+    end
+  rescue
+    error -> {:error, error}
+  end
+
+  @doc """
   The definition of a chain's first step — what a chain fixture is an input to.
 
   Nil when the chain has no live version or its first step cannot be resolved,

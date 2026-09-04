@@ -158,7 +158,11 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
       with {:ok, agent} <- build(definition, Keyword.put(opts, :mode, mode)),
            {:ok, state} <- seed(definition, input, opts) do
-        callbacks = Middleware.collect_callbacks(agent.middleware)
+        # The middleware's own callbacks, plus any the caller handed over — a
+        # chain host streaming deltas, for instance.
+        callbacks =
+          List.wrap(Keyword.get(opts, :callbacks, [])) ++
+            Middleware.collect_callbacks(agent.middleware)
 
         agent
         |> Agent.execute(state,

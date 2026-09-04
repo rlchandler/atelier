@@ -29,7 +29,9 @@ defmodule Atelier.Schema.Run do
   @foreign_key_type :binary_id
   @timestamps_opts [type: :utc_datetime_usec]
 
-  @statuses ~w(pending running completed error)
+  # `interrupted` is an agent that stopped at a tool somebody has to approve;
+  # `gated` is a chain run parked at its approval step.
+  @statuses ~w(pending running completed error interrupted gated)
 
   @target_kinds ~w(draft version working contract chain_version)
 
