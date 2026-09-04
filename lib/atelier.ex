@@ -451,8 +451,17 @@ defmodule Atelier do
   @doc "One recorded run by id, or `nil`."
   defdelegate run(id), to: Runs, as: :get
 
-  @doc "The recorded runs for an agent."
-  defdelegate runs(agent_id, opts \\ []), to: Runs, as: :list
+  @doc "The recorded runs for a subject — an `Atelier.Subject`, or an agent id."
+  defdelegate runs(subject, opts \\ []), to: Runs, as: :list
+
+  @doc "One suite run with its results, or `nil`."
+  defdelegate test_run(id), to: Tests, as: :get_run
+
+  @doc "The suite runs for a subject, newest first."
+  defdelegate test_runs(subject, opts \\ []), to: Tests, as: :list_runs
+
+  @doc "The most recent result per case, keyed by case id."
+  defdelegate latest_results(test_cases), to: Tests
 
   @doc "Run a definition against several fixtures."
   defdelegate batch(agent_id, definition, fixtures, opts \\ []), to: Runs
@@ -514,8 +523,8 @@ defmodule Atelier do
 
   # ── Fixtures and tests ─────────────────────────────────────────────────────
 
-  @doc "The fixtures for an agent, or every fixture when given `nil`."
-  defdelegate fixtures(agent_key \\ nil), to: Fixtures, as: :list
+  @doc "The fixtures for a subject — an `Atelier.Subject`, or an agent id — or every fixture when given `nil`."
+  defdelegate fixtures(subject \\ nil), to: Fixtures, as: :list
 
   @doc "One fixture by id, or `nil`."
   defdelegate fixture(id), to: Fixtures, as: :get
@@ -523,19 +532,30 @@ defmodule Atelier do
   @doc "Create a fixture."
   defdelegate create_fixture(attrs), to: Fixtures, as: :create
 
+  @doc "Create a fixture for a subject."
+  defdelegate create_fixture(subject, attrs), to: Fixtures, as: :create
+
   @doc "Update a fixture."
   defdelegate update_fixture(fixture, attrs), to: Fixtures, as: :update
 
-  @doc "Delete a fixture."
-  defdelegate delete_fixture(fixture), to: Fixtures, as: :delete
+  @doc "The active cases that run against a fixture."
+  defdelegate fixture_dependents(fixture), to: Fixtures, as: :dependents
+
+  @doc """
+  Delete a fixture.
+
+  Refused with `{:error, {:in_use, cases}}` while active cases depend on it;
+  pass `retire_cases: reason` to retire them and delete anyway.
+  """
+  defdelegate delete_fixture(fixture, opts \\ []), to: Fixtures, as: :delete
 
   @doc "Turn something that really happened into a fixture."
   defdelegate fixture_from_interaction(interaction, opts \\ []),
     to: Fixtures,
     as: :from_interaction
 
-  @doc "The active test cases for an agent."
-  defdelegate test_cases(agent_key, opts \\ []), to: Tests, as: :list
+  @doc "The active test cases for a subject — an `Atelier.Subject`, or an agent id."
+  defdelegate test_cases(subject, opts \\ []), to: Tests, as: :list
 
   @doc "One test case by id, or `nil`."
   defdelegate test_case(id), to: Tests, as: :get
@@ -552,6 +572,9 @@ defmodule Atelier do
   @doc "Create a test case."
   defdelegate create_test_case(attrs), to: Tests, as: :create
 
+  @doc "Create a test case for a subject."
+  defdelegate create_test_case(subject, attrs), to: Tests, as: :create
+
   @doc "Update a test case."
   defdelegate update_test_case(test_case, attrs), to: Tests, as: :update
 
@@ -565,12 +588,13 @@ defmodule Atelier do
   defdelegate suite_revision(agent_key), to: Tests, as: :current_revision
 
   @doc """
-  Run an agent's whole suite against a definition.
+  Run a subject's suite against a definition — or, with `case_ids:`, a
+  selection of it, recorded as partial.
 
   Sequential and budget-checked before anything runs: a suite that discovers it
   is over budget halfway through has already spent the money.
   """
-  defdelegate run_suite(agent_id, definition, opts \\ []), to: Tests.Runner
+  defdelegate run_suite(subject, definition, opts \\ []), to: Tests.Runner
 
   @doc "Run every tool case."
   defdelegate run_tool_suite(opts \\ []), to: Tests.Runner
@@ -626,7 +650,10 @@ defmodule Atelier do
   @doc "The assertion kinds within a tier."
   defdelegate assertion_kinds(tier), to: Tests.Assertion, as: :kinds
 
-  @doc "How a test case runs: `:stubbed` or `:integration`."
+  @doc "The classes a case may be: `replay`, `stubbed`, `integration`."
+  defdelegate case_classes(), to: Schema.TestCase, as: :classes
+
+  @doc "How a test case runs: `:replay`, `:stubbed`, or `:integration`."
   defdelegate case_run_mode(test_case), to: Schema.TestCase, as: :run_mode
 
   @doc "Whether a case executes tools for real."

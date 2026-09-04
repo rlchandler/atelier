@@ -8,10 +8,16 @@ defmodule Atelier.Tests do
 
   **Cases come from work already being done.** `promote_run/2` turns a run you
   just did into a case, freezing its input and letting you attach assertions.
-  Authoring cases as a separate chore is how libraries stay empty.
+  Authoring a case from a fixture and an expected output is the other path, and
+  neither is the only one.
 
   **The whole library runs, not just the newest case.** A suite that checked only
-  the most recent change would be a smoke test with extra steps.
+  the most recent change would be a smoke test with extra steps. A *selection*
+  can be run while iterating, and is recorded as partial so it is never
+  mistaken for the suite.
+
+  Cases belong to a subject — an agent, a tool, or a chain — and every
+  function here that takes an agent id takes an `Atelier.Subject` too.
 
   Internal. The public API is `Atelier`.
   """
@@ -24,12 +30,18 @@ defmodule Atelier.Tests do
   alias Atelier.Config
   alias Atelier.Schema.Run
   alias Atelier.Schema.TestCase
+  alias Atelier.Schema.TestResult
+  alias Atelier.Schema.TestRun
   alias Atelier.Schema.TestSuiteRevision
+  alias Atelier.Subject
 
-  @doc "Cases for an agent, oldest first. Retired ones are omitted unless asked for."
-  @spec list(String.t(), keyword()) :: [TestCase.t()]
-  def list(agent_id, opts \\ []) do
-    query = from(c in TestCase, where: c.agent_id == ^agent_id, order_by: [asc: c.inserted_at])
+  @doc "Cases for a subject, oldest first. Retired ones are omitted unless asked for."
+  @spec list(Subject.t() | String.t(), keyword()) :: [TestCase.t()]
+  def list(subject_or_id, opts \\ []) do
+    subject = Subject.from(subject_or_id)
+
+    query =
+      from(c in TestCase, where: ^Subject.where(subject), order_by: [asc: c.inserted_at])
 
     query =
       if Keyword.get(opts, :include_retired, false),
@@ -66,9 +78,9 @@ defmodule Atelier.Tests do
   CI, never on a schedule, because a thing that executes tools on a timer is a
   thing that will one day execute them during an incident.
   """
-  @spec by_class(String.t(), :stubbed | :integration) :: [TestCase.t()]
-  def by_class(agent_id, class) do
-    agent_id
+  @spec by_class(Subject.t() | String.t(), :replay | :stubbed | :integration) :: [TestCase.t()]
+  def by_class(subject_or_id, class) do
+    subject_or_id
     |> list()
     |> Enum.filter(&(TestCase.run_mode(&1) == class))
   end
@@ -102,6 +114,15 @@ defmodule Atelier.Tests do
     |> repo().insert()
   end
 
+  @doc "Author a case for a subject: the subject's columns are filled in."
+  @spec create(Subject.t(), map()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
+  def create(%Subject{} = subject, attrs) do
+    attrs
+    |> stringify()
+    |> Map.merge(stringify(Subject.columns(subject)))
+    |> create()
+  end
+
   @doc "Update a case's assertions, sampling, or requirement."
   @spec update(TestCase.t(), map()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
   def update(%TestCase{} = test_case, attrs) do
@@ -120,15 +141,18 @@ defmodule Atelier.Tests do
   """
   @spec promote_run(Run.t(), map()) :: {:ok, TestCase.t()} | {:error, term()}
   def promote_run(%Run{} = run, attrs) do
-    create(
-      attrs
-      |> Map.new(fn {k, v} -> {to_string(k), v} end)
-      |> Map.merge(%{
-        "agent_id" => run.agent_id,
-        "fixture_id" => run.fixture_id,
-        "origin" => "promoted"
-      })
-    )
+    subject_columns =
+      case Subject.of(run) do
+        nil -> %{}
+        subject -> stringify(Subject.columns(subject))
+      end
+
+    attrs
+    |> stringify()
+    |> Map.merge(subject_columns)
+    |> Map.merge(%{"fixture_id" => run.fixture_id, "origin" => "promoted"})
+    |> Map.put_new("test_class", to_string(run.mode || "stubbed"))
+    |> create()
   end
 
   @doc """
@@ -153,35 +177,108 @@ defmodule Atelier.Tests do
   does not mint a revision per run — a revision is meant to identify a set, not a
   moment.
   """
-  @spec current_revision(String.t()) :: {:ok, TestSuiteRevision.t()} | {:error, term()}
-  def current_revision(agent_id) do
-    ids = agent_id |> list() |> Enum.map(& &1.id) |> Enum.sort()
+  @spec current_revision(Subject.t() | String.t()) ::
+          {:ok, TestSuiteRevision.t()} | {:error, term()}
+  def current_revision(subject_or_id) do
+    subject = Subject.from(subject_or_id)
+    ids = subject |> list() |> Enum.map(& &1.id) |> Enum.sort()
     hash = Atelier.Definition.content_hash(%{"cases" => ids})
 
-    case latest_revision(agent_id) do
+    case latest_revision(subject) do
       %TestSuiteRevision{content_hash: ^hash} = existing ->
         {:ok, existing}
 
       latest ->
         %TestSuiteRevision{}
-        |> TestSuiteRevision.changeset(%{
-          agent_id: agent_id,
-          revision: (latest && latest.revision + 1) || 1,
-          case_ids: ids
-        })
+        |> TestSuiteRevision.changeset(
+          Map.merge(Subject.columns(subject), %{
+            revision: (latest && latest.revision + 1) || 1,
+            case_ids: ids
+          })
+        )
         |> repo().insert()
     end
   end
 
-  defp latest_revision(agent_id) do
+  defp latest_revision(subject) do
     repo().one(
       from(r in TestSuiteRevision,
-        where: r.agent_id == ^agent_id,
+        where: ^Subject.where(subject),
         order_by: [desc: r.revision],
         limit: 1
       )
     )
   end
+
+  ## Suite runs ---------------------------------------------------------------
+
+  @doc """
+  Suite runs for a subject, newest first.
+
+  Options: `:limit`, and `:target` — `{kind, ref}` — to see only the runs
+  against one draft or one version.
+  """
+  @spec list_runs(Subject.t() | String.t(), keyword()) :: [TestRun.t()]
+  def list_runs(subject_or_id, opts \\ []) do
+    subject = Subject.from(subject_or_id)
+
+    query =
+      from(r in TestRun, where: ^Subject.where(subject), order_by: [desc: r.inserted_at])
+
+    query =
+      case Keyword.get(opts, :target) do
+        {kind, ref} ->
+          from(r in query,
+            where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref)
+          )
+
+        nil ->
+          query
+      end
+
+    query =
+      case Keyword.get(opts, :limit) do
+        nil -> query
+        limit -> from(r in query, limit: ^limit)
+      end
+
+    repo().all(query)
+  end
+
+  @doc "One suite run with its results under `:results`, or nil."
+  @spec get_run(String.t()) :: TestRun.t() | nil
+  def get_run(id) do
+    case repo().get(TestRun, id) do
+      nil -> nil
+      test_run -> Map.put(test_run, :results, results(test_run))
+    end
+  end
+
+  @doc "How each case fared in one suite run, in the order they ran."
+  @spec results(TestRun.t()) :: [TestResult.t()]
+  def results(%TestRun{id: id}) do
+    repo().all(
+      from(r in TestResult, where: r.test_run_id == ^id, order_by: [asc: r.inserted_at])
+    )
+  end
+
+  @doc "The most recent result for each of these cases, keyed by case id."
+  @spec latest_results([TestCase.t()]) :: %{String.t() => TestResult.t()}
+  def latest_results([]), do: %{}
+
+  def latest_results(cases) do
+    ids = Enum.map(cases, & &1.id)
+
+    repo().all(
+      from(r in TestResult,
+        where: r.test_case_id in ^ids,
+        order_by: [desc: r.inserted_at]
+      )
+    )
+    |> Enum.reduce(%{}, fn result, acc -> Map.put_new(acc, result.test_case_id, result) end)
+  end
+
+  defp stringify(map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
 
   defp repo, do: Config.repo!()
 end

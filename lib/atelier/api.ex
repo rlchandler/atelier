@@ -23,8 +23,9 @@ defmodule Atelier.API do
   `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
   `Atelier.Middleware.Registry`, `Atelier.Context.Registry`.
 
-  Two structs, because a pattern match names its module and Elixir has no
-  mechanism to change that: `Atelier.Definition` and `Atelier.Actor`.
+  Three structs, because a pattern match names its module and Elixir has no
+  mechanism to change that: `Atelier.Definition`, `Atelier.Actor`, and
+  `Atelier.Subject` — what a fixture, a case, or a run is about.
 
   Two macro modules, because a macro has to be imported where it expands:
   `Atelier.Router` and `Atelier.Test.Suite`.
@@ -53,6 +54,7 @@ defmodule Atelier.API do
     Atelier.Context.Registry,
     Atelier.Definition,
     Atelier.Actor,
+    Atelier.Subject,
     Atelier.Router,
     Atelier.Migration,
     Atelier.API

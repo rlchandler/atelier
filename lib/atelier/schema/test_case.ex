@@ -29,6 +29,10 @@ defmodule Atelier.Schema.TestCase do
     # everything passed.
     field(:subject, :string, default: "agent")
     field(:tool_name, :string)
+    field(:chain_id, :binary_id)
+
+    # A tool case's arguments used to live here. They now come from its
+    # fixture; this stays readable for cases written before that.
     field(:arguments, :map)
 
     field(:agent_id, :binary_id)
@@ -71,9 +75,12 @@ defmodule Atelier.Schema.TestCase do
     timestamps()
   end
 
+  @classes ~w(replay stubbed integration)
+
   @castable [
     :subject,
     :tool_name,
+    :chain_id,
     :arguments,
     :agent_id,
     :name,
@@ -102,13 +109,19 @@ defmodule Atelier.Schema.TestCase do
   The runtime mode this case's class implies.
 
   A class is not an outcome and not a request: it is what the case *is*. A
-  stubbed case runs the agent with its tools answered from the case; an
-  integration case executes them. Anything unrecognised is stubbed, because the
-  safe reading of a value nobody recognises is the one that runs nothing.
+  replay case makes one model call and runs no agent; a stubbed case runs the
+  agent with its tools answered from the case; an integration case executes
+  them. Anything unrecognised is stubbed, because the safe reading of a value
+  nobody recognises is the one that runs nothing.
   """
-  @spec run_mode(t()) :: :stubbed | :integration
+  @spec run_mode(t()) :: :replay | :stubbed | :integration
   def run_mode(%__MODULE__{test_class: "integration"}), do: :integration
+  def run_mode(%__MODULE__{test_class: "replay"}), do: :replay
   def run_mode(%__MODULE__{}), do: :stubbed
+
+  @doc "The classes a case may be."
+  @spec classes() :: [String.t()]
+  def classes, do: @classes
 
   @doc "Whether this case executes real tools."
   @spec integration?(t()) :: boolean()
@@ -119,7 +132,7 @@ defmodule Atelier.Schema.TestCase do
     test_case
     |> cast(attrs, @castable)
     |> validate_required([:name, :assertions])
-    |> validate_inclusion(:subject, ~w(agent tool))
+    |> validate_inclusion(:subject, Atelier.Subject.kinds())
     |> validate_subject()
     |> validate_inclusion(:status, @statuses)
     |> validate_inclusion(:origin, @origins)
@@ -128,6 +141,8 @@ defmodule Atelier.Schema.TestCase do
     |> validate_assertions()
     |> validate_threshold()
     |> unique_constraint([:agent_id, :name])
+    |> unique_constraint([:tool_name, :name])
+    |> unique_constraint([:chain_id, :name])
   end
 
   # A case has to name what it is about. An agent case with no agent, or a tool
@@ -138,6 +153,11 @@ defmodule Atelier.Schema.TestCase do
         if get_field(changeset, :tool_name),
           do: changeset,
           else: add_error(changeset, :tool_name, "is required for a tool case")
+
+      "chain" ->
+        if get_field(changeset, :chain_id),
+          do: changeset,
+          else: add_error(changeset, :chain_id, "is required for a chain case")
 
       _ ->
         if get_field(changeset, :agent_id),
@@ -150,6 +170,15 @@ defmodule Atelier.Schema.TestCase do
   @spec tool?(t()) :: boolean()
   def tool?(%__MODULE__{subject: "tool"}), do: true
   def tool?(%__MODULE__{}), do: false
+
+  @doc "Whether this case exercises a chain end to end."
+  @spec chain?(t()) :: boolean()
+  def chain?(%__MODULE__{subject: "chain"}), do: true
+  def chain?(%__MODULE__{}), do: false
+
+  @doc "What this case is about."
+  @spec subject(t()) :: Atelier.Subject.t() | nil
+  def subject(%__MODULE__{} = test_case), do: Atelier.Subject.of(test_case)
 
   # An assertion nobody can evaluate reports as a failure, and a suite that fails
   # for its own reasons is a suite people learn to ignore. Catch it at authoring.

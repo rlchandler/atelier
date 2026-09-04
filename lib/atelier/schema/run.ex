@@ -11,6 +11,11 @@ defmodule Atelier.Schema.Run do
   `version_id`, so a run stays readable and comparable after the version it came
   from has been superseded or retired.
 
+  A run is about a **subject** — an agent, a tool, or a chain — and records its
+  **target**: the draft, the version, the unsaved working copy, or the tool
+  contract it ran against. "What did this run" is the first thing a reader
+  asks, and a content hash alone does not answer it.
+
   Ratings and notes are the only mutable fields, and they are review, not result.
 
   Internal. The public API is `Atelier`.
@@ -26,9 +31,18 @@ defmodule Atelier.Schema.Run do
 
   @statuses ~w(pending running completed error)
 
+  @target_kinds ~w(draft version working contract chain_version)
+
   schema "atelier_runs" do
+    field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
+    field(:tool_name, :string)
+    field(:chain_id, :binary_id)
+    field(:step_position, :integer)
+
     field(:version_id, :binary_id)
+    field(:target_kind, :string)
+    field(:target_ref, :string)
     field(:definition_hash, :string)
     field(:fixture_id, :binary_id)
 
@@ -54,8 +68,14 @@ defmodule Atelier.Schema.Run do
   end
 
   @castable [
+    :subject,
     :agent_id,
+    :tool_name,
+    :chain_id,
+    :step_position,
     :version_id,
+    :target_kind,
+    :target_ref,
     :definition_hash,
     :fixture_id,
     :seq,
@@ -76,10 +96,31 @@ defmodule Atelier.Schema.Run do
   def changeset(run, attrs) do
     run
     |> cast(attrs, @castable)
-    |> validate_required([:agent_id, :seq, :status, :request])
+    |> validate_required([:subject, :seq, :status, :request])
+    |> validate_inclusion(:subject, Atelier.Subject.kinds())
     |> validate_inclusion(:status, @statuses)
+    |> validate_inclusion(:target_kind, @target_kinds)
+    |> validate_subject()
     |> unique_constraint([:agent_id, :seq])
+    |> unique_constraint([:tool_name, :seq])
+    |> unique_constraint([:chain_id, :seq])
   end
+
+  defp validate_subject(changeset) do
+    case get_field(changeset, :subject) do
+      "tool" -> validate_required(changeset, [:tool_name])
+      "chain" -> validate_required(changeset, [:chain_id])
+      _ -> validate_required(changeset, [:agent_id])
+    end
+  end
+
+  @doc "The kinds of thing a run can be recorded against."
+  @spec target_kinds() :: [String.t()]
+  def target_kinds, do: @target_kinds
+
+  @doc "What this run is about."
+  @spec subject(t()) :: Atelier.Subject.t() | nil
+  def subject(%__MODULE__{} = run), do: Atelier.Subject.of(run)
 
   @doc """
   Review-only changes.

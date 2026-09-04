@@ -1,6 +1,6 @@
 defmodule Atelier.Fixtures do
   @moduledoc """
-  Named, reusable test inputs.
+  Named, reusable test inputs, for an agent, a tool, or a chain.
 
   The library deliberately does **not** know how to read a host's captured
   traces — that is the host's schema, and reaching into it is the coupling this
@@ -15,21 +15,37 @@ defmodule Atelier.Fixtures do
 
   alias Atelier.Config
   alias Atelier.Schema.Fixture
+  alias Atelier.Schema.TestCase
+  alias Atelier.Subject
 
-  @doc "Fixtures for an agent, plus the unattached ones, oldest first."
-  @spec list(String.t() | nil) :: [Fixture.t()]
-  def list(agent_id \\ nil)
+  @doc """
+  Fixtures for a subject, oldest first.
+
+  An agent's list includes the unattached fixtures — the ones with no agent —
+  because those are the shared inputs every agent can be run against. `nil`
+  lists everything.
+  """
+  @spec list(Subject.t() | String.t() | nil) :: [Fixture.t()]
+  def list(subject \\ nil)
 
   def list(nil), do: repo().all(from(f in Fixture, order_by: [asc: f.inserted_at]))
 
-  def list(agent_id) do
+  def list(%Subject{kind: :agent, id: agent_id}) do
     repo().all(
       from(f in Fixture,
-        where: f.agent_id == ^agent_id or is_nil(f.agent_id),
+        where: f.subject == "agent" and (f.agent_id == ^agent_id or is_nil(f.agent_id)),
         order_by: [asc: f.inserted_at]
       )
     )
   end
+
+  def list(%Subject{} = subject) do
+    repo().all(
+      from(f in Fixture, where: ^Subject.where(subject), order_by: [asc: f.inserted_at])
+    )
+  end
+
+  def list(agent_id) when is_binary(agent_id), do: list(Subject.agent(agent_id))
 
   @doc "One fixture by id, or nil."
   @spec get(String.t()) :: Fixture.t() | nil
@@ -41,6 +57,15 @@ defmodule Atelier.Fixtures do
     %Fixture{}
     |> Fixture.changeset(attrs)
     |> repo().insert()
+  end
+
+  @doc "Create a fixture for a subject: the subject's columns are filled in."
+  @spec create(Subject.t(), map()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
+  def create(%Subject{} = subject, attrs) do
+    attrs
+    |> Map.new(fn {k, v} -> {to_string(k), v} end)
+    |> Map.merge(Map.new(Subject.columns(subject), fn {k, v} -> {to_string(k), v} end))
+    |> create()
   end
 
   @doc """
@@ -77,9 +102,40 @@ defmodule Atelier.Fixtures do
     |> repo().update()
   end
 
-  @doc "Delete a fixture. Runs that used it keep their frozen request."
-  @spec delete(Fixture.t()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
-  def delete(%Fixture{} = fixture), do: repo().delete(fixture)
+  @doc "The active cases that run against this fixture."
+  @spec dependents(Fixture.t()) :: [TestCase.t()]
+  def dependents(%Fixture{id: id}) do
+    repo().all(
+      from(c in TestCase,
+        where: c.fixture_id == ^id and c.status != "retired",
+        order_by: [asc: c.inserted_at]
+      )
+    )
+  end
+
+  @doc """
+  Delete a fixture. Runs that used it keep their frozen request.
+
+  Refused while an active case depends on it, with the cases named: a case
+  whose fixture vanishes reports `not_evaluated` forever, which is the quiet
+  failure a regression library exists to avoid. Pass `retire_cases: reason` to
+  retire them first, deliberately.
+  """
+  @spec delete(Fixture.t(), keyword()) ::
+          {:ok, Fixture.t()} | {:error, {:in_use, [TestCase.t()]} | Ecto.Changeset.t()}
+  def delete(%Fixture{} = fixture, opts \\ []) do
+    case {dependents(fixture), Keyword.get(opts, :retire_cases)} do
+      {[], _} ->
+        repo().delete(fixture)
+
+      {cases, nil} ->
+        {:error, {:in_use, cases}}
+
+      {cases, reason} ->
+        Enum.each(cases, fn test_case -> {:ok, _} = Atelier.Tests.retire(test_case, reason) end)
+        repo().delete(fixture)
+    end
+  end
 
   defp repo, do: Config.repo!()
 end

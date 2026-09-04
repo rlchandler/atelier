@@ -425,13 +425,28 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  @doc "Attach a suite result to the request as its evidence."
+  @doc """
+  Attach a suite result to the request as its evidence.
+
+  A partial run — a selection of cases rather than the suite — is refused. It
+  is a fine thing to run while iterating and a useless thing to stand behind:
+  green for the two cases somebody picked says nothing about the rest.
+  """
   @spec attach_test_run(ChangeRequest.t(), String.t()) ::
           {:ok, ChangeRequest.t()} | {:error, term()}
   def attach_test_run(%ChangeRequest{} = change_request, test_run_id) do
-    change_request
-    |> ChangeRequest.changeset(%{test_run_id: test_run_id})
-    |> repo().update()
+    case repo().get(TestRun, test_run_id) do
+      nil ->
+        {:error, :no_such_test_run}
+
+      %TestRun{partial: true} ->
+        {:error, :partial_run}
+
+      _test_run ->
+        change_request
+        |> ChangeRequest.changeset(%{test_run_id: test_run_id})
+        |> repo().update()
+    end
   end
 
   @doc false

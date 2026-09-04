@@ -111,6 +111,7 @@ defmodule Atelier.MixProject do
         "Names you write": [
           Atelier.Definition,
           Atelier.Actor,
+          Atelier.Subject,
           Atelier.Router,
           Atelier.Test.Suite,
           Atelier.Runtime.Sagents,

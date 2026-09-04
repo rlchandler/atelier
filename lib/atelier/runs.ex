@@ -13,6 +13,10 @@ defmodule Atelier.Runs do
   middleware and answers each tool call from the case's stubs. `:integration`
   executes the tools for real, and is gated well before it reaches here.
 
+  A run is about a subject (`Atelier.Subject`) and records its target — the
+  draft, version, or unsaved working copy it ran against — so a reader can tell
+  "the draft as of Tuesday" from "v7" without comparing hashes.
+
   Internal. The public API is `Atelier`.
   """
 
@@ -24,18 +28,33 @@ defmodule Atelier.Runs do
   alias Atelier.Request
   alias Atelier.Schema.Fixture
   alias Atelier.Schema.Run
+  alias Atelier.Subject
   alias Atelier.Tools
 
-  @doc "Runs for an agent, newest first."
-  @spec list(String.t(), keyword()) :: [Run.t()]
-  def list(agent_id, opts \\ []) do
-    query = from(r in Run, where: r.agent_id == ^agent_id, order_by: [desc: r.seq])
+  @doc """
+  Runs for a subject, newest first.
+
+  Options: `:limit`; `:before_seq` to page further back; `:fixture_id` to see
+  one input's history; `:target` — `{kind, ref}` — to see only the runs against
+  one draft or one version. Chain step runs are omitted unless `:steps` is
+  true — they belong to their chain run and are read through it.
+  """
+  @spec list(Subject.t() | String.t(), keyword()) :: [Run.t()]
+  def list(subject_or_id, opts \\ []) do
+    subject = Subject.from(subject_or_id)
+
+    query = from(r in Run, where: ^Subject.where(subject), order_by: [desc: r.seq])
+    query = if Keyword.get(opts, :steps, false), do: query, else: from(r in query, where: is_nil(r.step_position))
 
     query =
-      case Keyword.get(opts, :limit) do
-        nil -> query
-        limit -> from(r in query, limit: ^limit)
-      end
+      Enum.reduce(opts, query, fn
+        {:limit, limit}, q -> from(r in q, limit: ^limit)
+        {:before_seq, seq}, q -> from(r in q, where: r.seq < ^seq)
+        {:fixture_id, id}, q -> from(r in q, where: r.fixture_id == ^id)
+        {:target, {kind, ref}}, q ->
+          from(r in q, where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref))
+        _other, q -> q
+      end)
 
     repo().all(query)
   end
@@ -45,7 +64,10 @@ defmodule Atelier.Runs do
   def get(id), do: repo().get(Run, id)
 
   @doc """
-  Run `definition` against `fixture` and record the result.
+  Run `definition` against `fixture` for a subject, and record the result.
+
+  The first argument is an `Atelier.Subject`, or an agent id as every call site
+  passed before subjects existed.
 
   Options:
 
@@ -54,29 +76,38 @@ defmodule Atelier.Runs do
     * `:label` — a name for this run
     * `:parent_run_id` — records that this run forked from another
     * `:version_id` — the version this definition came from, when it has one
+    * `:target` — `{:draft, id}`, `{:version, number}`, or `{:working, hash}`:
+      what this run was against, as a reader would name it
     * `:mode` — `:replay` (default), `:stubbed`, or `:integration`
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
+    * `:step_position` — for a chain's step runs, which step this was
 
   A failure to build the request is recorded as an errored run rather than
   returned as a bare error: an attempt that failed because a required context
   variable was missing is a result worth keeping, and dropping it means the same
   mistake gets made again with nothing to show for the first time.
   """
-  @spec run(String.t(), Definition.t(), Fixture.t() | map(), keyword()) ::
+  @spec run(Subject.t() | String.t(), Definition.t(), Fixture.t() | map(), keyword()) ::
           {:ok, Run.t()} | {:error, term()}
-  def run(agent_id, %Definition{} = definition, fixture_or_input, opts \\ []) do
+  def run(subject_or_id, %Definition{} = definition, fixture_or_input, opts \\ []) do
+    subject = Subject.from(subject_or_id)
     {fixture_id, input} = resolve_input(fixture_or_input)
 
-    base = %{
-      agent_id: agent_id,
-      version_id: Keyword.get(opts, :version_id),
-      definition_hash: Definition.content_hash(definition),
-      fixture_id: fixture_id,
-      seq: next_seq(agent_id),
-      label: Keyword.get(opts, :label) || label_for(agent_id, definition, fixture_id),
-      parent_run_id: Keyword.get(opts, :parent_run_id)
-    }
+    base =
+      subject
+      |> Subject.columns()
+      |> Map.merge(target_attrs(opts))
+      |> Map.merge(%{
+        version_id: Keyword.get(opts, :version_id),
+        definition_hash: Definition.content_hash(definition),
+        fixture_id: fixture_id,
+        seq: next_seq(subject),
+        label: Keyword.get(opts, :label) || label_for(subject, definition, fixture_id),
+        parent_run_id: Keyword.get(opts, :parent_run_id),
+        step_position: Keyword.get(opts, :step_position),
+        mode: to_string(Keyword.get(opts, :mode, :replay))
+      })
 
     case Request.build(definition, input, opts) do
       {:ok, request} ->
@@ -94,10 +125,11 @@ defmodule Atelier.Runs do
   Sequential on purpose. These are real provider calls that cost real money, and
   a parallel batch that half-fails leaves a bill and an unclear picture.
   """
-  @spec batch(String.t(), Definition.t(), [Fixture.t() | map()], keyword()) :: [Run.t()]
-  def batch(agent_id, %Definition{} = definition, inputs, opts \\ []) do
+  @spec batch(Subject.t() | String.t(), Definition.t(), [Fixture.t() | map()], keyword()) ::
+          [Run.t()]
+  def batch(subject_or_id, %Definition{} = definition, inputs, opts \\ []) do
     Enum.map(inputs, fn input ->
-      case run(agent_id, definition, input, opts) do
+      case run(subject_or_id, definition, input, opts) do
         {:ok, run} -> run
         {:error, _} -> nil
       end
@@ -121,18 +153,13 @@ defmodule Atelier.Runs do
         _ -> %{"messages" => run.request["messages"] || [], "tools" => run.request["tools"] || []}
       end
 
-    run(run.agent_id, definition, input, Keyword.put(opts, :parent_run_id, run.id))
+    run(Subject.of(run), definition, input, Keyword.put(opts, :parent_run_id, run.id))
   end
 
   @doc "The runs that forked from `run`, oldest first."
   @spec children(Run.t()) :: [Run.t()]
-  def children(%Run{id: id, agent_id: agent_id}) do
-    repo().all(
-      from(r in Run,
-        where: r.agent_id == ^agent_id and r.parent_run_id == ^id,
-        order_by: [asc: r.seq]
-      )
-    )
+  def children(%Run{id: id}) do
+    repo().all(from(r in Run, where: r.parent_run_id == ^id, order_by: [asc: r.seq]))
   end
 
   @doc """
@@ -177,14 +204,13 @@ defmodule Atelier.Runs do
     |> repo().update()
   end
 
-  @doc "Every sibling sample of `run` — same definition, same fixture."
+  @doc "Every sibling sample of `run` — same subject, same definition, same fixture."
   @spec siblings(Run.t()) :: [Run.t()]
   def siblings(%Run{} = run) do
     repo().all(
       from(r in Run,
-        where:
-          r.agent_id == ^run.agent_id and r.definition_hash == ^run.definition_hash and
-            r.id != ^run.id,
+        where: ^Subject.where(Subject.of(run)),
+        where: r.definition_hash == ^run.definition_hash and r.id != ^run.id,
         where: ^fixture_match(run.fixture_id),
         order_by: [asc: r.seq]
       )
@@ -276,6 +302,7 @@ defmodule Atelier.Runs do
     Map.merge(base, %{
       request: request,
       status: "completed",
+      mode: to_string(execution[:mode] || :replay),
       response: execution[:final_message] || %{},
       execution: stringify_execution(execution),
       token_usage: execution[:token_usage] || %{},
@@ -296,29 +323,51 @@ defmodule Atelier.Runs do
     }
   end
 
-  defp insert(attrs) do
+  @doc false
+  # Insert a run row directly. For the tool and chain runners, which produce a
+  # result without going through a chat model.
+  def insert(attrs) do
     %Run{}
     |> Run.changeset(attrs)
     |> repo().insert()
   end
 
-  defp resolve_input(%Fixture{} = fixture), do: {fixture.id, fixture.input}
-  defp resolve_input(input) when is_map(input), do: {nil, input}
+  @doc false
+  # The one sanctioned update: a chain-level run is opened before its steps
+  # run and closed once when they are done. Everything else is append-only.
+  def close(%Run{} = run, attrs) do
+    run
+    |> Run.changeset(attrs)
+    |> repo().update()
+  end
 
-  defp next_seq(agent_id) do
-    query = from(r in Run, where: r.agent_id == ^agent_id, select: max(r.seq))
+  @doc false
+  def next_seq(%Subject{} = subject) do
+    query = from(r in Run, where: ^Subject.where(subject), select: max(r.seq))
     (repo().one(query) || 0) + 1
   end
 
+  @doc false
+  def target_attrs(opts) do
+    case Keyword.get(opts, :target) do
+      {kind, ref} -> %{target_kind: to_string(kind), target_ref: ref && to_string(ref)}
+      _ -> %{}
+    end
+  end
+
+  defp resolve_input(%Fixture{} = fixture), do: {fixture.id, fixture.input}
+  defp resolve_input(input) when is_map(input), do: {nil, input}
+
   # A re-run of an identical definition against an identical input is a sample,
   # and saying so in the label is what stops it reading as a separate finding.
-  defp label_for(agent_id, definition, fixture_id) do
+  defp label_for(subject, definition, fixture_id) do
     hash = Definition.content_hash(definition)
 
     count =
       repo().one(
         from(r in Run,
-          where: r.agent_id == ^agent_id and r.definition_hash == ^hash,
+          where: ^Subject.where(subject),
+          where: r.definition_hash == ^hash and is_nil(r.step_position),
           where: ^fixture_match(fixture_id),
           select: count(r.id)
         )

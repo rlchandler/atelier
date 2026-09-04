@@ -37,81 +37,100 @@ defmodule Atelier.Tests.Runner do
   alias Atelier.Tests.Assertion
   alias Atelier.Tests.Budget
   alias Atelier.Tests.Cassette
+  alias Atelier.Subject
   alias Atelier.Tools.Invocation
 
   @doc """
-  Run every tool case — cases that belong to no agent.
+  Run tool cases — every one in the catalog, or one tool's.
 
   Separate entry point because they belong to no agent, not because they are a
   separate kind of thing: they land in the same tables, with the same result
   shape, and read in the same report.
+
+  Options: `:tool_name` to run one tool's cases; `:case_ids` to run a selection
+  of those, which is recorded as partial.
   """
   @spec run_tool_suite(keyword()) :: {:ok, map()} | {:error, term()}
   def run_tool_suite(opts \\ []) do
-    cases = Tests.list_tool_cases()
+    tool_name = Keyword.get(opts, :tool_name)
+    population = Tests.list_tool_cases(tool_name)
+    cases = select(population, Keyword.get(opts, :case_ids))
     started = DateTime.utc_now()
     results = Enum.map(cases, &from_tool/1)
 
+    columns = if tool_name, do: %{subject: "tool", tool_name: tool_name}, else: %{subject: "tool"}
+
     {:ok, test_run} =
       %TestRun{}
-      |> TestRun.changeset(%{
-        agent_id: Keyword.get(opts, :agent_id),
-        started_at: started,
-        finished_at: DateTime.utc_now(),
-        total: length(results),
-        passed: count(results, "pass"),
-        failed: count(results, "fail"),
-        skipped: count(results, "not_evaluated") + count(results, "error"),
-        required_failed: Enum.count(results, &(&1.outcome in ["fail", "error"] and &1.required))
-      })
+      |> TestRun.changeset(
+        columns
+        |> Map.merge(Atelier.Runs.target_attrs(opts))
+        |> Map.merge(%{
+          agent_id: Keyword.get(opts, :agent_id),
+          started_at: started,
+          finished_at: DateTime.utc_now(),
+          selection: Enum.map(cases, & &1.id),
+          partial: partial?(population, cases)
+        })
+        |> Map.merge(tally(results))
+      )
       |> repo().insert()
 
     {:ok, Map.put(test_run, :results, Enum.map(results, &store_result(test_run, &1)))}
   end
 
   @doc """
-  Run every active case for an agent against `definition`.
+  Run the active cases for a subject against `definition`.
+
+  The first argument is an `Atelier.Subject`, or an agent id. `:case_ids`
+  narrows the run to a selection, and the result is then recorded as partial:
+  useful while iterating, and never evidence for a publish.
 
   Returns the `TestRun` with its results preloaded into `:results`. A case whose
   fixture has gone is recorded as `skipped` rather than failed — the case did not
   fail, we failed to run it, and conflating those makes a suite untrustworthy in
   the direction that matters.
   """
-  @spec run_suite(String.t(), Definition.t(), keyword()) :: {:ok, map()} | {:error, term()}
-  def run_suite(agent_id, %Definition{} = definition, opts \\ []) do
-    cases = Tests.list(agent_id)
+  @spec run_suite(Subject.t() | String.t(), Definition.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
+  def run_suite(subject_or_id, %Definition{} = definition, opts \\ []) do
+    subject = Subject.from(subject_or_id)
+    population = Tests.list(subject)
+    cases = select(population, Keyword.get(opts, :case_ids))
     mode = Keyword.get(opts, :mode, :live)
     estimate = Budget.estimate(cases, mode: mode, model: definition.model["model"])
 
     # Checked before anything runs. A suite that discovers it is over budget
     # halfway through has already spent the money it was trying not to.
     case Budget.check(estimate) do
-      :ok -> do_run_suite(agent_id, definition, cases, estimate, opts)
+      :ok -> do_run_suite(subject, definition, population, cases, estimate, opts)
       {:error, over} -> {:error, {:over_budget, over}}
     end
   end
 
-  defp do_run_suite(agent_id, definition, cases, estimate, opts) do
-    {:ok, revision} = Tests.current_revision(agent_id)
+  defp do_run_suite(subject, definition, population, cases, estimate, opts) do
+    {:ok, revision} = Tests.current_revision(subject)
     started = DateTime.utc_now()
 
-    results = Enum.map(cases, &evaluate_case(&1, agent_id, definition, opts))
+    results = Enum.map(cases, &evaluate_case(&1, subject, definition, opts))
 
     {:ok, test_run} =
       %TestRun{}
-      |> TestRun.changeset(%{
-        agent_id: agent_id,
-        agent_version_id: Keyword.get(opts, :version_id),
-        definition_hash: Definition.content_hash(definition),
-        suite_revision_id: revision.id,
-        started_at: started,
-        finished_at: DateTime.utc_now(),
-        total: length(results),
-        passed: count(results, "pass"),
-        failed: count(results, "fail"),
-        skipped: count(results, "not_evaluated") + count(results, "error"),
-        required_failed: Enum.count(results, &(&1.outcome in ["fail", "error"] and &1.required))
-      })
+      |> TestRun.changeset(
+        subject
+        |> Subject.columns()
+        |> Map.merge(Atelier.Runs.target_attrs(opts))
+        |> Map.merge(%{
+          agent_version_id: Keyword.get(opts, :version_id),
+          definition_hash: Definition.content_hash(definition),
+          suite_revision_id: revision.id,
+          started_at: started,
+          finished_at: DateTime.utc_now(),
+          selection: Enum.map(cases, & &1.id),
+          partial: partial?(population, cases)
+        })
+        |> Map.merge(tally(results))
+      )
       |> repo().insert()
 
     stored = Enum.map(results, &store_result(test_run, &1))
@@ -119,14 +138,35 @@ defmodule Atelier.Tests.Runner do
     {:ok, test_run |> Map.put(:results, stored) |> Map.put(:estimate, estimate)}
   end
 
-  defp evaluate_case(%TestCase{} = test_case, agent_id, definition, opts) do
+  # A selection of everything is not partial. What makes a run partial is that
+  # a case which could have run did not.
+  defp select(population, nil), do: population
+
+  defp select(population, ids) when is_list(ids) do
+    wanted = MapSet.new(ids)
+    Enum.filter(population, &MapSet.member?(wanted, &1.id))
+  end
+
+  defp partial?(population, cases), do: length(cases) < length(population)
+
+  defp tally(results) do
+    %{
+      total: length(results),
+      passed: count(results, "pass"),
+      failed: count(results, "fail"),
+      skipped: count(results, "not_evaluated") + count(results, "error"),
+      required_failed: Enum.count(results, &(&1.outcome in ["fail", "error"] and &1.required))
+    }
+  end
+
+  defp evaluate_case(%TestCase{} = test_case, subject, definition, opts) do
     cond do
       # A tool case calls no model, so cassette mode does not apply to it: there
       # is nothing expensive to avoid, and replaying a recording of a local
       # function call would be testing the recording.
       TestCase.tool?(test_case) -> from_tool(test_case)
       Keyword.get(opts, :mode, :live) == :cassette -> from_cassette(test_case, definition)
-      true -> from_provider(test_case, agent_id, definition, opts)
+      true -> from_provider(test_case, subject, definition, opts)
     end
   end
 
@@ -194,7 +234,7 @@ defmodule Atelier.Tests.Runner do
     }
   end
 
-  defp from_provider(%TestCase{} = test_case, agent_id, definition, opts) do
+  defp from_provider(%TestCase{} = test_case, subject, definition, opts) do
     case fixture_for(test_case) do
       nil ->
         %{
@@ -210,7 +250,7 @@ defmodule Atelier.Tests.Runner do
       fixture ->
         samples =
           Enum.map(1..test_case.samples//1, fn _n ->
-            sample(agent_id, definition, fixture, test_case, opts)
+            sample(subject, definition, fixture, test_case, opts)
           end)
 
         passed = Enum.count(samples, & &1.passed?)
@@ -230,7 +270,7 @@ defmodule Atelier.Tests.Runner do
     end
   end
 
-  defp sample(agent_id, definition, fixture, test_case, opts) do
+  defp sample(subject, definition, fixture, test_case, opts) do
     # The case decides how much of the agent runs. A stubbed case answers every
     # tool call from its own stubs and is deterministic enough for CI; an
     # integration case executes them and is the only thing that proves the tool.
@@ -238,11 +278,11 @@ defmodule Atelier.Tests.Runner do
     # cannot silently promote one class into the other.
     run_opts =
       opts
-      |> Keyword.take([:version_id, :model])
+      |> Keyword.take([:version_id, :model, :target, :actor])
       |> Keyword.put(:mode, TestCase.run_mode(test_case))
       |> Keyword.put(:tool_stubs, test_case.tool_stubs || %{})
 
-    case Runs.run(agent_id, definition, fixture, run_opts) do
+    case Runs.run(subject, definition, fixture, run_opts) do
       {:ok, run} ->
         assertions = Enum.map(test_case.assertions, &Assertion.evaluate(&1, run))
 
