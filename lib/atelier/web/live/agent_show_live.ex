@@ -16,8 +16,13 @@ defmodule Atelier.Web.AgentShowLive do
 
   alias Atelier.Definition
   alias Atelier.Definitions
+  alias Atelier.Fixtures
+  alias Atelier.Subject
+  alias Atelier.Tests
   alias Atelier.Web.Definitions.Show
   alias Atelier.Web.Paths
+  alias Atelier.Web.Testing.RunModal
+  alias Atelier.Web.Testing.Targets
 
   @impl true
   def mount(%{"agent_key" => key}, session, socket) do
@@ -25,6 +30,8 @@ defmodule Atelier.Web.AgentShowLive do
     # is two.
     depth = if socket.assigns.live_action == :versions, do: 2, else: 1
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth)
+    actor = Atelier.Web.Router.actor_from_session(session)
+    socket = assign(socket, actor: actor, rt: nil, cases: [], fixtures: [], subject: nil)
 
     case Definitions.get_agent_by_key(key) do
       nil ->
@@ -49,12 +56,32 @@ defmodule Atelier.Web.AgentShowLive do
            key: key,
            page_title: agent.name || agent.key,
            agent: agent,
+           subject: Subject.agent(agent),
+           cases: Tests.list(agent.id),
+           fixtures: Fixtures.list(agent.id),
            versions: versions,
            active: active,
            definition: definition
          )}
     end
   end
+
+  # Against the live version, exactly as stored. The same dialog the draft
+  # editor opens, with a different target — which is the whole idea.
+  @impl true
+  def handle_event("open_run_tests", _params, socket) do
+    targets = if socket.assigns.active, do: [Targets.for_version(socket.assigns.active)], else: []
+
+    {:noreply,
+     RunModal.open(socket,
+       tab: if(socket.assigns.cases == [], do: :fixture, else: :cases),
+       case_ids: Enum.map(socket.assigns.cases, & &1.id),
+       targets: Enum.reject(targets, &is_nil/1)
+     )}
+  end
+
+  def handle_event("rt_" <> _ = event, params, socket),
+    do: RunModal.handle_event(event, params, socket)
 
   @impl true
   def render(assigns) do
@@ -74,6 +101,10 @@ defmodule Atelier.Web.AgentShowLive do
         <span :if={@live_action == :show}>{agent_display_name(@key)}</span>
         {if @live_action == :versions, do: "/ Versions"}
       </:breadcrumb>
+
+      <:actions>
+        <button :if={@agent && @active && @live_action == :show} phx-click="open_run_tests">Run tests</button>
+      </:actions>
 
       <.runtime_prompt_notice :if={@live_action == :show} definition={@definition} />
 
@@ -107,6 +138,16 @@ defmodule Atelier.Web.AgentShowLive do
 
         <Show.definition definition={@definition} except={[:model, :tools]} />
       </div>
+
+      <RunModal.run_modal
+        :if={@rt}
+        rt={@rt}
+        subject={@subject}
+        actor={@actor}
+        cases={@cases}
+        fixtures={@fixtures}
+        runs_href={Paths.runs(@prefix, @key)}
+      />
 
       <div :if={@versions != [] && @live_action == :versions} class="ab-card ab-scroll">
         <table>

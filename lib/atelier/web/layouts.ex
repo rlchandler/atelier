@@ -106,6 +106,13 @@ defmodule Atelier.Web.Layouts do
   attr(:subtitle, :string, default: nil)
   attr(:prefix, :string, required: true)
   attr(:agent_key, :string, default: nil)
+
+  attr(:subject, :any,
+    default: nil,
+    doc:
+      "`{kind, key}` for a tool's or a chain's testing screens, which get a sub-nav like an agent's"
+  )
+
   attr(:active, :atom, default: nil)
   attr(:diff, :any, default: nil)
   attr(:draft?, :boolean, default: false)
@@ -173,7 +180,9 @@ defmodule Atelier.Web.Layouts do
           </div>
 
           <a href={Paths.tools(@prefix)} class={nav_class(@active, :tools)}>Tools</a>
+          <.subject_subnav :if={match?({:tool, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
           <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
+          <.subject_subnav :if={match?({:chain, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
           <a href={Paths.environments(@prefix)} class={nav_class(@active, :environments)}>
             Environments
           </a>
@@ -211,6 +220,40 @@ defmodule Atelier.Web.Layouts do
     """
   end
 
+  # A tool's or a chain's testing screens, under its entry in the nav, the way
+  # an agent's sit under the agent. Same three words, same order.
+  attr(:subject, :any, required: true)
+  attr(:prefix, :string, required: true)
+  attr(:active, :atom, default: nil)
+
+  defp subject_subnav(%{subject: {kind, key}} = assigns) do
+    assigns = assign(assigns, kind: kind, key: key)
+
+    ~H"""
+    <div class="ab-subnav">
+      <a href={Paths.subject(@prefix, @kind, @key)} class="ab-subnav-head">{@key}</a>
+      <div class="ab-subnav-body">
+        <div class="ab-subnav-group">
+          <span class="ab-subnav-head">testing</span>
+          <div class="ab-subnav-body">
+            <a :for={{label, segment, id} <- testing_nav()} href={Paths.testing(@prefix, @kind, @key, [segment])} class={nav_class(@active, id)}>
+              {label}
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp testing_nav do
+    [
+      {"Fixtures", "fixtures", :fixtures},
+      {"Test cases", "cases", :cases},
+      {"Runs", "runs", :runs}
+    ]
+  end
+
   # Below the nav rather than in the scrolling panel: watching what you are
   # changing while you change it is the whole value, and it had none at the
   # bottom of a page you had to leave the edit to reach.
@@ -239,6 +282,7 @@ defmodule Atelier.Web.Layouts do
       {"testing",
        [
          {"Fixtures", Paths.fixtures(prefix, key), :fixtures},
+         {"Test cases", Paths.cases(prefix, key), :cases},
          {"Runs", Paths.runs(prefix, key), :runs}
        ]},
       {"history",

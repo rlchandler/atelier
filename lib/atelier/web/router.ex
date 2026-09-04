@@ -65,17 +65,33 @@ defmodule Atelier.Web.Router do
           live("/environments", Atelier.Web.TransferLive, :index)
           live("/chains", Atelier.Web.ChainIndexLive, :index)
           live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
+
+          # Testing is the same three screens — fixtures, cases, runs — for an
+          # agent, a tool, and a chain. One module, told which subject by the
+          # route it was reached through.
+          for {kind, base} <- [tool: "/tools/:tool_name", chain: "/chains/:chain_key"] do
+            live("#{base}/fixtures", Atelier.Web.TestingLive, :fixtures)
+            live("#{base}/fixtures/new", Atelier.Web.TestingLive, :new_fixture)
+            live("#{base}/fixtures/:id/edit", Atelier.Web.TestingLive, :edit_fixture)
+            live("#{base}/cases", Atelier.Web.TestingLive, :cases)
+            live("#{base}/cases/new", Atelier.Web.TestingLive, :new_case)
+            live("#{base}/cases/:id/edit", Atelier.Web.TestingLive, :edit_case)
+            live("#{base}/runs", Atelier.Web.TestingLive, :runs)
+          end
+
           live("/:agent_key", Atelier.Web.AgentShowLive, :show)
           live("/:agent_key/versions", Atelier.Web.AgentShowLive, :versions)
 
-          # One module, several screens. They all edit the same draft and share
-          # its loading, its permission check, and the panel that shows what has
-          # changed — separate modules would duplicate all three to render one
-          # card each.
+          # The draft: a prompt, a model, and a set of tools, edited together.
           live("/:agent_key/draft", Atelier.Web.DraftEditLive, :prompt)
-          live("/:agent_key/fixtures", Atelier.Web.DraftEditLive, :fixtures)
-          live("/:agent_key/fixtures/new", Atelier.Web.DraftEditLive, :new_fixture)
-          live("/:agent_key/runs", Atelier.Web.DraftEditLive, :runs)
+
+          live("/:agent_key/fixtures", Atelier.Web.TestingLive, :fixtures)
+          live("/:agent_key/fixtures/new", Atelier.Web.TestingLive, :new_fixture)
+          live("/:agent_key/fixtures/:id/edit", Atelier.Web.TestingLive, :edit_fixture)
+          live("/:agent_key/cases", Atelier.Web.TestingLive, :cases)
+          live("/:agent_key/cases/new", Atelier.Web.TestingLive, :new_case)
+          live("/:agent_key/cases/:id/edit", Atelier.Web.TestingLive, :edit_case)
+          live("/:agent_key/runs", Atelier.Web.TestingLive, :runs)
 
           live("/:agent_key/changes", Atelier.Web.ChangeRequestLive, :index)
           live("/:agent_key/changes/:id", Atelier.Web.ChangeRequestLive, :show)

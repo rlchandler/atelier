@@ -77,15 +77,40 @@ defmodule Atelier.Web.Paths do
 
   @doc "An agent's fixtures."
   @spec fixtures(String.t(), String.t()) :: String.t()
-  def fixtures(prefix, key), do: join(prefix, [encode(key), "fixtures"])
+  def fixtures(prefix, key), do: testing(prefix, :agent, key, ["fixtures"])
 
   @doc "The form for building a new fixture."
   @spec new_fixture(String.t(), String.t()) :: String.t()
-  def new_fixture(prefix, key), do: join(prefix, [encode(key), "fixtures", "new"])
+  def new_fixture(prefix, key), do: testing(prefix, :agent, key, ["fixtures", "new"])
 
-  @doc "An agent's runs, comparisons, and test cases."
+  @doc "An agent's test cases."
+  @spec cases(String.t(), String.t()) :: String.t()
+  def cases(prefix, key), do: testing(prefix, :agent, key, ["cases"])
+
+  @doc "An agent's runs and suite runs."
   @spec runs(String.t(), String.t()) :: String.t()
-  def runs(prefix, key), do: join(prefix, [encode(key), "runs"])
+  def runs(prefix, key), do: testing(prefix, :agent, key, ["runs"])
+
+  @doc """
+  A testing screen for any subject.
+
+  The three subjects share one set of screens, and their paths differ only in
+  where the subject lives: `/:agent_key/fixtures`, `/tools/:name/fixtures`,
+  `/chains/:key/fixtures`. `segments` is the part after the subject —
+  `["fixtures"]`, `["fixtures", "new"]`, `["cases", id, "edit"]`, `["runs"]`.
+  """
+  @spec testing(String.t(), :agent | :tool | :chain, String.t(), [String.t()]) :: String.t()
+  def testing(prefix, kind, key, segments) do
+    join(prefix, subject_segments(kind, key) ++ Enum.map(segments, &encode/1))
+  end
+
+  @doc "The subject's own page: the agent, the tool, or the chain."
+  @spec subject(String.t(), :agent | :tool | :chain, String.t()) :: String.t()
+  def subject(prefix, kind, key), do: join(prefix, subject_segments(kind, key))
+
+  defp subject_segments(:agent, key), do: [encode(key)]
+  defp subject_segments(:tool, name), do: ["tools", encode(name)]
+  defp subject_segments(:chain, key), do: ["chains", encode(key)]
 
   @doc "An agent's version history."
   @spec versions(String.t(), String.t()) :: String.t()

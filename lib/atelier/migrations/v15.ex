@@ -27,7 +27,10 @@ defmodule Atelier.Migrations.V15 do
   @doc false
   def up(opts \\ []) do
     prefix = Keyword.get(opts, :prefix)
-    chain = fn -> references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix) end
+
+    chain = fn ->
+      references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
+    end
 
     alter table(:atelier_fixtures, prefix: prefix) do
       add(:subject, :string, null: false, default: "agent")
@@ -36,15 +39,38 @@ defmodule Atelier.Migrations.V15 do
     end
 
     drop_if_exists(unique_index(:atelier_fixtures, [:agent_id, :name], prefix: prefix))
-    create(unique_index(:atelier_fixtures, [:agent_id, :name], where: "agent_id IS NOT NULL", prefix: prefix))
-    create(unique_index(:atelier_fixtures, [:tool_name, :name], where: "tool_name IS NOT NULL", prefix: prefix))
-    create(unique_index(:atelier_fixtures, [:chain_id, :name], where: "chain_id IS NOT NULL", prefix: prefix))
+
+    create(
+      unique_index(:atelier_fixtures, [:agent_id, :name],
+        where: "agent_id IS NOT NULL",
+        prefix: prefix
+      )
+    )
+
+    create(
+      unique_index(:atelier_fixtures, [:tool_name, :name],
+        where: "tool_name IS NOT NULL",
+        prefix: prefix
+      )
+    )
+
+    create(
+      unique_index(:atelier_fixtures, [:chain_id, :name],
+        where: "chain_id IS NOT NULL",
+        prefix: prefix
+      )
+    )
 
     alter table(:atelier_test_cases, prefix: prefix) do
       add(:chain_id, chain.())
     end
 
-    create(unique_index(:atelier_test_cases, [:chain_id, :name], where: "chain_id IS NOT NULL", prefix: prefix))
+    create(
+      unique_index(:atelier_test_cases, [:chain_id, :name],
+        where: "chain_id IS NOT NULL",
+        prefix: prefix
+      )
+    )
 
     alter table(:atelier_runs, prefix: prefix) do
       add(:subject, :string, null: false, default: "agent")
@@ -63,9 +89,28 @@ defmodule Atelier.Migrations.V15 do
     )
 
     drop_if_exists(unique_index(:atelier_runs, [:agent_id, :seq], prefix: prefix))
-    create(unique_index(:atelier_runs, [:agent_id, :seq], where: "agent_id IS NOT NULL", prefix: prefix))
-    create(unique_index(:atelier_runs, [:tool_name, :seq], where: "tool_name IS NOT NULL", prefix: prefix))
-    create(unique_index(:atelier_runs, [:chain_id, :seq], where: "chain_id IS NOT NULL", prefix: prefix))
+
+    create(
+      unique_index(:atelier_runs, [:agent_id, :seq],
+        where: "agent_id IS NOT NULL",
+        prefix: prefix
+      )
+    )
+
+    create(
+      unique_index(:atelier_runs, [:tool_name, :seq],
+        where: "tool_name IS NOT NULL",
+        prefix: prefix
+      )
+    )
+
+    create(
+      unique_index(:atelier_runs, [:chain_id, :seq],
+        where: "chain_id IS NOT NULL",
+        prefix: prefix
+      )
+    )
+
     create(index(:atelier_runs, [:parent_run_id], prefix: prefix))
 
     alter table(:atelier_test_runs, prefix: prefix) do
@@ -88,7 +133,9 @@ defmodule Atelier.Migrations.V15 do
       "ALTER TABLE #{qualified(prefix, "atelier_test_suite_revisions")} ALTER COLUMN agent_id SET NOT NULL"
     )
 
-    drop_if_exists(unique_index(:atelier_test_suite_revisions, [:agent_id, :revision], prefix: prefix))
+    drop_if_exists(
+      unique_index(:atelier_test_suite_revisions, [:agent_id, :revision], prefix: prefix)
+    )
 
     create(
       unique_index(:atelier_test_suite_revisions, [:agent_id, :revision],
@@ -109,8 +156,14 @@ defmodule Atelier.Migrations.V15 do
   def down(opts \\ []) do
     prefix = Keyword.get(opts, :prefix)
 
-    drop_if_exists(unique_index(:atelier_test_suite_revisions, [:chain_id, :revision], prefix: prefix))
-    drop_if_exists(unique_index(:atelier_test_suite_revisions, [:agent_id, :revision], prefix: prefix))
+    drop_if_exists(
+      unique_index(:atelier_test_suite_revisions, [:chain_id, :revision], prefix: prefix)
+    )
+
+    drop_if_exists(
+      unique_index(:atelier_test_suite_revisions, [:agent_id, :revision], prefix: prefix)
+    )
+
     create(unique_index(:atelier_test_suite_revisions, [:agent_id, :revision], prefix: prefix))
 
     alter table(:atelier_test_suite_revisions, prefix: prefix) do

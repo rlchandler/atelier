@@ -95,9 +95,7 @@ defmodule Atelier.Publish do
         {:error, {:not_published, version.status}}
 
       true ->
-        Logger.warning(
-          "[atelier] rollback of #{agent.key} to v#{version.version} by #{actor.id}"
-        )
+        Logger.warning("[atelier] rollback of #{agent.key} to v#{version.version} by #{actor.id}")
 
         activate_and_invalidate(agent, version, actor,
           reason: Keyword.get(opts, :reason, "rollback"),

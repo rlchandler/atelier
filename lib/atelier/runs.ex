@@ -44,16 +44,30 @@ defmodule Atelier.Runs do
     subject = Subject.from(subject_or_id)
 
     query = from(r in Run, where: ^Subject.where(subject), order_by: [desc: r.seq])
-    query = if Keyword.get(opts, :steps, false), do: query, else: from(r in query, where: is_nil(r.step_position))
+
+    query =
+      if Keyword.get(opts, :steps, false),
+        do: query,
+        else: from(r in query, where: is_nil(r.step_position))
 
     query =
       Enum.reduce(opts, query, fn
-        {:limit, limit}, q -> from(r in q, limit: ^limit)
-        {:before_seq, seq}, q -> from(r in q, where: r.seq < ^seq)
-        {:fixture_id, id}, q -> from(r in q, where: r.fixture_id == ^id)
+        {:limit, limit}, q ->
+          from(r in q, limit: ^limit)
+
+        {:before_seq, seq}, q ->
+          from(r in q, where: r.seq < ^seq)
+
+        {:fixture_id, id}, q ->
+          from(r in q, where: r.fixture_id == ^id)
+
         {:target, {kind, ref}}, q ->
-          from(r in q, where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref))
-        _other, q -> q
+          from(r in q,
+            where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref)
+          )
+
+        _other, q ->
+          q
       end)
 
     repo().all(query)

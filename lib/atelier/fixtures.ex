@@ -40,9 +40,7 @@ defmodule Atelier.Fixtures do
   end
 
   def list(%Subject{} = subject) do
-    repo().all(
-      from(f in Fixture, where: ^Subject.where(subject), order_by: [asc: f.inserted_at])
-    )
+    repo().all(from(f in Fixture, where: ^Subject.where(subject), order_by: [asc: f.inserted_at]))
   end
 
   def list(agent_id) when is_binary(agent_id), do: list(Subject.agent(agent_id))

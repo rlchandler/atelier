@@ -171,6 +171,23 @@ defmodule Atelier.Tests do
   end
 
   @doc """
+  Quarantine a case by hand, with a reason.
+
+  A demotion, not a mute: it keeps running and reporting, it just stops
+  blocking. The sweep does this automatically for a case that flaps; this is
+  for the person who already knows the case is untrustworthy and does not want
+  to wait for it to prove it.
+  """
+  @spec quarantine(TestCase.t(), String.t()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
+  def quarantine(%TestCase{} = test_case, reason) do
+    update(test_case, %{
+      status: "quarantined",
+      quarantined_at: DateTime.utc_now(),
+      quarantine_reason: reason
+    })
+  end
+
+  @doc """
   Freeze the current case set as a numbered revision.
 
   Reuses the latest revision when the set has not changed, so re-running a suite
@@ -257,9 +274,7 @@ defmodule Atelier.Tests do
   @doc "How each case fared in one suite run, in the order they ran."
   @spec results(TestRun.t()) :: [TestResult.t()]
   def results(%TestRun{id: id}) do
-    repo().all(
-      from(r in TestResult, where: r.test_run_id == ^id, order_by: [asc: r.inserted_at])
-    )
+    repo().all(from(r in TestResult, where: r.test_run_id == ^id, order_by: [asc: r.inserted_at]))
   end
 
   @doc "The most recent result for each of these cases, keyed by case id."

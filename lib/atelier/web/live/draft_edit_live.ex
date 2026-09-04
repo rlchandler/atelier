@@ -21,11 +21,12 @@ defmodule Atelier.Web.DraftEditLive do
   edits are yours until you save, and the bar that saves them is visible from
   every screen.
 
-  ## Why one module
+  ## Running tests from here
 
-  Six `live_action`s rather than six modules. They share the draft, its
-  permission check, the diff panel and the actions bar; splitting them would
-  duplicate all four to render one card each.
+  **Run tests** in the bar opens the same dialog the testing screens use, with
+  one target: the working copy on this page, unsaved edits included and
+  labelled as such. Fixtures, cases and runs have screens of their own
+  (`Atelier.Web.TestingLive`); this page only needs to run them.
 
   Internal. The public API is `Atelier`.
   """
@@ -42,19 +43,17 @@ defmodule Atelier.Web.DraftEditLive do
   alias Atelier.Definitions
   alias Atelier.Drafts
   alias Atelier.Fixtures
-  alias Atelier.Runs
+  alias Atelier.Subject
   alias Atelier.Tests
-  alias Atelier.Tests.Runner
   alias Atelier.Tools
+  alias Atelier.Web.Testing.RunModal
+  alias Atelier.Web.Testing.Targets
   alias Atelier.Web.Paths
-  alias Atelier.Web.Tools.Show, as: ToolsShow
 
   # The controls are hidden without `:draft`, so reaching this means the event
   # arrived some other way. Says what is missing rather than "forbidden": the
   # likeliest reader is a colleague who is signed in and simply not an author.
   @forbidden_note "Editing a draft needs the draft permission."
-
-  @blank_messages [%{"role" => "user", "content" => ""}]
 
   @impl true
   def mount(%{"agent_key" => key}, session, socket) do
@@ -76,10 +75,7 @@ defmodule Atelier.Web.DraftEditLive do
            may_draft?: Atelier.Actor.can?(actor, :draft),
            proposing?: false,
            modal: nil,
-           run_mode: :replay,
-           fixture_name: "",
-           fixture_messages: @blank_messages,
-           fixture_context: %{},
+           rt: nil,
            page_title: "#{heading(action)} · #{key}"
          )
          |> load(agent)
@@ -106,20 +102,12 @@ defmodule Atelier.Web.DraftEditLive do
     end
   end
 
-  # `/:agent_key/fixtures/new` is three segments deep; every other screen is two.
-  defp depth(:new_fixture), do: 3
+  # `/:agent_key/draft` is two segments past the mount point.
   defp depth(_action), do: 2
 
   defp heading(:prompt), do: "Draft"
-  defp heading(:fixtures), do: "Fixtures"
-  defp heading(:new_fixture), do: "New fixture"
-  defp heading(:runs), do: "Runs"
 
-  # The nav highlights by screen. An agent's tools are a different nav item from
-  # the tool catalog, so the ids differ.
   defp nav_id(:prompt), do: :draft
-  defp nav_id(:new_fixture), do: :fixtures
-  defp nav_id(action), do: action
 
   defp load(socket, agent) do
     {:ok, live} = Definitions.active_definition(agent.key) |> unwrap()
@@ -134,6 +122,7 @@ defmodule Atelier.Web.DraftEditLive do
     socket
     |> assign(
       agent: agent,
+      subject: Subject.agent(agent),
       draft: draft,
       live: live,
       working: working,
@@ -145,9 +134,6 @@ defmodule Atelier.Web.DraftEditLive do
         Atelier.Middleware.list() |> Enum.filter(& &1.locked) |> Enum.map(& &1.name),
       cases: Tests.list(agent.id),
       suite_result: nil,
-      runs: Runs.list(agent.id, limit: 10),
-      compare_ids: [],
-      transcript: nil,
       flash_note: nil
     )
     |> assign(diff: Diff.compare(live, working))
@@ -331,153 +317,23 @@ defmodule Atelier.Web.DraftEditLive do
 
   def handle_event("change_context", _params, socket), do: {:noreply, socket}
 
-  ## Fixtures -----------------------------------------------------------------
+  ## Running tests -------------------------------------------------------------
 
-  def handle_event("fixture_change", params, socket) do
+  # Against the working copy — unsaved edits included, and labelled as such.
+  # That is the point of running from here rather than from the Runs screen:
+  # you are asking about what is on the page, not about what was last saved.
+  def handle_event("open_run_tests", _params, socket) do
     {:noreply,
-     assign(socket,
-       fixture_name: params["name"] || "",
-       fixture_messages: messages_from(params),
-       fixture_context: params["context"] || %{}
+     RunModal.open(socket,
+       tab: if(socket.assigns.cases == [], do: :fixture, else: :cases),
+       case_ids: Enum.map(socket.assigns.cases, & &1.id),
+       targets: [Targets.working(socket.assigns.working, socket.assigns.draft)],
+       after_run: &remember_suite/2
      )}
   end
 
-  def handle_event("fixture_add_message", _params, socket) do
-    messages = socket.assigns.fixture_messages ++ [%{"role" => "user", "content" => ""}]
-
-    {:noreply, assign(socket, fixture_messages: messages)}
-  end
-
-  def handle_event("fixture_remove_message", %{"index" => index}, socket) do
-    messages = List.delete_at(socket.assigns.fixture_messages, String.to_integer(index))
-    messages = if messages == [], do: @blank_messages, else: messages
-
-    {:noreply, assign(socket, fixture_messages: messages)}
-  end
-
-  def handle_event("fixture_save", params, socket) do
-    agent = socket.assigns.agent
-
-    attrs = %{
-      agent_id: agent.id,
-      name: String.trim(params["name"] || ""),
-      source: "manual",
-      input: fixture_input(params)
-    }
-
-    case Fixtures.create(attrs) do
-      {:ok, _fixture} ->
-        {:noreply,
-         push_navigate(socket, to: Paths.fixtures(socket.assigns.prefix, socket.assigns.key))}
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, flash_note: fixture_error(changeset))}
-    end
-  end
-
-  ## Runs ---------------------------------------------------------------------
-
-  def handle_event("set_mode", %{"mode" => mode}, socket) do
-    {:noreply, assign(socket, run_mode: String.to_existing_atom(mode))}
-  end
-
-  def handle_event("run", %{"fixture_id" => id}, socket) do
-    fixture = Fixtures.get(id)
-    agent = socket.assigns.agent
-
-    {:ok, _run} =
-      Runs.run(agent.id, socket.assigns.working, fixture,
-        version_id: socket.assigns.draft && socket.assigns.draft.id,
-        mode: socket.assigns.run_mode,
-        tool_stubs: %{},
-        actor: socket.assigns.actor
-      )
-
-    {:noreply,
-     socket
-     |> assign(runs: Runs.list(agent.id, limit: 10))
-     |> assign(flash_note: "Run recorded.")}
-  end
-
-  def handle_event("show_run", %{"run_id" => id}, socket) do
-    {:noreply, assign(socket, transcript: Runs.get(id))}
-  end
-
-  def handle_event("close_transcript", _params, socket),
-    do: {:noreply, assign(socket, transcript: nil)}
-
-  def handle_event("fork", %{"run_id" => id}, socket) do
-    run = Runs.get(id)
-
-    {:ok, _child} =
-      Runs.fork(run, socket.assigns.working,
-        version_id: socket.assigns.draft && socket.assigns.draft.id
-      )
-
-    {:noreply,
-     assign(socket,
-       runs: Runs.list(socket.assigns.agent.id, limit: 10),
-       flash_note: "Forked from run #{run.seq}."
-     )}
-  end
-
-  def handle_event("rate", %{"run_id" => id, "rating" => rating}, socket) do
-    {:ok, _run} = id |> Runs.get() |> Runs.review(%{rating: String.to_integer(rating)})
-
-    {:noreply, assign(socket, runs: Runs.list(socket.assigns.agent.id, limit: 10))}
-  end
-
-  # Two at a time. A comparison of three things is three comparisons, and a
-  # screen that pretends otherwise just makes the reader do the pairing.
-  def handle_event("toggle_compare", %{"run_id" => id}, socket) do
-    selected =
-      case socket.assigns.compare_ids do
-        ids when is_list(ids) ->
-          if id in ids, do: List.delete(ids, id), else: Enum.take([id | ids], 2)
-      end
-
-    {:noreply, assign(socket, compare_ids: selected)}
-  end
-
-  def handle_event("run_suite", _params, socket) do
-    agent = socket.assigns.agent
-
-    {:ok, test_run} =
-      Runner.run_suite(agent.id, socket.assigns.working,
-        version_id: socket.assigns.draft && socket.assigns.draft.id
-      )
-
-    {:noreply,
-     socket
-     |> assign(suite_result: test_run, runs: Runs.list(agent.id, limit: 10))
-     |> assign(flash_note: suite_summary(test_run))}
-  end
-
-  def handle_event("promote", %{"run_id" => id}, socket) do
-    run = Runs.get(id)
-    agent = socket.assigns.agent
-
-    attrs = %{
-      name: "case from run #{run.seq}",
-      # The cheapest assertion that says something true, as a starting point.
-      # A case with no assertions cannot be saved, and guessing at a richer one
-      # would be putting words in the author's mouth about what mattered.
-      assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-    }
-
-    case Tests.promote_run(run, attrs) do
-      {:ok, _case} ->
-        {:noreply,
-         assign(socket,
-           cases: Tests.list(agent.id),
-           flash_note:
-             "Promoted run #{run.seq} to a case — add assertions to make it say something."
-         )}
-
-      {:error, _changeset} ->
-        {:noreply, assign(socket, flash_note: "Could not promote that run.")}
-    end
-  end
+  def handle_event("rt_" <> _ = event, params, socket),
+    do: RunModal.handle_event(event, params, socket)
 
   ## Proposing ----------------------------------------------------------------
 
@@ -493,16 +349,20 @@ defmodule Atelier.Web.DraftEditLive do
         # The suite result the draft was last checked against becomes the
         # request's evidence, so a reviewer sees what was verified rather than
         # having to take it on trust.
-        if socket.assigns.suite_result do
-          {:ok, _} =
-            ChangeRequests.attach_test_run(change_request, socket.assigns.suite_result.id)
+        # Only a full run counts; a partial one is refused by the library and
+        # there is nothing useful to do about that here but not attach it.
+        case socket.assigns.suite_result do
+          %{partial: false} = test_run ->
+            _ = ChangeRequests.attach_test_run(change_request, test_run.id)
+
+          _ ->
+            :ok
         end
 
         {:noreply,
          assign(socket,
            proposing?: false,
            modal: nil,
-           run_mode: :replay,
            flash_note: "Opened a change request. Somebody else has to approve it before it ships."
          )}
 
@@ -511,6 +371,14 @@ defmodule Atelier.Web.DraftEditLive do
          assign(socket, flash_note: "Could not open a change request: #{inspect(reason)}")}
     end
   end
+
+  # The last full suite result becomes a change request's evidence when one is
+  # opened from here, so a reviewer sees what was verified rather than taking
+  # it on trust. A partial run is not evidence and is not remembered.
+  defp remember_suite(socket, {:suite, %{partial: false} = test_run}),
+    do: assign(socket, suite_result: test_run)
+
+  defp remember_suite(socket, _result), do: socket
 
   ## Helpers ------------------------------------------------------------------
 
@@ -562,63 +430,6 @@ defmodule Atelier.Web.DraftEditLive do
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
 
-  # Form params arrive as %{"0" => %{...}}; the index order is what the author
-  # sees, so it is restored rather than trusted to map ordering.
-  defp messages_from(%{"messages" => messages}) when is_map(messages) do
-    messages
-    |> Enum.sort_by(fn {index, _} -> String.to_integer(index) end)
-    |> Enum.map(fn {_, message} ->
-      %{"role" => message["role"] || "user", "content" => message["content"] || ""}
-    end)
-  end
-
-  defp messages_from(_params), do: @blank_messages
-
-  # Messages and context. Tools are not a fixture's business: the agent's own
-  # selection decides those.
-  defp fixture_input(params) do
-    messages =
-      params
-      |> messages_from()
-      |> Enum.reject(&(String.trim(&1["content"]) == ""))
-
-    context =
-      (params["context"] || %{})
-      |> Enum.reject(fn {_name, value} -> value in [nil, ""] end)
-      |> Map.new()
-
-    # No tools. A hand-authored fixture describes an *input*, and which tools the
-    # agent offers is the agent's business — `Atelier.Request` resolves them
-    # from the definition. A fixture captured from a real interaction does carry
-    # them, so that a replay offers what was offered then.
-    %{"messages" => messages, "context" => context}
-    |> put_state("todos", params["todos"])
-    |> put_state("metadata", params["metadata"])
-  end
-
-  # `todos` and `metadata` matter once real middleware runs: TodoList reads the
-  # first, and an agent whose behaviour depends on metadata a middleware wrote
-  # cannot be reproduced without the second. Behind a disclosure on the form,
-  # because most fixtures will not use them and they should not crowd the
-  # messages.
-  defp put_state(input, _key, nil), do: input
-  defp put_state(input, _key, ""), do: input
-
-  defp put_state(input, key, raw) do
-    case Jason.decode(raw) do
-      {:ok, value} -> Map.put(input, key, value)
-      {:error, _} -> input
-    end
-  end
-
-  # The changeset's own words, not a generic "invalid" — a form that will not
-  # save and will not say why is the worst possible outcome here.
-  defp fixture_error(changeset) do
-    changeset.errors
-    |> Enum.map(fn {field, {message, _}} -> "#{field} #{message}" end)
-    |> Enum.join("; ")
-  end
-
   defp do_open(socket, opts) do
     case Drafts.open(socket.assigns.agent, socket.assigns.actor, opts) do
       {:ok, _draft} ->
@@ -632,49 +443,6 @@ defmodule Atelier.Web.DraftEditLive do
         {:noreply, assign(socket, flash_note: @forbidden_note)}
     end
   end
-
-  # Two selected runs, oldest first so the diff reads forwards.
-  defp comparison(runs, [_, _] = ids) do
-    case Enum.filter(runs, &(&1.id in ids)) |> Enum.sort_by(& &1.seq) do
-      [base, candidate] -> Runs.compare(base, candidate)
-      _ -> nil
-    end
-  end
-
-  defp comparison(_runs, _ids), do: nil
-
-  defp suite_summary(test_run) do
-    base = "#{test_run.passed}/#{test_run.total} passed"
-
-    if test_run.required_failed > 0,
-      do: base <> " — #{test_run.required_failed} required failing, so this cannot be published.",
-      else: base <> "."
-  end
-
-  defp case_name(cases, id) do
-    case Enum.find(cases, &(&1.id == id)) do
-      nil -> "(retired case)"
-      test_case -> test_case.name
-    end
-  end
-
-  defp outcome_class("pass"), do: "ok"
-  defp outcome_class("fail"), do: "err"
-  defp outcome_class(_), do: "warn"
-
-  defp marker(:eq), do: "  "
-  defp marker(:del), do: "- "
-  defp marker(:ins), do: "+ "
-
-  # In the definition's order rather than the catalog's: the order an agent lists
-  # its tools in is the order somebody chose.
-  defp selected_contracts(catalog, names) do
-    by_name = Map.new(catalog, &{&1.name, &1})
-
-    names |> Enum.map(&Map.get(by_name, &1)) |> Enum.reject(&is_nil/1)
-  end
-
-  defp uncatalogued_tools(catalog, names), do: names -- Enum.map(catalog, & &1.name)
 
   # "Grok (grok-4-3)" — the provider as a person would say it, the model as it is
   # actually spelled. One line, because that is all it needs until you change it.
@@ -695,42 +463,6 @@ defmodule Atelier.Web.DraftEditLive do
   end
 
   defp model_line(_model), do: "not set"
-
-  defp run_modes do
-    [
-      {:replay, "Replay — one call, no agent"},
-      {:stubbed, "Run the agent, tools stubbed"},
-      {:integration, "Run the agent, tools for real"}
-    ]
-  end
-
-  # Offered only when it could actually be used: the adapter must serve it, and
-  # for integration the person must be allowed and the tools must be runnable.
-  # A radio you can pick and then be refused for is a worse way to say no.
-  defp offered?(mode, assigns) do
-    Atelier.Runtime.supports?(mode) and
-      (mode != :integration or
-         Atelier.Runs.refuse(assigns.working, :integration, actor: assigns.actor) == nil)
-  end
-
-  defp integration_refusal(assigns),
-    do: Atelier.Runs.refuse(assigns.working, :integration, actor: assigns.actor)
-
-  defp mode_note(:replay),
-    do:
-      "One request to the model and one response. No middleware, no second turn, " <>
-        "and nothing executed — the cheapest way to see what a prompt does."
-
-  defp mode_note(:stubbed),
-    do:
-      "The real agent, with its middleware and as many turns as it takes. Every " <>
-        "tool call is answered from the case's stubs rather than executed, so " <>
-        "nothing happens outside this page."
-
-  defp mode_note(:integration),
-    do:
-      "The real agent, executing its tools for real. Only tools that are " <>
-        "read-only or declare a sandbox can run at all."
 
   defp middleware_name(entry),
     do: entry |> List.wrap() |> Atelier.Middleware.names() |> List.first()
@@ -754,11 +486,6 @@ defmodule Atelier.Web.DraftEditLive do
         end
     end
   end
-
-  defp message_count(%{input: %{"messages" => messages}}) when is_list(messages),
-    do: length(messages)
-
-  defp message_count(_fixture), do: 0
 
   ## Render -------------------------------------------------------------------
 
@@ -810,6 +537,8 @@ defmodule Atelier.Web.DraftEditLive do
           Save draft
         </button>
 
+        <button :if={@draft} phx-click="open_run_tests">Run tests</button>
+
         <button :if={@draft && @may_draft? && holding?(assigns)} phx-click="toggle_propose">
           Open a change request
         </button>
@@ -836,9 +565,8 @@ defmodule Atelier.Web.DraftEditLive do
       </div>
 
       <%!-- The prompt screen auto-opens a draft for anyone who may draft, so its
-            only no-draft state is the permission message. Fixtures and Runs still
-            explain that opening one copies the live version. --%>
-      <div :if={is_nil(@draft) and not (@may_draft? and @live_action == :prompt)} class="ab-card">
+            only no-draft state is the permission message. --%>
+      <div :if={is_nil(@draft) and not @may_draft?} class="ab-card">
         <p :if={@may_draft?} class="ab-empty">
           No draft open. Opening one copies the live version; the live version is
           untouched until something is published, and nothing here can publish.
@@ -851,7 +579,15 @@ defmodule Atelier.Web.DraftEditLive do
 
       {screen(assigns)}
 
-      <.transcript_modal :if={@transcript} run={@transcript} />
+      <RunModal.run_modal
+        :if={@rt}
+        rt={@rt}
+        subject={@subject}
+        actor={@actor}
+        cases={@cases}
+        fixtures={@fixtures}
+        runs_href={Paths.runs(@prefix, @key)}
+      />
       <.model_modal :if={@modal == :model} working={@working} />
       <.middleware_modal
         :if={@modal == :middleware}
@@ -1007,309 +743,6 @@ defmodule Atelier.Web.DraftEditLive do
     """
   end
 
-  defp screen(%{live_action: :fixtures} = assigns) do
-    ~H"""
-    <div class="ab-card">
-      <p class="ab-desc">
-        A saved input — messages, context values, and any starting state — so a
-        version can be run against the same question every time. Which tools an
-        agent offers comes from the agent; what a tool returns comes from the
-        case that stubs it.
-      </p>
-
-      <div class="ab-facet" style="margin-bottom:.9rem">
-        <span class="ab-facet-label">Mode</span>
-        <label :for={{mode, label} <- run_modes()} class="ab-check">
-          <input
-            type="radio"
-            name="run_mode"
-            checked={@run_mode == mode}
-            disabled={not offered?(mode, assigns)}
-            phx-click="set_mode"
-            phx-value-mode={mode}
-          />
-          <span>{label}</span>
-        </label>
-      </div>
-
-      <p class="ab-desc">{mode_note(@run_mode)}</p>
-
-      <p :if={integration_refusal(assigns)} class="ab-pill err">
-        {integration_refusal(assigns)}
-      </p>
-
-      <p :if={@fixtures == []} class="ab-empty">No fixtures yet.</p>
-
-      <ul :if={@fixtures != []} class="ab-items">
-        <li :for={fixture <- @fixtures}>
-          <span class="ab-item-head">
-            <strong>{fixture.name}</strong>
-            <span class="ab-pill mute">{fixture.source}</span>
-            <span class="ab-pill mute">{message_count(fixture)} message(s)</span>
-            <button phx-click="run" phx-value-fixture_id={fixture.id} class="ab-primary">Run</button>
-          </span>
-          <span :if={fixture.description} class="ab-desc">{fixture.description}</span>
-        </li>
-      </ul>
-
-      <p><a href={Paths.new_fixture(@prefix, @key)} class="ab-button ab-primary">Create Fixture</a></p>
-    </div>
-    """
-  end
-
-  defp screen(%{live_action: :new_fixture} = assigns) do
-    ~H"""
-    <form phx-change="fixture_change" phx-submit="fixture_save">
-      <div class="ab-card">
-        <h2>Name</h2>
-        <input name="name" value={@fixture_name} placeholder="What this input is" required />
-      </div>
-
-      <div class="ab-card">
-        <h2>Messages</h2>
-        <p class="ab-desc">
-          The conversation this is run against — more than one turn, when what you
-          are testing only shows up after a few.
-        </p>
-
-        <div :for={{message, index} <- Enum.with_index(@fixture_messages)} class="ab-var">
-          <div class="ab-item-head">
-            <select name={"messages[#{index}][role]"}>
-              <option
-                :for={role <- ~w(user assistant system)}
-                value={role}
-                selected={message["role"] == role}
-              >
-                {role}
-              </option>
-            </select>
-            <button
-              type="button"
-              phx-click="fixture_remove_message"
-              phx-value-index={index}
-              class="ab-danger"
-            >
-              Remove
-            </button>
-          </div>
-          <textarea name={"messages[#{index}][content]"} rows="3" placeholder="What is said">{message["content"]}</textarea>
-        </div>
-
-        <button type="button" phx-click="fixture_add_message">Add a message</button>
-      </div>
-
-      <div class="ab-card">
-        <h2>Context</h2>
-        <p :if={@working.context_variables == []} class="ab-empty">
-          This agent declares no context variables.
-        </p>
-
-        <dl :if={@working.context_variables != []} class="ab-kv">
-          <%= for variable <- @working.context_variables do %>
-            <dt>
-              <span class="ab-mono">{variable.name}</span>
-              <span :if={variable.required} class="ab-pill warn">required</span>
-            </dt>
-            <dd>
-              <input
-                name={"context[#{variable.name}]"}
-                value={Map.get(@fixture_context, variable.name) || variable.default}
-                required={variable.required and is_nil(variable.default)}
-              />
-              <div :if={variable.description || variable.source} class="ab-desc">
-                {variable.description}
-                <span :if={variable.source} class="ab-mono">· from {variable.source}</span>
-              </div>
-            </dd>
-          <% end %>
-        </dl>
-      </div>
-
-      <div class="ab-card">
-        <h2>State</h2>
-        <p class="ab-desc">
-          What the agent is treated as already carrying. Most fixtures need none of
-          this; it matters when a middleware reads it — TodoList reads todos, and
-          an agent whose behaviour turns on metadata another middleware wrote
-          cannot be reproduced without it.
-        </p>
-        <dl class="ab-kv">
-          <dt>Todos</dt>
-          <dd>
-            <textarea name="todos" rows="2" placeholder={~s([{"content": "…", "status": "pending"}])}></textarea>
-          </dd>
-          <dt>Metadata</dt>
-          <dd>
-            <textarea name="metadata" rows="2" placeholder={~s({"conversation_title": "…"})}></textarea>
-          </dd>
-        </dl>
-      </div>
-
-      <div class="ab-card">
-        <h2>Tools</h2>
-        <p :if={@working.tools == []} class="ab-empty">This agent offers no tools.</p>
-
-        <div :for={tool <- selected_contracts(@catalog, @working.tools)}>
-          <ToolsShow.contract contract={tool} href={Paths.tool(@prefix, tool.name)} />
-        </div>
-
-        <p :if={uncatalogued_tools(@catalog, @working.tools) != []} class="ab-empty">
-          Named but not in the catalog:
-          <span class="ab-mono">{Enum.join(uncatalogued_tools(@catalog, @working.tools), ", ")}</span>
-        </p>
-      </div>
-
-      <div class="ab-row">
-        <button type="submit" class="ab-primary">Save fixture</button>
-        <a href={Paths.fixtures(@prefix, @key)}>Cancel</a>
-      </div>
-    </form>
-    """
-  end
-
-  defp screen(%{live_action: :runs} = assigns) do
-    ~H"""
-    <div class="ab-card">
-      <h2>Test cases</h2>
-      <p :if={@cases == []} class="ab-empty">
-        No cases yet. Promote a run below to start one — a library accumulates from
-        work already happening, not from a separate authoring session.
-      </p>
-
-      <ul :if={@cases != []} class="ab-items">
-        <li :for={test_case <- @cases}>
-          <span class="ab-item-head">
-            <strong>{test_case.name}</strong>
-            <span :if={test_case.required} class="ab-pill err">required</span>
-            <span :if={test_case.status == "quarantined"} class="ab-pill warn">quarantined</span>
-          </span>
-          <span class="ab-desc ab-mono">
-            {length(test_case.assertions)} assertions · {test_case.samples} sample(s), passes at {test_case.pass_threshold}
-          </span>
-        </li>
-      </ul>
-
-      <button :if={@cases != []} phx-click="run_suite">Run the suite against this draft</button>
-    </div>
-
-    <div :if={@suite_result} class="ab-card ab-scroll">
-      <h2>Suite result</h2>
-      <dl class="ab-kv">
-        <dt>Outcome</dt>
-        <dd>
-          <span class={"ab-pill #{if @suite_result.required_failed == 0, do: "ok", else: "err"}"}>
-            {@suite_result.passed}/{@suite_result.total} passed
-          </span>
-          <span :if={@suite_result.required_failed > 0} class="ab-pill err">
-            {@suite_result.required_failed} required failing — cannot publish
-          </span>
-          <span :if={@suite_result.skipped > 0} class="ab-pill warn">
-            {@suite_result.skipped} skipped
-          </span>
-        </dd>
-      </dl>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Case</th>
-            <th>Outcome</th>
-            <th>Samples</th>
-            <th>Why</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={result <- @suite_result.results}>
-            <td>{case_name(@cases, result.test_case_id)}</td>
-            <td>
-              <span class={"ab-pill #{outcome_class(result.outcome)}"}>{result.outcome}</span>
-              <span :if={result.required} class="ab-pill err">required</span>
-            </td>
-            <td class="ab-mono">{result.samples_passed}/{result.samples_run}</td>
-            <td>
-              <div :for={assertion <- result.assertion_results}>
-                <span class="ab-mono">{assertion["tier"]}/{assertion["kind"]}</span>
-                — {assertion["detail"]}
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div :if={comparison(@runs, @compare_ids)} class="ab-card">
-      <h2>Comparing</h2>
-      {render_comparison(%{comparison: comparison(@runs, @compare_ids)})}
-    </div>
-
-    <div :if={@runs == []} class="ab-card">
-      <p class="ab-empty">
-        No runs yet. Run this draft against a fixture from the
-        <a href={Paths.fixtures(@prefix, @key)}>fixtures page</a>.
-      </p>
-    </div>
-
-    <div :if={@runs != []} class="ab-card ab-scroll">
-      <h2>Recent runs</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Label</th>
-            <th>Status</th>
-            <th>Latency</th>
-            <th>Rating</th>
-            <th>Response</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr :for={run <- @runs}>
-            <td class="ab-mono">
-              {run.seq}
-              <span :if={run.parent_run_id} class="ab-pill mute">fork</span>
-            </td>
-            <td>{run.label}</td>
-            <td>
-              <span class={"ab-pill #{if run.status == "completed", do: "ok", else: "err"}"}>
-                {run.status}
-              </span>
-            </td>
-            <td class="ab-mono">{run.latency_ms && "#{run.latency_ms}ms"}</td>
-            <td class="ab-mono">
-              <button
-                :for={n <- 1..5}
-                phx-click="rate"
-                phx-value-run_id={run.id}
-                phx-value-rating={n}
-                class="ab-star"
-              >
-                {if run.rating && run.rating >= n, do: "★", else: "☆"}
-              </button>
-            </td>
-            <td>
-              <span class="ab-clamp" title={run.error || Atelier.Schema.Run.response_text(run)}>
-                {run.error || String.slice(Atelier.Schema.Run.response_text(run), 0, 200)}
-              </span>
-              <span :if={turn_count(run) > 1} class="ab-pill mute">{turn_count(run)} turns</span>
-            </td>
-            <td>
-              <span class="ab-row">
-                <button phx-click="show_run" phx-value-run_id={run.id}>Transcript</button>
-                <button phx-click="fork" phx-value-run_id={run.id}>Fork</button>
-                <button phx-click="promote" phx-value-run_id={run.id}>Make a case</button>
-                <button phx-click="toggle_compare" phx-value-run_id={run.id}>
-                  {if run.id in @compare_ids, do: "Selected", else: "Compare"}
-                </button>
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    """
-  end
-
   # The model and the tool selection, as modals. Each is the same editing surface
   # the standalone screens had; what changed is that neither takes the page when
   # you are not using it.
@@ -1339,67 +772,6 @@ defmodule Atelier.Web.DraftEditLive do
     </.modal>
     """
   end
-
-  # The whole run, in order. "Why did it do that" is the question an experiment
-  # exists to answer, and the answer is in the turns rather than in the last
-  # message — which is all the runs table has room to show.
-  defp transcript_modal(assigns) do
-    ~H"""
-    <.modal title="Transcript" on_close="close_transcript">
-      <dl class="ab-kv">
-        <dt>Mode</dt>
-        <dd>
-          <span class="ab-pill mute">{execution(@run)["mode"]}</span>
-          <span :if={execution(@run)["stubbed_tools"] != []} class="ab-pill warn">
-            stubbed: {Enum.join(execution(@run)["stubbed_tools"], ", ")}
-          </span>
-        </dd>
-        <dt :if={execution(@run)["middleware"] != []}>Middleware</dt>
-        <dd :if={execution(@run)["middleware"] != []} class="ab-mono ab-desc">
-          {Enum.join(execution(@run)["middleware"], ", ")}
-        </dd>
-      </dl>
-
-      <p :if={interactions(@run) == []} class="ab-empty">
-        Nothing recorded — this run predates the transcript, or it never reached
-        the model.
-      </p>
-
-      <div :for={{turn, index} <- Enum.with_index(interactions(@run), 1)} class="ab-var">
-        <div class="ab-item-head">
-          <span class="ab-facet-label">Turn {index}</span>
-        </div>
-
-        <p :if={content(turn) != ""} class="ab-desc">{content(turn)}</p>
-
-        <div :for={call <- turn["tool_calls"] || []} class="ab-desc">
-          <span class="ab-mono">→ {call["name"]}</span>
-          <span class="ab-mono">{Jason.encode!(call["arguments"] || %{})}</span>
-        </div>
-
-        <div :for={result <- turn["tool_results"] || []} class="ab-desc">
-          <span class={"ab-pill #{if result["is_error"], do: "err", else: "ok"}"}>
-            ← {result["name"]}
-          </span>
-          <span class="ab-mono ab-clamp" title={result["content"]}>{result["content"]}</span>
-        </div>
-      </div>
-
-      <:footer>
-        <button type="button" phx-click="close_transcript" class="ab-primary">Done</button>
-      </:footer>
-    </.modal>
-    """
-  end
-
-  defp execution(%{execution: execution}) when is_map(execution), do: execution
-  defp execution(_run), do: %{"mode" => "replay", "middleware" => [], "stubbed_tools" => []}
-
-  defp interactions(run), do: execution(run)["interactions"] || []
-
-  defp content(turn), do: get_in(turn, ["response", "content"]) || ""
-
-  defp turn_count(run), do: length(interactions(run))
 
   defp middleware_modal(assigns) do
     ~H"""
@@ -1501,37 +873,6 @@ defmodule Atelier.Web.DraftEditLive do
         <button type="button" phx-click="close_modal" class="ab-primary">Done</button>
       </:footer>
     </.modal>
-    """
-  end
-
-  defp render_comparison(assigns) do
-    ~H"""
-    <p :if={@comparison["same_definition"]} class="ab-empty">
-      Same definition and same input — this is a spread of samples, not a change.
-    </p>
-
-    <dl class="ab-kv">
-      <dt>Latency</dt>
-      <dd class="ab-mono">
-        {@comparison["latency"]["from"]}ms &rarr; {@comparison["latency"]["to"]}ms
-      </dd>
-      <dt>Lines</dt>
-      <dd class="ab-mono">
-        +{@comparison["response_summary"].added} &minus;{@comparison["response_summary"].removed}
-      </dd>
-    </dl>
-
-    <div :if={@comparison["request"] != []}>
-      <h2>Request</h2>
-      <ul class="ab-mono">
-        <li :for={change <- @comparison["request"]}>{change["key"]}</li>
-      </ul>
-    </div>
-
-    <h2>Response</h2>
-    <div class="ab-diff">
-      <div :for={{op, line} <- @comparison["response"]} class={"ab-diff-" <> to_string(op)}>{marker(op)}{line}</div>
-    </div>
     """
   end
 end

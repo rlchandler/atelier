@@ -15,8 +15,13 @@ defmodule Atelier.Web.VersionShowLive do
 
   alias Atelier.Definition
   alias Atelier.Definitions
+  alias Atelier.Fixtures
+  alias Atelier.Subject
+  alias Atelier.Tests
   alias Atelier.Web.Definitions.Show
   alias Atelier.Web.Paths
+  alias Atelier.Web.Testing.RunModal
+  alias Atelier.Web.Testing.Targets
 
   @impl true
   def mount(%{"agent_key" => key, "version" => version}, session, socket) do
@@ -24,6 +29,7 @@ defmodule Atelier.Web.VersionShowLive do
     parsed = String.to_integer(version)
 
     record = Definitions.get_version(key, parsed)
+    agent = Definitions.get_agent_by_key(key)
 
     definition =
       case record && Definition.from_map(record.definition) do
@@ -32,7 +38,9 @@ defmodule Atelier.Web.VersionShowLive do
       end
 
     {:ok,
-     assign(socket,
+     socket
+     |> testing_assigns(session, agent)
+     |> assign(
        prefix: prefix,
        key: key,
        version: parsed,
@@ -43,7 +51,9 @@ defmodule Atelier.Web.VersionShowLive do
   rescue
     ArgumentError ->
       {:ok,
-       assign(socket,
+       socket
+       |> testing_assigns(session, nil)
+       |> assign(
          prefix: Paths.prefix(Map.fetch!(session, "atelier_path"), 3),
          key: key,
          version: version,
@@ -53,6 +63,35 @@ defmodule Atelier.Web.VersionShowLive do
        )}
   end
 
+  # What the run dialog needs: who is asking, and this agent's cases and
+  # fixtures. A version page is read-only in every other respect.
+  defp testing_assigns(socket, session, agent) do
+    assign(socket,
+      actor: Atelier.Web.Router.actor_from_session(session),
+      rt: nil,
+      subject: agent && Subject.agent(agent),
+      cases: (agent && Tests.list(agent.id)) || [],
+      fixtures: (agent && Fixtures.list(agent.id)) || []
+    )
+  end
+
+  # Against this frozen version, so "does v3 still pass" has an answer without
+  # opening a draft or leaving the page.
+  @impl true
+  def handle_event("open_run_tests", _params, socket) do
+    targets = if socket.assigns.record, do: [Targets.for_version(socket.assigns.record)], else: []
+
+    {:noreply,
+     RunModal.open(socket,
+       tab: if(socket.assigns.cases == [], do: :fixture, else: :cases),
+       case_ids: Enum.map(socket.assigns.cases, & &1.id),
+       targets: Enum.reject(targets, &is_nil/1)
+     )}
+  end
+
+  def handle_event("rt_" <> _ = event, params, socket),
+    do: RunModal.handle_event(event, params, socket)
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -61,6 +100,20 @@ defmodule Atelier.Web.VersionShowLive do
         <a href={Paths.index(@prefix)}>Agents</a> /
         <a href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a> / v{@version}
       </:breadcrumb>
+
+      <:actions>
+        <button :if={@record && @subject} phx-click="open_run_tests">Run tests</button>
+      </:actions>
+
+      <RunModal.run_modal
+        :if={@rt}
+        rt={@rt}
+        subject={@subject}
+        actor={@actor}
+        cases={@cases}
+        fixtures={@fixtures}
+        runs_href={Paths.runs(@prefix, @key)}
+      />
 
       <div :if={is_nil(@record)} class="ab-card">
         <p class="ab-empty">No such version.</p>

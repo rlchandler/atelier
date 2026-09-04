@@ -17,44 +17,124 @@ defmodule Atelier.Tools.Invocation do
   scratch workspace, a dry-run flag. A tool with neither is never invoked, and
   the absence of a declaration reads as a refusal rather than as permission.
 
-  The result is shaped like an agent run, so every existing assertion, result
-  row, and report works unchanged.
+  The result is a recorded `Atelier.Schema.Run` with a tool subject, so every
+  existing assertion, result row, report, and screen works unchanged — and a
+  tool run can be promoted to a case the way an agent run can.
 
   Internal. The public API is `Atelier`.
   """
 
   alias Atelier.Config
+  alias Atelier.Runs
+  alias Atelier.Schema.Fixture
   alias Atelier.Schema.Run
   alias Atelier.Schema.TestCase
   alias Atelier.Schema.ToolContract
+  alias Atelier.Subject
   alias Atelier.Tools
 
   @doc """
-  Run a tool case, as far as it is safe to.
+  Run a tool case, as far as it is safe to, and record the run.
 
-  Always performs the schema check. Invokes only when the contract permits it and
-  the case actually asks for a result — a case whose assertions are all
-  schema-level should not cause an execution nobody wanted.
+  Always performs the schema check. Invokes only when the case's class asks for
+  it — `invoke` — or, for a case written before classes named it, when an
+  assertion needs a result. A case whose assertions are all schema-level should
+  not cause an execution nobody wanted.
   """
   @spec run(TestCase.t()) :: Run.t()
   def run(%TestCase{} = test_case) do
-    args = test_case.arguments || %{}
+    args = arguments(test_case)
 
     case Tools.get(test_case.tool_name) do
       nil ->
-        failed(test_case, "no contract named #{test_case.tool_name}")
+        record(test_case.tool_name, nil, test_case.fixture_id, args, :schema,
+          status: "error",
+          error: "no contract named #{test_case.tool_name}",
+          response: %{}
+        )
 
       contract ->
-        schema = check_schema(contract, args)
+        execute(contract, test_case.fixture_id, args, mode(test_case))
+    end
+  end
 
-        if wants_result?(test_case) and schema.valid? do
-          invoke(test_case, contract, args, schema)
-        else
-          # Schema-only, or the arguments never passed the contract in the first
-          # place: running the tool on arguments it rejects would be testing the
-          # implementation's tolerance for garbage, not its behaviour.
-          schema_only(test_case, args, schema)
-        end
+  @doc """
+  Run a tool fixture directly, in `mode:` `:schema` or `:invoke`.
+
+  `target` is the contract, or a target wrapping one. This is the tool's
+  equivalent of running an agent fixture: a single run to look at, promote to a
+  case, or discard.
+  """
+  @spec run_fixture(Fixture.t(), ToolContract.t() | map(), keyword()) ::
+          {:ok, Run.t()} | {:error, term()}
+  def run_fixture(%Fixture{subject: "tool"} = fixture, target, opts \\ []) do
+    contract =
+      case target do
+        %ToolContract{} = contract -> contract
+        %{definition: %ToolContract{} = contract} -> contract
+        _ -> Tools.get(fixture.tool_name)
+      end
+
+    case contract do
+      nil ->
+        {:error, "no contract named #{fixture.tool_name}"}
+
+      contract ->
+        {:ok,
+         execute(
+           contract,
+           fixture.id,
+           Fixture.arguments(fixture),
+           Keyword.get(opts, :mode, :schema)
+         )}
+    end
+  end
+
+  # A case's arguments come from its fixture; a case written before fixtures
+  # existed for tools still carries its own.
+  defp arguments(%TestCase{fixture_id: nil, arguments: args}), do: args || %{}
+
+  defp arguments(%TestCase{fixture_id: id, arguments: args}) do
+    case Atelier.Fixtures.get(id) do
+      %Fixture{} = fixture -> Fixture.arguments(fixture)
+      nil -> args || %{}
+    end
+  end
+
+  defp mode(%TestCase{test_class: "invoke"}), do: :invoke
+  defp mode(%TestCase{test_class: "schema"}), do: :schema
+
+  defp mode(%TestCase{assertions: assertions}) do
+    if Enum.any?(assertions, &(&1["tier"] == "tool_result")), do: :invoke, else: :schema
+  end
+
+  defp execute(contract, fixture_id, args, mode) do
+    schema = check_schema(contract, args)
+    name = contract.name
+
+    cond do
+      mode == :invoke and schema.valid? and Tools.invocable?(contract) ->
+        invoke(contract, fixture_id, args, schema)
+
+      mode == :invoke and schema.valid? ->
+        # The refusal is the feature. A tool that has not said how it can be
+        # run safely is not run, and the run says so rather than reporting a
+        # pass nobody earned.
+        record(name, contract, fixture_id, args, :invoke,
+          status: "error",
+          error: "#{name} has not declared a sandbox, so it is never invoked",
+          response: response(schema, %{})
+        )
+
+      true ->
+        # Schema-only, or the arguments never passed the contract in the first
+        # place: running the tool on arguments it rejects would be testing the
+        # implementation's tolerance for garbage, not its behaviour.
+        record(name, contract, fixture_id, args, :schema,
+          status: if(schema.valid?, do: "completed", else: "error"),
+          error: if(schema.valid?, do: nil, else: Enum.join(schema.errors, "; ")),
+          response: response(schema, %{})
+        )
     end
   end
 
@@ -94,75 +174,66 @@ defmodule Atelier.Tools.Invocation do
     %{valid?: errors == [], errors: errors}
   end
 
-  defp wants_result?(%TestCase{assertions: assertions}) do
-    Enum.any?(assertions, &(&1["tier"] == "tool_result"))
-  end
+  defp invoke(contract, fixture_id, args, schema) do
+    started = System.monotonic_time(:millisecond)
+    result = Config.tool_registry!().invoke(contract.name, args, %{})
+    elapsed = System.monotonic_time(:millisecond) - started
 
-  defp invoke(test_case, contract, args, schema) do
-    if Tools.invocable?(contract) do
-      started = System.monotonic_time(:millisecond)
-      result = Config.tool_registry!().invoke(test_case.tool_name, args, %{})
-      elapsed = System.monotonic_time(:millisecond) - started
+    case result do
+      {:ok, value} ->
+        record(contract.name, contract, fixture_id, args, :invoke,
+          status: "completed",
+          latency_ms: elapsed,
+          response: response(schema, %{"result" => value})
+        )
 
-      case result do
-        {:ok, value} -> completed(test_case, args, schema, value, elapsed)
-        {:ok, value, _processed} -> completed(test_case, args, schema, value, elapsed)
-        {:error, reason} -> errored(test_case, args, schema, reason, elapsed)
-      end
-    else
-      # The refusal is the feature. A tool that has not said how it can be run
-      # safely is not run, and the case says so rather than reporting a pass
-      # nobody earned.
-      failed(
-        test_case,
-        "#{test_case.tool_name} has not declared a sandbox, so it is never invoked"
-      )
+      {:ok, value, _processed} ->
+        record(contract.name, contract, fixture_id, args, :invoke,
+          status: "completed",
+          latency_ms: elapsed,
+          response: response(schema, %{"result" => value})
+        )
+
+      {:error, reason} ->
+        record(contract.name, contract, fixture_id, args, :invoke,
+          status: "error",
+          error: to_string_reason(reason),
+          latency_ms: elapsed,
+          response: response(schema, %{})
+        )
     end
   end
 
-  defp completed(test_case, args, schema, value, elapsed) do
-    %Run{
-      status: "completed",
-      latency_ms: elapsed,
-      token_usage: %{},
-      request: request(test_case, args),
-      response: response(schema, %{"result" => value})
-    }
-  end
+  # Persisted like every other run, so it has a sequence number, a target, and
+  # a place on the tool's Runs screen. When the row cannot be written — no
+  # repo, in a test that never configured one — the unsaved struct still
+  # carries everything an assertion reads.
+  defp record(tool_name, contract, fixture_id, args, mode, attrs) do
+    subject = Subject.tool(tool_name)
 
-  defp errored(test_case, args, schema, reason, elapsed) do
-    %Run{
-      status: "error",
-      error: to_string_reason(reason),
-      latency_ms: elapsed,
-      token_usage: %{},
-      request: request(test_case, args),
-      response: response(schema, %{})
-    }
-  end
+    base =
+      subject
+      |> Subject.columns()
+      |> Map.merge(%{
+        fixture_id: fixture_id,
+        mode: to_string(mode),
+        request: %{"tool" => tool_name, "arguments" => args},
+        token_usage: %{},
+        definition_hash: contract && contract.content_hash,
+        target_kind: contract && "contract",
+        target_ref: contract && to_string(contract.version),
+        label: to_string(mode)
+      })
+      |> Map.merge(Map.new(attrs))
 
-  defp schema_only(test_case, args, schema) do
-    %Run{
-      status: if(schema.valid?, do: "completed", else: "error"),
-      error: if(schema.valid?, do: nil, else: Enum.join(schema.errors, "; ")),
-      token_usage: %{},
-      request: request(test_case, args),
-      response: response(schema, %{})
-    }
-  end
-
-  defp failed(test_case, message) do
-    %Run{
-      status: "error",
-      error: message,
-      token_usage: %{},
-      request: request(test_case, test_case.arguments || %{}),
-      response: %{}
-    }
-  end
-
-  defp request(test_case, args) do
-    %{"tool" => test_case.tool_name, "arguments" => args}
+    try do
+      case Runs.insert(Map.put(base, :seq, Runs.next_seq(subject))) do
+        {:ok, run} -> run
+        {:error, _changeset} -> struct(Run, base)
+      end
+    rescue
+      _ -> struct(Run, base)
+    end
   end
 
   defp response(schema, extra) do

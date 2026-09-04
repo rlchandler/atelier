@@ -205,6 +205,22 @@ defmodule Atelier.Chains do
     :exit, reason -> {:error, {:exit, reason}}
   end
 
+  @doc """
+  The definition of a chain's first step — what a chain fixture is an input to.
+
+  Nil when the chain has no live version or its first step cannot be resolved,
+  which the caller treats as "nothing to describe" rather than as an error.
+  """
+  @spec first_step_definition(Chain.t()) :: Definition.t() | nil
+  def first_step_definition(%Chain{key: key}) do
+    with %ChainVersion{steps: [first | _]} <- active_version(key),
+         {:ok, definition} <- step_definition(key, first["agent_key"]) do
+      definition
+    else
+      _ -> nil
+    end
+  end
+
   defp pinned_definition(agent_key, pinned) do
     case Definitions.get_version(agent_key, pinned) do
       nil -> live_definition(agent_key)

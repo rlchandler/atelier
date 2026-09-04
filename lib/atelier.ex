@@ -635,6 +635,9 @@ defmodule Atelier do
   @doc "Cases that have been quarantined longer than the grace period."
   defdelegate overdue_quarantine(agent_key), to: Tests.Quarantine, as: :overdue
 
+  @doc "Quarantine a case by hand, with a reason."
+  defdelegate quarantine_test_case(test_case, reason), to: Tests, as: :quarantine
+
   @doc "Take a case out of quarantine."
   defdelegate release_from_quarantine(test_case), to: Tests.Quarantine, as: :release
 

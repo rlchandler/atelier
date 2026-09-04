@@ -181,7 +181,7 @@ defmodule Atelier.Tests.Runner do
       samples_run: 1,
       samples_passed: if(passed?, do: 1, else: 0),
       assertion_results: assertions,
-      run_ids: [],
+      run_ids: if(run.id, do: [run.id], else: []),
       required: TestCase.blocking?(test_case)
     }
   end
