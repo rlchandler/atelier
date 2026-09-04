@@ -1,0 +1,92 @@
+defmodule Atelier.ReadmeTest do
+  @moduledoc """
+  The README is followable, checked rather than believed.
+
+  Install instructions rot in a specific way: they keep working for whoever
+  wrote them and stop working for everybody else, because the person who renamed
+  the config key had no reason to open a markdown file. Every claim here is one
+  that has silently broken in this README before — a `replay:` key that no longer
+  exists, a migration pinned to version 8, a module that moved.
+
+  It checks what can be checked from text: that the names it tells you to write
+  are real, and that the ones it stopped telling you to write are gone.
+  """
+
+  use ExUnit.Case, async: true
+
+  @readme File.read!(Path.expand("../../README.md", __DIR__))
+  @external_resource Path.expand("../../README.md", __DIR__)
+
+  test "every config key it names is one the library reads" do
+    known =
+      ~w(repo pubsub llm runtime tool_registry middleware_registry context_registry
+         correlation endpoint live_socket_js environment_label req_options
+         quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
+         transfer_key transfer_read_only secret_key)
+
+    named =
+      ~r/^\s{2}(\w+):/m
+      |> Regex.scan(config_blocks())
+      |> Enum.map(fn [_, key] -> key end)
+      |> Enum.uniq()
+
+    assert named != [], "no config keys found — did the README's code fences move?"
+
+    assert Enum.reject(named, &(&1 in known)) == [],
+           "the README documents config keys the library never reads: " <>
+             inspect(Enum.reject(named, &(&1 in known)))
+  end
+
+  defp config_blocks do
+    ~r/config :atelier,.*?(?=\n```)/s
+    |> Regex.scan(@readme)
+    |> Enum.map_join("\n", &hd/1)
+  end
+
+  test "every module it tells you to write is one that exists" do
+    named =
+      ~r/`(Atelier(?:\.\w+)*)`/
+      |> Regex.scan(@readme)
+      |> Enum.map(fn [_, name] -> Module.concat([name]) end)
+      |> Enum.uniq()
+
+    missing = Enum.reject(named, &Code.ensure_loaded?/1)
+
+    assert missing == [], "the README names modules that do not exist: #{inspect(missing)}"
+  end
+
+  test "it only tells you to write public names" do
+    # A README that reaches past the facade teaches every reader to.
+    internal =
+      ~r/`(Atelier(?:\.\w+)*)`/
+      |> Regex.scan(@readme)
+      |> Enum.map(fn [_, name] -> Module.concat([name]) end)
+      |> Enum.uniq()
+      |> Enum.reject(&Atelier.API.public?/1)
+
+    assert internal == [],
+           "the README points at library internals: #{inspect(internal)}"
+  end
+
+  test "the migration it shows is the current one" do
+    [[_, shown]] = Regex.scan(~r/Atelier\.migrate\(to: (\d+)\)/, @readme)
+
+    assert String.to_integer(shown) == Atelier.current_migration_version(),
+           "the README pins migration v#{shown}; the package ships " <>
+             "v#{Atelier.current_migration_version()}"
+  end
+
+  test "the mix tasks it lists are tasks that exist" do
+    listed =
+      ~r/^mix (atelier\.\w+)/m
+      |> Regex.scan(@readme)
+      |> Enum.map(fn [_, task] -> task end)
+      |> Enum.uniq()
+
+    assert listed != [], "no mix tasks found in the README"
+
+    for task <- listed do
+      assert Mix.Task.get(task), "the README lists `mix #{task}`, which does not exist"
+    end
+  end
+end

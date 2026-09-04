@@ -1,0 +1,258 @@
+# Atelier
+
+Versioned agent definitions for [Sagents](https://hex.pm/packages/sagents): edit
+a prompt, test it, review the change, publish it without a deploy, and roll it
+back.
+
+`sagents_live_debugger` shows you what an agent is doing right now and keeps
+nothing. This is the other half — what an agent *is*, as data you can version,
+test, review, and ship.
+
+> **Status: not published.** The definition format becomes a public API the
+> moment it is, so it should survive real use before anyone else builds on it.
+
+## What you get
+
+An agent's prompt, tools, model, output schema, and middleware become rows
+rather than code. From there:
+
+- a **draft** you can edit and run against saved inputs, without touching what
+  is live
+- a **regression library** whose cases outlive the version they were written
+  against
+- a **change request** somebody other than the author approves — the only route
+  to production
+- **rollback** that needs no approval, because requiring quorum to undo a bad
+  publish makes the outage longer
+- **transfer between environments**, where the strongest thing a transfer can do
+  is create a draft
+
+## Install
+
+```elixir
+def deps do
+  [{:atelier, "~> 0.1"}]
+end
+```
+
+Five steps, and then you are done. Each is one line except the config block.
+
+**1. Configure it.** Your repo, your pubsub, and the five adapters below.
+
+```elixir
+# config/config.exs
+config :atelier,
+  repo: MyApp.Repo,
+  pubsub: MyApp.PubSub,
+  llm: MyApp.AgentAdapters.LLM,
+  runtime: Atelier.Runtime.Sagents,
+  tool_registry: MyApp.AgentAdapters.Tools,
+  middleware_registry: MyApp.AgentAdapters.Middleware,
+  context_registry: MyApp.AgentAdapters.Context,
+  correlation: [
+    account_id: [type: :binary_id, label: "Account", filter: true, index: true]
+  ]
+```
+
+**2. Add it to your supervision tree**, after the repo and the pubsub — it
+starts the subscriber that drops a cached definition when another node
+publishes one.
+
+```elixir
+# lib/my_app/application.ex
+children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
+```
+
+**3. Migrate.** Versioned rather than one big schema, so upgrading the package
+gives you a migration to run rather than a diff to reconstruct.
+
+```elixir
+# priv/repo/migrations/..._add_atelier.exs
+defmodule MyApp.Repo.Migrations.AddAtelier do
+  use Ecto.Migration
+
+  def up, do: Atelier.migrate(to: 14)
+  def down, do: Atelier.migrate(down_to: 0)
+end
+```
+
+**4. Mount the screens.** They expand inside your router rather than behind a
+`forward`, so your pipelines apply and LiveView connects the way it does
+everywhere else. Authentication is yours: the library has no idea who a user is
+and should not pretend to.
+
+```elixir
+# lib/my_app_web/router.ex
+defmodule MyAppWeb.Router do
+  use MyAppWeb, :router
+  use Atelier.Router
+
+  scope "/" do
+    pipe_through [:browser, :require_admin]
+    atelier "/agents", on_mount: [MyAppWeb.RequireAdmin]
+  end
+end
+```
+
+**5. Implement five behaviours.** These are the names you cannot avoid, because
+`@behaviour` names a module and hiding it would hide the compiler's "function
+required by behaviour X is not implemented" message — one of the most useful
+things you get.
+
+| Behaviour | What you supply |
+|---|---|
+| `Atelier.LLM` | build a chat model from a definition's model spec — this is why an edited definition cannot redirect spend |
+| `Atelier.Runtime` | run a definition; `Atelier.Runtime.Sagents` ships and probably does |
+| `Atelier.Tools.Registry` | does this tool name have Elixir behind it, and what module |
+| `Atelier.Middleware.Registry` | the same question for middleware |
+| `Atelier.Context.Registry` | which context variables this application can supply |
+
+The builder's pages load **your** LiveView client bundle — the client has to
+match your `phoenix_live_view` version, so vendoring a copy here would skew the
+first time you upgraded. It defaults to `/assets/js/app.js`, and configuring your
+endpoint lets it resolve the digested path in production:
+
+```elixir
+config :atelier,
+  endpoint: MyAppWeb.Endpoint,
+  live_socket_js: "/assets/js/app.js"
+```
+
+Without `endpoint` the raw path is used, which works but means browsers may cache
+a stale bundle across a deploy.
+
+## Using it
+
+**`Atelier` is the API.** Everything an application does goes through that
+one module, named for what you are trying to do rather than how the library
+stores it:
+
+```elixir
+# adopt what your code already defines, so it can be edited without a deploy
+Atelier.adopt(definition)
+
+# what should this agent run, right now — cache, then database, then the
+# committed files in priv/, then your fallback. It never fails.
+Atelier.definition("conversation")
+
+# build the agent your runtime would run, and get it back instead of running it
+{:ok, agent} = Atelier.build_agent(definition, agent_id: conversation_id)
+
+# the review path: nothing reaches production any other way
+{:ok, draft} = Atelier.open_draft(agent, actor)
+{:ok, _} = Atelier.save_draft(draft, Atelier.put_prompt(definition, new), actor)
+{:ok, cr} = Atelier.propose(agent, actor, %{title: "Be terse"})
+[] = Atelier.blockers(cr, reviewer)
+{:ok, cr} = Atelier.approve(cr, reviewer)
+{:ok, _} = Atelier.publish(cr, reviewer)
+```
+
+`h Atelier` is the tour; the moduledoc groups every function by what it is
+for. The other names you will ever write are the five behaviours above, the two
+structs you pattern-match — `Atelier.Definition` and `Atelier.Actor` —
+`Atelier.Router`, and `Atelier.Runtime.Sagents` in config.
+
+Everything else in the package is internal. It is fully documented — run
+`mix docs.internal` if you are debugging the library — but naming it from your
+application couples you to something that will move, and a boundary test in this
+repo says so.
+
+## Testing
+
+`Atelier.Test` carries what a test suite needs and application code should
+never have: a stub runtime that records instead of spending, draft and change
+request builders, `force_publish/2`, assertions.
+
+```elixir
+defmodule MyApp.AgentTest do
+  use MyApp.DataCase
+  import Atelier.Test
+
+  setup do
+    install_stub_runtime()
+    :ok
+  end
+
+  test "a terser prompt still names the tool" do
+    {_agent, cr} = propose("conversation", author(), &Atelier.put_prompt(&1, "Be terse."))
+    {:ok, _} = approve_and_publish(cr, reviewer())
+
+    assert Atelier.definition("conversation").system_prompt == "Be terse."
+  end
+end
+```
+
+It ships in the package and is loaded in every environment, the same way
+`Phoenix.ConnTest` and `Ecto.Adapters.SQL.Sandbox` are. Test-env-only is not
+something Mix can express within a single package — a dependency compiles under
+its own `MIX_ENV`, which is `:prod` whatever the parent is doing — so what keeps
+`force_publish/2` out of application code is a boundary test rather than the
+module's absence. That is the stronger of the two anyway: it fails the build
+with a file and a line.
+
+`use Atelier.Test.Suite` generates one ExUnit test per exported case, read
+from the committed files rather than the database, so your agent suite runs in a
+fresh checkout with no database and no API keys — in the same CI step, with the
+same output, as everything else.
+
+## What this package will not do
+
+**Run tools you author in a web form.** Contracts — name, description, input
+schema — are data and editable here. Behaviour stays Elixir in your application,
+reviewed as code. Arbitrary tool behaviour authored through a browser is remote
+code execution with a nicer UI, and there is no mechanism for it.
+
+**Hold your provider keys.** A definition names a provider; resolving that into
+something that can spend money is your job, through `Atelier.LLM`. This is
+what makes an edited or transferred definition unable to redirect spend.
+
+**Publish anything without a person.** There is no direct publish path, and one
+added "to be gated later" never gets gated. Break-glass exists for incidents and
+is permanently recorded.
+
+**Consume MCP servers.** It *serves* your tool catalog as MCP. It will not import
+someone else's tools: that is remote execution you do not control, behind a
+publish gate that then depends on a third party being up.
+
+## Configuration
+
+| Key | Default | What it does |
+|---|---|---|
+| `repo` | — | your `Ecto.Repo` (required) |
+| `llm` | — | your `Atelier.LLM` (required) |
+| `runtime` | — | your `Atelier.Runtime` (required to run anything) |
+| `tool_registry` | — | your `Atelier.Tools.Registry` (required) |
+| `middleware_registry` | `nil` | your `Atelier.Middleware.Registry` |
+| `context_registry` | `nil` | your `Atelier.Context.Registry` |
+| `pubsub` | — | your `Phoenix.PubSub` (required) |
+| `correlation` | `[]` | declared trace correlation fields |
+| `quarantine_flips` | `3` | flip-flops before a flaky case is demoted |
+| `quarantine_max_age_days` | `30` | how long a case may sit quarantined |
+| `cassette_cadence` | `:weekly` | how often recordings refresh |
+| `budget_cap` | `nil` | cost ceiling per suite run; unset measures instead of guessing |
+| `transfer_key` | `nil` | this environment's inbound transfer key; unset means the API does not exist |
+| `secret_key` | `nil` | encrypts peer API keys at rest |
+
+Every threshold is configuration rather than a constant, because another
+consumer's traffic, costs, and tolerance for flakiness will not match ours —
+and a number hardcoded here is a number that makes the library wrong for them.
+
+## Mix tasks
+
+```
+mix atelier.export [--check]        write definitions to priv/, or verify them
+mix atelier.test [--live]           run the regression suite
+mix atelier.pull --from NAME        bring definitions from another environment
+mix atelier.push --to NAME          send one there, where it lands as a draft
+```
+
+## The rule this package is built under
+
+Nothing in `lib/` references a host application. It takes its repo, its model
+construction, and its correlation fields through configuration and behaviours,
+and it is compiled as a separate application so the compiler — not a convention —
+enforces it.
+
+## License
+
+Apache-2.0, matching `sagents` and `sagents_live_debugger`.

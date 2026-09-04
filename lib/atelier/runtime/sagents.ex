@@ -1,0 +1,485 @@
+if Code.ensure_loaded?(Sagents.Agent) do
+  defmodule Atelier.Runtime.Sagents do
+    @moduledoc """
+    Builds and runs a `Sagents.Agent` from a definition.
+
+    This is the module that means a consumer implements nothing. Assembling an
+    agent — model, tools, middleware, callbacks, the bounds — is fiddly and easy
+    to get subtly wrong, and getting it wrong is invisible until a trace comes
+    back empty or a tool never fires. Doing it once, here, is the point of the
+    library.
+
+    ## Compiled only when Sagents is present
+
+    Sagents is an optional dependency. Without it this module does not exist, and
+    a host can still configure a runtime of its own — or none, and get a builder
+    that browses, versions and reviews definitions without running them.
+
+    ## No AgentServer, no persistence
+
+    `Sagents.Agent.execute/3` directly. No process registry, no supervision tree,
+    nothing to leak between experiments — and, more importantly, **no
+    `AgentPersistence`**, so an experiment cannot write into the conversation it
+    is experimenting on.
+
+    ## Callbacks are not optional
+
+    The direct-execute path does not wire middleware callbacks into the chain, so
+    without `Middleware.collect_callbacks/1` the observability middleware never
+    sees a model request and the trace comes back with no interactions. It looks
+    like nothing happened. This is the single easiest thing to omit here.
+    """
+
+    @behaviour Atelier.Runtime
+
+    alias Atelier.Config
+    alias Atelier.Definition
+    alias Atelier.Request
+    alias Atelier.Tools
+    alias LangChain.Function
+    alias LangChain.Message
+    alias Sagents.Agent
+    alias Sagents.Middleware
+    alias Sagents.State
+
+    # Fifty is Sagents' default and it is a production ceiling, not an experiment
+    # one. Somebody tuning a prompt should find out in seconds that it loops.
+    @default_max_turns 8
+
+    @impl Atelier.Runtime
+    def capabilities, do: %{modes: Atelier.Runtime.modes(), interrupts: true}
+
+    @impl Atelier.Runtime
+    def run(%Definition{} = definition, input, opts \\ []) do
+      case Keyword.get(opts, :mode, :replay) do
+        :replay -> replay(definition, input, opts)
+        mode -> execute(definition, input, mode, opts)
+      end
+    end
+
+    ## Replay -----------------------------------------------------------------
+
+    # One request, one response, no agent, no chain.
+    #
+    # `ChatModel.call/3` and never `LLMChain.run/2` — that is the whole safety
+    # property of this mode. A chain runner executes the tool functions; a direct
+    # call returns a `%ToolCall{}` to look at. The tools handed over here carry
+    # stub functions that are never reached, because a request that could carry
+    # executable code would make the guarantee depend on nobody making a mistake.
+    defp replay(definition, input, opts) do
+      started = System.monotonic_time(:millisecond)
+
+      with {:ok, request} <- Request.build(definition, input, opts),
+           {:ok, model} <- chat_model(definition, opts) do
+        messages = replay_messages(request)
+        tools = replay_tools(request)
+
+        case call(model, messages, tools) do
+          {:ok, response} ->
+            {:ok, one_turn(request, response, System.monotonic_time(:millisecond) - started)}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+      end
+    end
+
+    defp call(model, messages, tools) do
+      module = model.__struct__
+      module.call(model, messages, tools)
+    rescue
+      error -> {:error, Exception.message(error)}
+    catch
+      :exit, reason -> {:error, "provider call exited: #{inspect(reason)}"}
+    end
+
+    defp replay_messages(request) do
+      system =
+        for text <- [request["system"]],
+            is_binary(text) and text != "",
+            do: Message.new_system!(text)
+
+      system ++ Enum.map(request["messages"] || [], &message/1)
+    end
+
+    # Schemas with unreachable bodies: the model is told what it could call, and
+    # nothing here can call it.
+    defp replay_tools(request) do
+      Enum.map(request["tools"] || [], fn tool ->
+        Function.new!(%{
+          name: tool["name"],
+          description: tool["description"],
+          parameters_schema: tool["parameters_schema"] || tool["input_schema"],
+          function: fn _args, _context -> {:ok, ""} end
+        })
+      end)
+    end
+
+    # A replay is an execution with one interaction, so nothing downstream has to
+    # ask which shape it is looking at.
+    defp one_turn(request, response, latency) do
+      message = extract_message(response)
+      usage = usage_of(message)
+
+      %{
+        mode: :replay,
+        interactions: [
+          %{
+            "request" => request,
+            "response" => %{"content" => content_of(message)},
+            "tool_calls" => Enum.map(tool_calls_of(message), &tool_call/1),
+            "tool_results" => [],
+            "token_usage" => usage,
+            "latency_ms" => latency
+          }
+        ],
+        final_message: %{"content" => content_of(message)},
+        token_usage: usage,
+        latency_ms: latency
+      }
+    end
+
+    # A provider may answer with a message or a list of them.
+    defp extract_message([message | _]), do: message
+    defp extract_message(message), do: message
+
+    defp tool_calls_of(%{tool_calls: calls}) when is_list(calls), do: calls
+    defp tool_calls_of(_message), do: []
+
+    defp usage_of(%{metadata: %{usage: usage}}) when is_map(usage),
+      do: Map.take(usage, [:input, :output]) |> Map.new(fn {k, v} -> {to_string(k), v} end)
+
+    defp usage_of(_message), do: %{}
+
+    ## Execution --------------------------------------------------------------
+
+    defp execute(definition, input, mode, opts) do
+      started = System.monotonic_time(:millisecond)
+
+      with {:ok, agent} <- build(definition, Keyword.put(opts, :mode, mode)),
+           {:ok, state} <- seed(definition, input, opts) do
+        callbacks = Middleware.collect_callbacks(agent.middleware)
+
+        agent
+        |> Agent.execute(state,
+          callbacks: callbacks,
+          max_runs: Keyword.get(opts, :max_turns, @default_max_turns)
+        )
+        |> shape(mode, agent, started, opts)
+      end
+    rescue
+      # A framework that raises is a result about the definition, not a crash of
+      # the builder around it.
+      error -> {:error, Exception.message(error)}
+    catch
+      :exit, reason -> {:error, "agent exited: #{inspect(reason)}"}
+    end
+
+    @doc """
+    Build the agent, without running it.
+
+    Options, and the ones after the first exist because a call site knows things
+    a definition cannot:
+
+      * `:agent_id` — who this is. An experiment gets a scratch one.
+      * `:chat_model` — a model the caller already built. Wins over the
+        definition's spec, for a call site that resolves models through its own
+        config layers and must keep doing so.
+      * `:model_opts` — passed through to `Atelier.LLM.chat_model/2`;
+        `json_schema` for a structured-output agent, for instance.
+      * `:fallback_models` — ordered, already built.
+      * `:tools` — already-built functions, replacing the definition's. For a
+        call site whose tools are constructed per request from live state rather
+        than named in a catalog.
+      * `:system_prompt` — replaces the definition's rendered prompt. For an
+        agent whose prompt the host assembles at runtime; such an agent should
+        also be saying so in the UI, because the builder does not own it.
+      * `:tool_context` — handed to tool implementations as their second argument.
+      * `:extra_middleware` — appended to the definition's, already in
+        `{module, config}` form. For middleware configured with runtime values —
+        a conversation id, a lazily-resolved correlation — which a stored
+        definition cannot express.
+      * `:middleware` — *replaces* the definition's list. A per-run override.
+      * `:agent_mode`, `:max_turns`, `:replace_default_middleware`
+    """
+    @impl Atelier.Runtime
+    def build(%Definition{} = definition, opts \\ []) do
+      with {:ok, model} <- resolve_model(definition, opts) do
+        attrs =
+          %{
+            agent_id: Keyword.get(opts, :agent_id, scratch_id()),
+            model: model,
+            base_system_prompt:
+              Keyword.get(opts, :system_prompt) || system_prompt(definition, opts),
+            tools: Keyword.get(opts, :tools) || tools(definition, opts),
+            tool_context: Keyword.get(opts, :tool_context, %{}),
+            middleware: middleware(definition, opts)
+          }
+          |> put_optional(:fallback_models, Keyword.get(opts, :fallback_models))
+          |> put_optional(:mode, Keyword.get(opts, :agent_mode))
+          |> put_optional(:max_runs, Keyword.get(opts, :max_turns))
+
+        case Keyword.get(opts, :replace_default_middleware) do
+          nil -> Agent.new(attrs)
+          replace -> Agent.new(attrs, replace_default_middleware: replace)
+        end
+      end
+    end
+
+    defp resolve_model(definition, opts) do
+      case Keyword.get(opts, :chat_model) do
+        nil -> chat_model(definition, opts)
+        model -> {:ok, model}
+      end
+    end
+
+    ## Assembly ---------------------------------------------------------------
+
+    defp chat_model(definition, opts) do
+      spec =
+        case Keyword.get(opts, :model) do
+          nil -> definition.model
+          override -> override
+        end
+
+      Config.llm!().chat_model(spec || %{}, Keyword.get(opts, :model_opts, []))
+    end
+
+    # The definition's prompt with its context variables filled — the same
+    # substitution production does, through the same code, so an experiment and a
+    # deploy cannot render the prompt differently.
+    defp system_prompt(definition, opts) do
+      context = Keyword.get(opts, :context, %{})
+
+      {prompt, _missing} = Request.render_system_leniently(definition, context)
+      prompt
+    end
+
+    # Schemas from the catalog, behaviour from the host. A named tool with no
+    # contract or no implementation is dropped rather than sent as a hole:
+    # publishing already refuses that definition, and a run may be more forgiving
+    # than a publish.
+    defp tools(definition, opts) do
+      stubs = Keyword.get(opts, :tool_stubs, %{})
+      mode = Keyword.get(opts, :mode, :stubbed)
+
+      definition.tools
+      |> List.wrap()
+      |> Enum.map(&{&1, Tools.get(&1)})
+      |> Enum.reject(fn {_name, contract} -> is_nil(contract) end)
+      |> Enum.map(fn {name, contract} -> function(name, contract, mode, stubs) end)
+    end
+
+    defp function(name, contract, mode, stubs) do
+      Function.new!(%{
+        name: name,
+        description: contract.description || "",
+        parameters_schema: contract.input_schema,
+        function: fn args, context -> invoke(name, args, context, mode, stubs) end
+      })
+    end
+
+    # The whole safety story in one function. `:integration` runs the real thing
+    # through the host's registry; `:stubbed` never does, and answers from the
+    # case's stubs or says plainly that there was none.
+    defp invoke(name, args, context, :integration, _stubs), do: Tools.invoke(name, args, context)
+
+    defp invoke(name, _args, _context, _mode, stubs) do
+      case Map.get(stubs, name) || Map.get(stubs, to_string(name)) do
+        nil ->
+          {:error,
+           "no stub for #{name}. This run does not execute tools; add a stub to the case " <>
+             "to say what it returns."}
+
+        %{"result" => result} ->
+          {:ok, result}
+
+        %{"error" => message} ->
+          {:error, message}
+
+        result ->
+          {:ok, result}
+      end
+    end
+
+    defp middleware(definition, opts) do
+      overrides = Keyword.get(opts, :middleware)
+
+      entries = overrides || definition.middleware || []
+
+      from_definition =
+        entries
+        |> Enum.filter(&enabled?/1)
+        |> Enum.map(&entry/1)
+        |> Enum.reject(&is_nil/1)
+
+      # Appended rather than merged: a call site's middleware carries runtime
+      # values a stored definition cannot hold, so there is nothing to merge it
+      # with — and order matters, so it goes where the caller put it.
+      from_definition ++ Keyword.get(opts, :extra_middleware, [])
+    end
+
+    defp enabled?(%{"enabled" => false}), do: false
+    defp enabled?(_entry), do: true
+
+    # A definition names middleware; the host says which module that is. An entry
+    # naming something unregistered is dropped here and refused at the gate.
+    defp entry(%{"name" => name} = spec) do
+      case Atelier.Middleware.implementation(name) do
+        nil -> nil
+        module -> {module, config_for(spec)}
+      end
+    end
+
+    # Definitions written before middleware had contracts name a module directly.
+    defp entry(%{"module" => module} = spec) when is_binary(module) do
+      case safe_module(module) do
+        nil -> nil
+        resolved -> {resolved, config_for(spec)}
+      end
+    end
+
+    defp entry(_spec), do: nil
+
+    defp config_for(spec) do
+      spec |> Map.get("config", %{}) |> Enum.map(fn {k, v} -> {safe_key(k), v} end)
+    end
+
+    defp safe_key(key) when is_atom(key), do: key
+
+    defp safe_key(key) when is_binary(key) do
+      String.to_existing_atom(key)
+    rescue
+      ArgumentError -> :unknown_option
+    end
+
+    defp safe_module(name) do
+      module = Module.concat([name])
+      if Code.ensure_loaded?(module), do: module, else: nil
+    end
+
+    ## State ------------------------------------------------------------------
+
+    defp seed(_definition, input, opts) do
+      messages = input |> fetch("messages") |> List.wrap() |> Enum.map(&message/1)
+
+      attrs =
+        %{messages: messages}
+        # A fixture's state, or the caller's. Seeded here rather than in the
+        # generic core because deserialising it is the framework's business.
+        |> put_optional(:todos, Keyword.get(opts, :todos) || fetch(input, "todos"))
+        |> put_optional(:metadata, Keyword.get(opts, :metadata) || fetch(input, "metadata"))
+
+      {:ok, State.new!(attrs)}
+    rescue
+      error -> {:error, "could not build the starting state: #{Exception.message(error)}"}
+    end
+
+    defp message(%{"role" => "assistant"} = m),
+      do: Message.new_assistant!(%{content: m["content"]})
+
+    defp message(%{"role" => "system"} = m), do: Message.new_system!(m["content"])
+    defp message(%{"role" => _} = m), do: Message.new_user!(m["content"] || "")
+    defp message(content) when is_binary(content), do: Message.new_user!(content)
+
+    ## Result -----------------------------------------------------------------
+
+    defp shape({:ok, state}, mode, agent, started, opts),
+      do: {:ok, execution(state, mode, agent, started, opts)}
+
+    defp shape({:ok, state, _extra}, mode, agent, started, opts),
+      do: {:ok, execution(state, mode, agent, started, opts)}
+
+    defp shape({:interrupt, state, data}, mode, agent, started, opts),
+      do: {:interrupt, execution(state, mode, agent, started, opts), data}
+
+    defp shape({:error, reason}, _mode, _agent, _started, _opts), do: {:error, reason}
+    defp shape(other, _mode, _agent, _started, _opts), do: {:error, {:unexpected_result, other}}
+
+    # Everything crossing back is a plain map. A `%Message{}` reaching the rest of
+    # the library would make a second adapter a rewrite rather than a module.
+    defp execution(%State{} = state, mode, agent, started, opts) do
+      interactions = interactions(state)
+
+      %{
+        mode: mode,
+        interactions: interactions,
+        final_message: List.last(interactions)["response"],
+        latency_ms: System.monotonic_time(:millisecond) - started,
+        state: %{
+          "todos" => state.todos || [],
+          "metadata" => state.metadata || %{}
+        },
+        middleware: Enum.map(agent.middleware, &middleware_name/1),
+        stubbed_tools:
+          if(mode == :stubbed, do: Map.keys(Keyword.get(opts, :tool_stubs, %{})), else: [])
+      }
+    end
+
+    # One interaction per assistant turn, carrying whatever tool traffic followed
+    # it. The messages are the record Sagents keeps; this reshapes rather than
+    # re-deriving, so the transcript cannot disagree with what actually ran.
+    defp interactions(%State{messages: messages}) do
+      messages
+      |> List.wrap()
+      |> Enum.filter(&(&1.role in [:assistant, :tool]))
+      |> Enum.chunk_by(& &1.role)
+      |> Enum.reduce([], &fold_turn/2)
+      |> Enum.reverse()
+    end
+
+    defp fold_turn([%{role: :assistant} | _] = turn, acc) do
+      Enum.reduce(turn, acc, fn message, inner ->
+        [
+          %{
+            "request" => %{},
+            "response" => %{"content" => content_of(message)},
+            "tool_calls" => Enum.map(message.tool_calls || [], &tool_call/1),
+            "tool_results" => []
+          }
+          | inner
+        ]
+      end)
+    end
+
+    defp fold_turn([%{role: :tool} | _] = turn, [latest | rest]) do
+      results = Enum.flat_map(turn, &Enum.map(&1.tool_results || [], fn r -> tool_result(r) end))
+
+      [Map.update!(latest, "tool_results", &(&1 ++ results)) | rest]
+    end
+
+    defp fold_turn(_turn, acc), do: acc
+
+    defp tool_call(call),
+      do: %{"name" => call.name, "arguments" => call.arguments, "call_id" => call.call_id}
+
+    defp tool_result(result),
+      do: %{
+        "name" => result.name,
+        "content" => to_string(result.content),
+        "is_error" => result.is_error
+      }
+
+    defp content_of(%{content: content}) when is_binary(content), do: content
+    defp content_of(%{content: [%{content: text} | _]}) when is_binary(text), do: text
+    defp content_of(_message), do: ""
+
+    defp middleware_name({module, _config}), do: inspect(module)
+    defp middleware_name(module) when is_atom(module), do: inspect(module)
+    defp middleware_name(%{module: module}), do: inspect(module)
+    defp middleware_name(other), do: inspect(other)
+
+    ## Helpers ----------------------------------------------------------------
+
+    defp put_optional(map, _key, nil), do: map
+    defp put_optional(map, key, value), do: Map.put(map, key, value)
+
+    defp fetch(map, key) when is_map(map), do: Map.get(map, key) || Map.get(map, safe_key(key))
+    defp fetch(_map, _key), do: nil
+
+    # An experiment never runs under a production identity: a scratch id is what
+    # keeps PubSub broadcasts, tool context and any persistence a host might add
+    # away from a real conversation.
+    defp scratch_id, do: "agent-builder-run-" <> Base.encode16(:crypto.strong_rand_bytes(8))
+  end
+end

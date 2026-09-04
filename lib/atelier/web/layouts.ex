@@ -1,0 +1,676 @@
+defmodule Atelier.Web.Layouts do
+  @moduledoc """
+  The chrome around the builder's screens, and the styles that make them legible.
+
+  ## The script tag is not optional
+
+  A LiveView page without the client bundle renders perfectly and does nothing:
+  every `phx-click` is inert, and the failure is silent because the markup is
+  correct. `Phoenix.LiveViewTest` drives the LiveView process directly and never
+  loads a browser, so a full green test suite proves nothing about this — which
+  is exactly how it got shipped once already.
+
+  The bundle loaded is the **host's**, not one this package ships. That is
+  deliberate rather than lazy: the client has to match the host's
+  `phoenix_live_view` version, and a copy vendored here would skew the first time
+  a consumer upgraded.
+
+      config :atelier,
+        endpoint: MyAppWeb.Endpoint,
+        live_socket_js: "/assets/js/app.js"
+
+  Two details that a hand-written script tag gets wrong, and a generated Phoenix
+  layout gets right:
+
+    * **`phx-track-static`.** LiveView compares the static assets it rendered
+      against the ones the client holds, and forces a full page load when they
+      differ. Without it, a client that reconnects after a deploy keeps a bundle
+      the server has moved on from, and the resulting breakage looks like
+      anything except a caching problem.
+
+    * **Digested paths.** In production `Phoenix.Endpoint.static_path/1` resolves
+      `/assets/js/app.js` to its content-hashed name, which is what makes a
+      far-future cache header safe. A raw string skips that, so browsers cache
+      the old bundle indefinitely. The endpoint is configurable precisely so this
+      can be resolved rather than guessed; without one it falls back to the raw
+      path and says so in the docs rather than silently shipping a stale-cache
+      bug.
+
+  ## Styles
+
+  CSS is **inlined into the root layout** rather than served from
+  `priv/static`. A static route means a plug the host has to mount, a
+  cache-busting scheme, and a Content-Security-Policy conversation with every
+  consumer — all to avoid one page-weight-sized `<style>` block on an internal
+  tool nobody loads in a loop. If the stylesheet grows past the point where that
+  trade holds, a cache-busted route is the upgrade.
+
+  There is no host theme to inherit and no guarantee of one, so the palette is
+  defined here and follows the viewer's system preference.
+
+  Controls are styled rather than left native, which is not a polish detail on
+  these screens: a draft editor is mostly buttons, inputs, and a textarea, so
+  leaving them to the browser meant bevelled OS widgets sitting inside a flat
+  card design — a collision that reads worse than no styling at all. Native
+  controls also do not follow a palette, so the dark block was only ever half
+  true until `color-scheme` was declared alongside it.
+
+  The `<style>` element is emitted through `raw/1` rather than written as markup
+  with the CSS interpolated into it: HEEx treats the contents of `<style>` and
+  `<script>` as literal text, so `{...}` inside one does not evaluate — it ships
+  the interpolation as characters and leaves the page unstyled.
+
+  Internal. The public API is `Atelier`.
+  """
+
+  use Phoenix.Component
+
+  import Phoenix.HTML, only: [raw: 1]
+
+  alias Atelier.Definition
+  alias Atelier.Web.Paths
+
+  @doc "The outer document. Referenced as `root_layout: {__MODULE__, :root}`."
+  def root(assigns) do
+    ~H"""
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="csrf-token" content={Phoenix.Controller.get_csrf_token()} />
+        <title>{assigns[:page_title] || "Atelier"}</title>
+        {raw("<style>" <> styles() <> "</style>")}
+        <script defer phx-track-static type="text/javascript" src={live_socket_js()}>
+        </script>
+      </head>
+      <body>
+        {@inner_content}
+      </body>
+    </html>
+    """
+  end
+
+  @doc """
+  The page: a fixed left column and a scrolling right panel.
+
+  The left column carries navigation and, while a draft is open, what has
+  changed — both things you want visible *while* you work rather than after
+  scrolling back to them. Only the right panel scrolls, so the actions that
+  apply to the whole draft stay reachable from anywhere in it.
+
+  Everything the builder renders goes through here, so a screen only writes its
+  own content.
+  """
+  attr(:title, :string, required: true)
+  attr(:subtitle, :string, default: nil)
+  attr(:prefix, :string, required: true)
+  attr(:agent_key, :string, default: nil)
+  attr(:active, :atom, default: nil)
+  attr(:diff, :any, default: nil)
+  attr(:draft?, :boolean, default: false)
+
+  attr(:draft_scoped, :boolean,
+    default: false,
+    doc: "the page carries its own open/manage-draft controls, so the header CTA is redundant"
+  )
+
+  slot(:breadcrumb)
+  slot(:actions)
+  slot(:inner_block, required: true)
+
+  def shell(assigns) do
+    # Resolve the agent once: the nav heading needs its name, and the "Draft"
+    # link and the "Open Draft" call-to-action both key off whether a draft is
+    # already open (an agent carries its open draft as `draft_version_id`).
+    agent = assigns.agent_key && Atelier.Definitions.get_agent_by_key(assigns.agent_key)
+    has_draft = is_struct(agent) and not is_nil(agent.draft_version_id)
+
+    assigns =
+      assigns
+      |> assign(:agent_name, agent_name(agent) || assigns.agent_key)
+      |> assign(:has_draft, has_draft)
+      # Offer to start one only where there is not one already and the page does
+      # not carry its own draft controls (the draft/fixtures/runs workspace does).
+      |> assign(
+        :draft_cta?,
+        is_binary(assigns.agent_key) and not assigns.draft_scoped and not has_draft
+      )
+
+    ~H"""
+    <div class="ab-shell">
+      <aside class="ab-side">
+        <a class="ab-brand" href={Paths.index(@prefix)}>Atelier</a>
+
+        <nav class="ab-nav">
+          <a href={Paths.index(@prefix)} class={nav_class(@active, :agents)}>Agents</a>
+
+          <div :if={@agent_key} class="ab-subnav">
+            <a href={Paths.agent(@prefix, @agent_key)} class="ab-subnav-head">
+              {@agent_name}
+            </a>
+
+            <div class="ab-subnav-body">
+              <a
+                :if={@has_draft}
+                href={Paths.draft(@prefix, @agent_key)}
+                class={nav_class(@active, :draft)}
+              >
+                Draft
+              </a>
+
+              <%= for {group, items} <- agent_nav(@prefix, @agent_key) do %>
+                <div class="ab-subnav-group">
+                  <span class="ab-subnav-head">{group}</span>
+                  <div class="ab-subnav-body">
+                    <a :for={{label, path, id} <- items} href={path} class={nav_class(@active, id)}>
+                      {label}
+                    </a>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          </div>
+
+          <a href={Paths.tools(@prefix)} class={nav_class(@active, :tools)}>Tools</a>
+          <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
+          <a href={Paths.environments(@prefix)} class={nav_class(@active, :environments)}>
+            Environments
+          </a>
+        </nav>
+
+        <.changed_panel :if={@draft?} diff={@diff} />
+      </aside>
+
+      <main class="ab-main">
+        <header class="ab-bar">
+          <div class="ab-bar-crumbs ab-crumbs">
+            <span :if={@breadcrumb == []}>{@title}</span>
+            {render_slot(@breadcrumb)}
+          </div>
+          <div :if={@actions != [] or @draft_cta?} class="ab-bar-actions">
+            <a
+              :if={@draft_cta?}
+              href={Paths.draft(@prefix, @agent_key)}
+              class="ab-button ab-primary"
+            >
+              Open Draft
+            </a>
+            {render_slot(@actions)}
+          </div>
+        </header>
+
+        <div class="ab-panel">
+          <h1 class="ab-title">{@title}</h1>
+          <p :if={@subtitle} class="ab-sub">{@subtitle}</p>
+
+          {render_slot(@inner_block)}
+        </div>
+      </main>
+    </div>
+    """
+  end
+
+  # Below the nav rather than in the scrolling panel: watching what you are
+  # changing while you change it is the whole value, and it had none at the
+  # bottom of a page you had to leave the edit to reach.
+  attr(:diff, :any, default: nil)
+
+  defp changed_panel(assigns) do
+    ~H"""
+    <div class="ab-changed">
+      <h2>Changed from live</h2>
+      <p :if={is_nil(@diff) || @diff["identical"]} class="ab-empty">Nothing changed yet.</p>
+      <ul :if={@diff && !@diff["identical"]} class="ab-mono">
+        <li :for={label <- @diff["changed"]}>{label}</li>
+      </ul>
+    </div>
+    """
+  end
+
+  # What is *not* the draft. A draft is a prompt, a model and a set of tools, and
+  # those live together on one page. These four are the agent over time, and they
+  # were siblings of the draft only because the nav was one flat list.
+  #
+  # Two groups rather than one, because they answer different questions: what
+  # have I tried, and what has shipped.
+  defp agent_nav(prefix, key) do
+    [
+      {"testing",
+       [
+         {"Fixtures", Paths.fixtures(prefix, key), :fixtures},
+         {"Runs", Paths.runs(prefix, key), :runs}
+       ]},
+      {"history",
+       [
+         {"Change Requests", Paths.changes(prefix, key), :changes},
+         {"Versions", Paths.versions(prefix, key), :versions}
+       ]}
+    ]
+  end
+
+  defp nav_class(active, id) when active == id, do: "ab-nav-item is-active"
+  defp nav_class(_active, _id), do: "ab-nav-item"
+
+  @doc """
+  An agent's display name for headings and breadcrumbs, falling back to its key
+  when the agent has no stored name (e.g. code-defined but not yet adopted).
+  """
+  def agent_display_name(nil), do: nil
+
+  def agent_display_name(key) do
+    case Atelier.Definitions.get_agent_by_key(key) do
+      %{name: name} when is_binary(name) and name != "" -> name
+      _ -> key
+    end
+  end
+
+  # The stored name of an already-resolved agent, or nil to fall back to its key.
+  defp agent_name(%{name: name}) when is_binary(name) and name != "", do: name
+  defp agent_name(_agent), do: nil
+
+  @doc """
+  Says that this agent's prompt is assembled by the host at runtime.
+
+  Renders nothing for an ordinary agent. For one where it applies, it is the
+  first thing on the page, because everything below it — the diff, the runs, the
+  review gate — is about a version that will not be the prompt production sends.
+  """
+  attr(:definition, :any, default: nil)
+
+  def runtime_prompt_notice(assigns) do
+    ~H"""
+    <div :if={@definition && Definition.prompt_assembled_at_runtime?(@definition)} class="ab-card">
+      <h2>Edits here do not reach production</h2>
+      <p>
+        This application assembles this agent's prompt when it runs, from its own
+        code, rather than from the version published here. You can draft, run, and
+        publish — and what production sends will not change.
+      </p>
+      <p class="ab-empty">
+        The version below is still the record of what was intended, and is worth
+        keeping accurate. It is not what the model is given.
+      </p>
+    </div>
+    """
+  end
+
+  @doc """
+  A modal: a titled panel over the page, dismissed by its own close control.
+
+  For editing one facet of the thing the page is about, where a permanent panel
+  would crowd out the thing itself. The draft page uses two — the model and the
+  tool selection — so that the prompt keeps the page and the other two keep a
+  single line each until you want them.
+
+  Deliberately not `<dialog>`: it needs no JavaScript beyond the click that
+  opens it, and a server-rendered panel cannot get out of step with the state it
+  is editing.
+  """
+  attr(:title, :string, required: true)
+  attr(:on_close, :string, default: "close_modal")
+  slot(:inner_block, required: true)
+  slot(:footer)
+
+  def modal(assigns) do
+    ~H"""
+    <div class="ab-modal-backdrop">
+      <%!-- Closes on a click outside the panel (the dim) via `phx-click-away`.
+            Not a backdrop `phx-click` paired with `stopPropagation` on the panel:
+            that stops every click inside the panel from reaching LiveView too, so
+            the ✕ and the footer buttons did nothing. --%>
+      <div class="ab-modal" phx-click-away={@on_close}>
+        <header class="ab-modal-head">
+          <h2>{@title}</h2>
+          <button type="button" phx-click={@on_close} aria-label="Close">✕</button>
+        </header>
+
+        <div class="ab-modal-body">{render_slot(@inner_block)}</div>
+
+        <footer :if={@footer != []} class="ab-modal-foot">{render_slot(@footer)}</footer>
+      </div>
+    </div>
+    """
+  end
+
+  @doc false
+  # The host's LiveView client bundle, digest-resolved where possible. Without it
+  # the page is markup and nothing else.
+  def live_socket_js do
+    # `||` rather than `get_env/3`'s default, because a key explicitly set to nil
+    # is a set key: the default never fires, `src` renders as no attribute at
+    # all, and the page looks right while every phx-click is inert. That is the
+    # exact failure this bundle is here to prevent, so it does not get to happen
+    # by way of a config typo.
+    path = Application.get_env(:atelier, :live_socket_js) || "/assets/js/app.js"
+
+    case Application.get_env(:atelier, :endpoint) do
+      nil -> path
+      endpoint -> static_path(endpoint, path)
+    end
+  end
+
+  # `static_path/1` exists on every Phoenix endpoint, but a misconfigured module
+  # should cost a cache-busting suffix rather than the whole page.
+  defp static_path(endpoint, path) do
+    endpoint.static_path(path)
+  rescue
+    _ -> path
+  end
+
+  defp styles do
+    """
+    :root {
+      --ab-bg: #f7f8f9; --ab-surface: #fff; --ab-ink: #141a1e; --ab-ink-2: #5a6670;
+      --ab-line: #dde3e8; --ab-accent: #0c6b69; --ab-ok: #2e6b4c; --ab-warn: #7e6210;
+      --ab-err: #9e4229; --ab-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ab-raised: #fdfdfe; --ab-on-accent: #fff;
+      /* Native widgets — checkbox, caret, scrollbar — take their colours from
+         the UA, not from these variables. Without this the dark palette applied
+         to everything the stylesheet drew and nothing the browser drew. */
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ab-bg: #0d1214; --ab-surface: #141b1e; --ab-ink: #e5ebed; --ab-ink-2: #98a5ab;
+        --ab-line: #253034; --ab-accent: #4fc2bc; --ab-ok: #6bbf92; --ab-warn: #d5b152;
+        --ab-err: #de8c70; --ab-raised: #1a2225; --ab-on-accent: #06201f;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--ab-bg); color: var(--ab-ink);
+      font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    /* Two columns. Only the right one scrolls, so the nav, what has changed, and
+       the actions that apply to the whole draft stay put however far you read. */
+    .ab-shell { display: flex; height: 100vh; overflow: hidden; }
+    .ab-side { width: 15rem; flex: 0 0 15rem; border-right: 1px solid var(--ab-line);
+      background: var(--ab-surface); padding: 1rem .9rem; display: flex;
+      flex-direction: column; gap: 1rem; overflow: hidden; }
+    .ab-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .ab-bar { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap;
+      padding: .7rem 1.25rem; border-bottom: 1px solid var(--ab-line);
+      background: var(--ab-surface); }
+    .ab-bar-crumbs { flex: 1; min-width: 0; }
+    .ab-bar-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+    .ab-held { color: var(--ab-ink-2); font-size: .78rem; }
+    .ab-panel { flex: 1; overflow-y: auto; padding: 1.4rem 1.25rem 5rem; }
+    .ab-panel > * { max-width: 58rem; }
+
+    .ab-brand { font-weight: 700; letter-spacing: -.01em; color: var(--ab-ink);
+      text-decoration: none; display: block; }
+
+    .ab-nav { display: flex; flex-direction: column; gap: .1rem; overflow-y: auto; }
+    .ab-nav-item { display: block; padding: .32rem .5rem; border-radius: 8px;
+      color: var(--ab-ink); text-decoration: none; font-size: .88rem; }
+    .ab-nav-item:hover { background: var(--ab-bg); }
+    .ab-nav-item.is-active { background: var(--ab-bg); color: var(--ab-accent); font-weight: 600; }
+    .ab-subnav { display: flex; flex-direction: column; gap: .1rem;
+      margin: .15rem 0 .5rem .55rem; padding-left: .5rem;
+      border-left: 1px solid var(--ab-line); }
+    /* A heading, not a caption: at least as large as the links beneath it, bold,
+       and full-strength ink so the eye reads it as the thing they hang off. */
+    .ab-subnav-head { font-size: .88rem; font-weight: 600; color: var(--ab-ink);
+      padding: .2rem .5rem; text-overflow: ellipsis; overflow: hidden; text-decoration: none; }
+    /* Everything below a heading is indented under it, so the heading reads as
+       the thing its links belong to rather than one item in a flat list. */
+    .ab-subnav-body { display: flex; flex-direction: column; gap: .1rem; padding-left: .7rem; }
+    .ab-subnav-group { display: flex; flex-direction: column; gap: .1rem; margin-top: .25rem; }
+    /* The group names are authored lower-case; a heading reads better capitalised.
+       Scoped to group heads so it never touches the agent-name head above, which
+       may be a key we must show verbatim. */
+    .ab-subnav-group > .ab-subnav-head { text-transform: capitalize; }
+
+    /* Pinned below the nav rather than at the bottom of the page: watching what
+       you change while you change it is the point, and it had none where you
+       had to leave the edit to reach it. */
+    .ab-changed { margin-top: auto; border-top: 1px solid var(--ab-line);
+      padding-top: .8rem; overflow-y: auto; max-height: 40%; }
+    .ab-changed h2 { font-size: .68rem; text-transform: uppercase; letter-spacing: .1em;
+      color: var(--ab-ink-2); margin: 0 0 .4rem; font-family: var(--ab-mono); }
+    .ab-changed ul { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+    .ab-changed .ab-empty { font-size: .8rem; }
+
+    .ab-prompt { width: 100%; min-height: 24rem; }
+    .ab-var { border-top: 1px solid var(--ab-line); padding-top: .7rem; margin-top: .7rem; }
+    .ab-var:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+    .ab-var-name { font-weight: 600; }
+    .ab-var textarea, .ab-var > input { width: 100%; margin-top: .4rem; }
+    /* A list of records rather than a list of lines: a rule between them is
+       what stops one entry's description reading as the next one's. */
+    .ab-items.ab-divided > li { border-top: 1px solid var(--ab-line); padding-top: .8rem; }
+    .ab-items.ab-divided > li:first-child { border-top: none; padding-top: 0; }
+    /* A row of five is a rating, not five buttons. */
+    .ab-star { border: none; background: none; padding: 0 .05rem; font-size: .95rem; }
+    .ab-crumbs { font-family: var(--ab-mono); font-size: .78rem; color: var(--ab-ink-2); }
+    .ab-crumbs a { color: var(--ab-accent); }
+    .ab-title { font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; margin: 1.4rem 0 .3rem; }
+    .ab-sub { color: var(--ab-ink-2); margin: 0 0 1.2rem; }
+    .ab-card { background: var(--ab-surface); border: 1px solid var(--ab-line);
+      border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+    .ab-card h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .1em;
+      color: var(--ab-ink-2); margin: 0 0 .7rem; font-family: var(--ab-mono); }
+    /* Nothing in the builder scrolls sideways. A page that does has hidden
+       something from you without saying what, and the thing it hides is always
+       the column somebody added last. Long values truncate with the whole value
+       on hover instead, and `table-layout: fixed` is what stops one long cell
+       deciding the width of the table. */
+    .ab-scroll { overflow-x: hidden; }
+    table { border-collapse: collapse; width: 100%; font-size: .88rem; table-layout: fixed; }
+    th, td { text-align: left; padding: .5rem .65rem; border-bottom: 1px solid var(--ab-line);
+      vertical-align: top; overflow-wrap: anywhere; }
+    /* One line, ellipsis, full value in the title attribute. */
+    .ab-truncate { display: block; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; max-width: 100%; }
+    /* Several lines, then ellipsis — for prose, where one line is too little. */
+    .ab-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; }
+    th { font-family: var(--ab-mono); font-size: .68rem; text-transform: uppercase;
+      letter-spacing: .09em; color: var(--ab-ink-2); white-space: nowrap; }
+    tbody tr:last-child td { border-bottom: none; }
+    a { color: var(--ab-accent); }
+    code, .ab-mono { font-family: var(--ab-mono); font-size: .85em; }
+    pre { font-family: var(--ab-mono); font-size: .78rem; line-height: 1.5;
+      background: var(--ab-bg); border: 1px solid var(--ab-line); border-radius: 8px;
+      padding: .8rem .9rem; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+    .ab-pill { display: inline-block; font-family: var(--ab-mono); font-size: .66rem;
+      text-transform: uppercase; letter-spacing: .07em;
+      border-radius: 999px; border: 1px solid currentColor; white-space: nowrap;
+      padding: .16rem .5rem; }
+    .ab-pill.ok { color: var(--ab-ok); } .ab-pill.warn { color: var(--ab-warn); }
+    .ab-pill.err { color: var(--ab-err); } .ab-pill.mute { color: var(--ab-ink-2); }
+    .ab-empty { color: var(--ab-ink-2); font-style: italic; }
+    .ab-diff { font-family: var(--ab-mono); font-size: .78rem; line-height: 1.5;
+      white-space: pre-wrap; word-break: break-word; background: var(--ab-bg);
+      border: 1px solid var(--ab-line); border-radius: 8px; padding: .6rem .7rem;
+      overflow-x: auto; }
+    .ab-diff-eq { color: var(--ab-ink-2); }
+    .ab-diff-del { color: var(--ab-err); }
+    .ab-diff-ins { color: var(--ab-ok); }
+    /* Two side-by-side sections inside one card — live version beside the model,
+       with anything after the split (the tools list) spanning both underneath. */
+    .ab-split { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.6rem; align-items: start; }
+    .ab-kv { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .35rem .9rem; }
+    .ab-kv dt { font-family: var(--ab-mono); font-size: .72rem; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--ab-ink-2); }
+    .ab-kv dd { margin: 0; }
+    /* A field in a label/value grid should fill its column. Left at the browser
+       default they all come out the same ~20 characters wide, whatever they
+       hold — a name, a paragraph, or a JSON object. */
+    .ab-kv dd > input:not([type="checkbox"]):not([type="radio"]),
+    .ab-kv dd > textarea,
+    .ab-kv dd > select { width: 100%; max-width: 34rem; }
+
+    /* Controls. Every screen here is a control surface, so these carry most of
+       the page: 30 buttons, 12 inputs, and the editor's textarea. */
+    button, select, textarea,
+    input:not([type="checkbox"]):not([type="radio"]) {
+      font-family: inherit; font-size: .84rem; line-height: 1.4;
+      color: var(--ab-ink); background: var(--ab-raised);
+      border: 1px solid var(--ab-line); border-radius: 8px;
+      padding: .34rem .65rem; margin: 0;
+    }
+    button {
+      cursor: pointer; -webkit-appearance: none; appearance: none;
+      white-space: nowrap; transition: border-color .12s, color .12s, background .12s;
+    }
+    button:hover:not(:disabled) { border-color: var(--ab-accent); color: var(--ab-accent); }
+    button:active:not(:disabled) { background: var(--ab-bg); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    select, input:not([type="checkbox"]):not([type="radio"]) { min-width: 0; max-width: 100%; }
+    input::placeholder { color: var(--ab-ink-2); opacity: .8; }
+    /* A prompt is read as code even though it is prose — proportional type here
+       hides the trailing whitespace and alignment that a prompt depends on. */
+    textarea { font-family: var(--ab-mono); font-size: .8rem; line-height: 1.5; resize: vertical; }
+    /* One focus ring for everything, including links: the browser default is
+       inconsistent across controls and invisible against a dark ground. */
+    :focus-visible { outline: 2px solid var(--ab-accent); outline-offset: 1px; }
+
+    /* The one action a card is for. Everything beside it stays quiet. */
+    .ab-primary {
+      background: var(--ab-accent); border-color: var(--ab-accent); color: var(--ab-on-accent);
+      font-weight: 600;
+    }
+    .ab-primary:hover:not(:disabled) {
+      background: var(--ab-accent); color: var(--ab-on-accent); filter: brightness(1.12);
+    }
+    /* Discarding work and publishing past the review gate should not look like
+       the button next to them. */
+    .ab-danger { color: var(--ab-err); border-color: color-mix(in srgb, var(--ab-err) 45%, var(--ab-line)); }
+    .ab-danger:hover:not(:disabled) { color: var(--ab-err); border-color: var(--ab-err); }
+
+    /* Buttons and text sitting on one line — a holder and its two actions, or a
+       short form. Left to `inline`, controls sit on the text baseline and the
+       row drifts by a couple of pixels per element. */
+    .ab-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+
+    /* Lists here are records and choices, not prose, so the marker is noise and
+       the indent misaligns them with everything else in the card. */
+    /* `.ab-items` carries the reset itself rather than inheriting it from a card,
+       so a list keeps its shape wherever it is put — inside a modal, for one,
+       where the card selector never matched and the bullets came back. */
+    .ab-card ul, ul.ab-items { list-style: none; margin: 0; padding: 0;
+      display: flex; flex-direction: column; gap: .45rem; }
+    /* A list that is itself the card keeps the card's padding — the reset above,
+       needed so a bare list holds its shape anywhere, would otherwise leave the
+       rows flush against the card border. */
+    ul.ab-items.ab-card { padding: 1rem 1.1rem; }
+    .ab-card li, ul.ab-items > li { display: flex; gap: .45rem; align-items: baseline;
+      flex-wrap: wrap; }
+    /* A list row with a description under it — a name and its pills read as one
+       line, the prose belongs to that line rather than to the gap between rows,
+       and the indent is what says so. */
+    .ab-card ul.ab-items { gap: .8rem; }
+    .ab-items li { flex-direction: column; align-items: stretch; gap: .15rem; }
+    .ab-item-head { display: flex; gap: .45rem; align-items: baseline; flex-wrap: wrap; }
+    .ab-desc { padding-left: 1.45rem; font-size: .85rem; color: var(--ab-ink-2); }
+    /* A cell carrying a name *and* its prose. Auto table layout hands the column
+       whatever is left after the short ones have taken their width, which for a
+       paragraph is a two-inch gutter of wrapped text beside three empty columns. */
+    .ab-col-prose .ab-desc { padding-left: 0; margin-top: .3rem; }
+    /* A link that performs navigation but reads as an action — "New tool" is a
+       destination, not a form submission, so it stays an anchor and only looks
+       like a button. */
+    .ab-button { display: inline-block; font-size: .84rem; line-height: 1.4;
+      padding: .34rem .65rem; border: 1px solid var(--ab-line); border-radius: 8px;
+      background: var(--ab-raised); color: var(--ab-ink); text-decoration: none;
+      white-space: nowrap; }
+    .ab-button:hover { border-color: var(--ab-accent); color: var(--ab-accent); }
+    .ab-button.ab-primary { background: var(--ab-accent); border-color: var(--ab-accent);
+      color: var(--ab-on-accent); font-weight: 600; }
+    .ab-button.ab-primary:hover { color: var(--ab-on-accent); filter: brightness(1.12); }
+    .ab-tool-name { font-weight: 600; }
+
+    .ab-modal-backdrop { position: fixed; inset: 0; z-index: 10; display: flex;
+      align-items: flex-start; justify-content: center; padding: 4rem 1rem 2rem;
+      background: rgba(0, 0, 0, .38); overflow-y: auto;
+      /* The backdrop is a child of `.ab-panel`, whose `> *` caps content at
+         58rem — a cap meant for the readable column, not a full-screen overlay.
+         Without this the dim covers only the panel and the sidebar stays live. */
+      max-width: none; }
+    .ab-modal { background: var(--ab-surface); border: 1px solid var(--ab-line);
+      border-radius: 10px; width: 100%; max-width: 38rem; }
+    .ab-modal-head { display: flex; align-items: center; justify-content: space-between;
+      gap: .75rem; padding: .8rem 1.1rem; border-bottom: 1px solid var(--ab-line); }
+    .ab-modal-head h2 { margin: 0; }
+    .ab-modal-body { padding: 1rem 1.1rem; max-height: 60vh; overflow-y: auto; }
+    .ab-modal-foot { display: flex; gap: .5rem; justify-content: flex-end;
+      padding: .8rem 1.1rem; border-top: 1px solid var(--ab-line); }
+
+    /* One line each, so the prompt keeps the page. */
+    .ab-facet { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
+    .ab-facet-label { font-family: var(--ab-mono); font-size: .72rem;
+      text-transform: uppercase; letter-spacing: .08em; color: var(--ab-ink-2);
+      min-width: 4rem; }
+    .ab-facet-tool { display: inline-flex; gap: .35rem; align-items: baseline; }
+    /* Several contracts stacked in one card want a rule between them, or the
+       last argument of one reads as the first of the next. */
+    .ab-tool-contract + .ab-tool-contract { border-top: 1px solid var(--ab-line);
+      margin-top: .9rem; padding-top: .9rem; }
+    .ab-tool-contract .ab-kv { margin-top: .5rem; }
+    .ab-check { display: inline-flex; gap: .45rem; align-items: baseline; cursor: pointer; }
+    .ab-check input { accent-color: var(--ab-accent); cursor: pointer; }
+    .ab-check input:disabled { cursor: default; }
+
+    /* Narrow viewports. These pages were laid out at desk width and read on a
+       phone anyway, which is where a fixed-width input pushes the page sideways
+       and a two-column grid collapses into two useless columns.
+
+       The tables are deliberately left alone: they are already inside
+       `.ab-scroll`, and a table that scrolls in its own box is more readable
+       than one restacked into a list of unlabelled cells. */
+    @media (max-width: 60rem) {
+      /* Two fixed columns do not fit; the page becomes one scroll again, with the
+         nav above it. Keeping the bar sticky is what preserves the property that
+         matters — Save is reachable without scrolling back up. */
+      .ab-shell { flex-direction: column; height: auto; overflow: visible; }
+      .ab-side { width: auto; flex: none; border-right: none;
+        border-bottom: 1px solid var(--ab-line); }
+      .ab-nav { flex-direction: row; flex-wrap: wrap; gap: .25rem; }
+      .ab-subnav { flex-basis: 100%; flex-direction: row; flex-wrap: wrap;
+        margin: 0; padding: .25rem 0 0; border-left: none; border-top: 1px solid var(--ab-line); }
+      /* No room to indent a wrapped row on a phone — flatten back into it. */
+      .ab-subnav-body { flex-basis: 100%; flex-direction: row; flex-wrap: wrap;
+        gap: .25rem; padding-left: 0; }
+      .ab-subnav-group { display: contents; }
+      .ab-changed { margin-top: 0; max-height: none; }
+      .ab-main { overflow: visible; }
+      .ab-bar { position: sticky; top: 0; z-index: 2; }
+      .ab-panel { overflow: visible; padding: 1rem .85rem 4rem; }
+    }
+
+    @media (max-width: 40rem) {
+      .ab-panel { padding: 1rem .85rem 4rem; }
+      .ab-title { font-size: 1.3rem; }
+
+      /* Fixed widths are set inline per field, so this has to outrank them. */
+      input, select, textarea { width: 100% !important; max-width: 100%; }
+
+      /* Short forms are rows on a desk and a stack on a phone; a submit button
+         that lines up under its fields is easier to hit than one beside them. */
+      .ab-row { flex-direction: column; align-items: stretch; }
+      .ab-row button { width: 100%; }
+
+      /* A label above its value, rather than a column of each squeezed to
+         nothing. */
+      .ab-kv { grid-template-columns: 1fr; gap: .1rem .0; }
+      .ab-kv dd { margin-bottom: .55rem; }
+
+      /* One column under the other rather than two squeezed side by side. */
+      .ab-split { grid-template-columns: 1fr; gap: .2rem; }
+
+      .ab-desc { padding-left: 0; }
+      pre, .ab-diff { font-size: .72rem; }
+    }
+
+    /* The holder row is the one place a stacked `.ab-row` reads worse than it
+       wraps: "Held by someone" belongs on its own line with its buttons beside
+       each other, not three full-width blocks. */
+    @media (max-width: 40rem) {
+      .ab-holder { flex-direction: row; flex-wrap: wrap; }
+      .ab-holder button { width: auto; }
+    }
+    """
+  end
+end

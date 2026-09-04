@@ -1,0 +1,175 @@
+defmodule Atelier.Publish do
+  @moduledoc """
+  Freezing a candidate and making it live.
+
+  There is exactly one way in: an approved change request. No direct publish
+  path exists, and one added "to be gated later" never gets gated.
+
+  Publishing does four things, in order, and the order matters: freeze the
+  version so what ships can no longer change, record who and when, activate it,
+  then tell the cluster to drop its cache. Invalidating before activating would
+  race a node into re-reading the old version.
+
+  Internal. The public API is `Atelier`.
+  """
+
+  alias Atelier.Actor
+  alias Atelier.Activations
+  alias Atelier.ChangeRequests
+  alias Atelier.Config
+  alias Atelier.Resolver
+  alias Atelier.Schema.Agent
+  alias Atelier.Schema.ChangeRequest
+  alias Atelier.Schema.Version
+
+  require Logger
+
+  @doc """
+  Publish an approved change request.
+
+  Refuses with the full list of reasons rather than the first one, so a screen
+  can show everything standing in the way instead of revealing it one click at a
+  time.
+
+  `:percentage` defaults to 100 but is worth setting to 0 the first few times: a
+  version that is live and routing to nobody is how the mechanism gets watched
+  before it carries traffic.
+  """
+  @spec publish(ChangeRequest.t(), Actor.t(), keyword()) ::
+          {:ok, ChangeRequest.t()} | {:error, {:blocked, list()}} | {:error, term()}
+  def publish(%ChangeRequest{} = change_request, %Actor{} = actor, opts \\ []) do
+    case ChangeRequests.blockers(change_request, actor) do
+      [] -> do_publish(change_request, actor, opts)
+      blockers -> {:error, {:blocked, blockers}}
+    end
+  end
+
+  @doc """
+  Publish without an approval, in an emergency.
+
+  This exists because an incident at 3am with one person awake must not deadlock
+  on quorum. The deterrent is not that it is hard — it is that it stays visible:
+  a written reason, a permanent flag on the request, and a loud log line. Rare by
+  design rather than by obstruction.
+  """
+  @spec break_glass(ChangeRequest.t(), Actor.t(), String.t(), keyword()) ::
+          {:ok, ChangeRequest.t()} | {:error, term()}
+  def break_glass(%ChangeRequest{} = change_request, %Actor{} = actor, reason, opts \\ []) do
+    cond do
+      not Actor.can?(actor, :publish) ->
+        {:error, :forbidden}
+
+      not is_binary(reason) or String.trim(reason) == "" ->
+        {:error, :reason_required}
+
+      true ->
+        Logger.error(
+          "[atelier] BREAK-GLASS publish of #{change_request.id} by #{actor.id}: #{reason}"
+        )
+
+        ChangeRequests.record(change_request, actor, "break_glass", reason)
+
+        change_request
+        |> ChangeRequest.changeset(%{break_glass: true, break_glass_reason: reason})
+        |> repo().update!()
+        |> do_publish(actor, opts)
+    end
+  end
+
+  @doc """
+  Roll back to a previously published version.
+
+  **No approval required.** Reverting to something that was already approved and
+  already ran is not a new change, and requiring quorum to undo a bad publish
+  makes the outage longer — which is the opposite of what a review gate is for.
+  Audited like everything else.
+  """
+  @spec rollback(Agent.t(), Version.t(), Actor.t(), keyword()) ::
+          {:ok, Agent.t()} | {:error, term()}
+  def rollback(%Agent{} = agent, %Version{} = version, %Actor{} = actor, opts \\ []) do
+    cond do
+      not Actor.can?(actor, :publish) ->
+        {:error, :forbidden}
+
+      version.status != "published" ->
+        {:error, {:not_published, version.status}}
+
+      true ->
+        Logger.warning(
+          "[atelier] rollback of #{agent.key} to v#{version.version} by #{actor.id}"
+        )
+
+        activate_and_invalidate(agent, version, actor,
+          reason: Keyword.get(opts, :reason, "rollback"),
+          percentage: Keyword.get(opts, :percentage, 100)
+        )
+    end
+  end
+
+  defp do_publish(change_request, actor, opts) do
+    with %Agent{} = agent <- ChangeRequests.agent(change_request),
+         %Version{} = candidate <- repo().get(Version, change_request.candidate_version_id) do
+      published =
+        candidate
+        |> Version.changeset(%{
+          status: "published",
+          published_at: DateTime.utc_now(),
+          published_by: actor.id,
+          approved_by: approver(change_request)
+        })
+        |> repo().update!()
+
+      {:ok, _agent} =
+        activate_and_invalidate(agent, published, actor,
+          reason: "published #{change_request.title}",
+          percentage: Keyword.get(opts, :percentage, 100)
+        )
+
+      ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
+
+      change_request
+      |> ChangeRequest.changeset(%{
+        status: "published",
+        published_at: DateTime.utc_now(),
+        published_by: actor.id
+      })
+      |> repo().update()
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  # Order matters: activate, then invalidate. Invalidating first would race a
+  # node into re-reading the version that is on its way out.
+  defp activate_and_invalidate(agent, version, actor, opts) do
+    {:ok, _activation} =
+      Activations.activate(agent.id, version.id,
+        percentage: Keyword.get(opts, :percentage, 100),
+        actor_id: actor.id,
+        reason: Keyword.get(opts, :reason)
+      )
+
+    result =
+      agent
+      |> Agent.changeset(%{
+        active_version_id: version.id,
+        draft_version_id: nil,
+        draft_held_by: nil,
+        draft_held_at: nil
+      })
+      |> repo().update()
+
+    Resolver.invalidate(agent.key)
+
+    result
+  end
+
+  defp approver(change_request) do
+    case ChangeRequests.approvals(change_request) do
+      [%{actor_id: id} | _] -> id
+      [] -> nil
+    end
+  end
+
+  defp repo, do: Config.repo!()
+end

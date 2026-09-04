@@ -1,0 +1,65 @@
+defmodule Atelier.Context do
+  @moduledoc """
+  Whether a definition's declared context variables can be filled where it runs.
+
+  `Atelier.Request` answers this for one *request*, against one fixture, at
+  the moment of asking. This answers it for a *definition*, against the call site
+  it will run at, before anybody publishes — which is the only point where the
+  answer is still cheap.
+
+  ## What counts as unsatisfiable
+
+  A variable is unsatisfiable when all three hold:
+
+    * it is **required** — an optional one renders blank by design,
+    * it has **no default** — a default is a value, and a variable that falls
+      back to one is filled,
+    * its name is **not offered** by the call site.
+
+  All three, because any one of them alone is fine and only the combination is
+  guaranteed to blank. This is the strongest claim that can be made without
+  running anything: it is not "might be missing", it is "cannot be supplied".
+
+  Internal. The public API is `Atelier`.
+  """
+
+  alias Atelier.Config
+  alias Atelier.Definition
+
+  @doc """
+  The names of `definition`'s context variables that its call site cannot supply.
+
+  Empty when there is nothing wrong, when no registry is configured, or when the
+  registry says `:unknown` for this agent — see
+  `Atelier.Context.Registry` on why an undeclared agent is not blocked.
+  """
+  @spec unsatisfiable(Definition.t()) :: [String.t()]
+  def unsatisfiable(%Definition{} = definition) do
+    case available(definition.agent_key) do
+      :unknown ->
+        []
+
+      names ->
+        definition.context_variables
+        |> Enum.filter(&(&1.required and is_nil(&1.default) and &1.name not in names))
+        |> Enum.map(& &1.name)
+        |> Enum.sort()
+    end
+  end
+
+  @doc """
+  What the call site for `agent_key` supplies, or `:unknown`.
+
+  `:unknown` when no registry is configured, so the check is inert until a host
+  opts in rather than blocking every publish the moment the library upgrades.
+  """
+  @spec available(String.t() | nil) :: [String.t()] | :unknown
+  def available(nil), do: :unknown
+
+  def available(agent_key) when is_binary(agent_key) do
+    case Config.context_registry() do
+      nil -> :unknown
+      registry -> registry.available(agent_key)
+    end
+  end
+end

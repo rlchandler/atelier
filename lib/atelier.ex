@@ -1,0 +1,980 @@
+defmodule Atelier do
+  @moduledoc """
+  Versioned agent definitions: edit a prompt, test it, review the change,
+  publish it without a deploy, roll it back.
+
+  **This module is the API.** A host application should be able to write its
+  whole integration naming `Atelier` and nothing else. Where that is
+  impossible — behaviours you implement, structs you pattern-match — the
+  exceptions are listed under "The names you still have to know", and there are
+  eight of them.
+
+  ## Setting up
+
+      # supervision tree
+      children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
+
+      # a migration
+      def up, do: Atelier.migrate(to: 13)
+      def down, do: Atelier.migrate(down_to: 12)
+
+      # a router
+      use Atelier.Router
+      atelier "/agents"
+
+  and one config block naming the repo, the pubsub, and the five adapters:
+
+      config :atelier,
+        repo: MyApp.Repo,
+        pubsub: MyApp.PubSub,
+        llm: MyApp.AgentAdapters.LLM,
+        runtime: Atelier.Runtime.Sagents,
+        tool_registry: MyApp.AgentAdapters.Tools,
+        middleware_registry: MyApp.AgentAdapters.Middleware,
+        context_registry: MyApp.AgentAdapters.Context
+
+  ## What you can do here
+
+  Grouped by what you are trying to do, because sixty functions in alphabetical
+  order is a list rather than an API.
+
+  ### Reading agents
+
+  `agents/1`, `agent/1`, `agent!/1`, `definition/2`, `definition!/2`,
+  `published_definition/1`, `published_version/1`, `versions/1`, `version/2`,
+  `adopt/2`, `invalidate/1`, `invalidate_all/0`.
+
+  `definition/2` is the everyday one and the one production calls: it answers
+  *"what should this agent run"* from cache, then the database, then the files in
+  `priv/`, and it never fails. `published_definition/1` asks the narrower
+  question — *"what has this database published"* — and returns `nil` when the
+  answer is nothing.
+
+  ### Editing
+
+  `draft/1`, `draft_definition/1`, `draft_holder/1`, `open_draft/3`,
+  `save_draft/3`, `discard_draft/2`.
+
+  One draft per agent, held by whoever opened it. See `Atelier.Drafts` for
+  why that is a convention and not a lock.
+
+  ### Shipping
+
+  `propose/3`, `change_requests/2`, `change_request/1`, `approve/3`,
+  `request_changes/3`, `comment/3`, `withdraw/2`, `blockers/2`, `publish/3`,
+  `break_glass/4`, `rollback/4`, `activations/1`, `activation_history/1`.
+
+  Nothing publishes directly. An edit becomes a draft, a draft becomes a change
+  request, and somebody other than its author approves it — `break_glass/4` is
+  the only way past that, and it is permanently recorded.
+
+  ### Running
+
+  `run/4` executes, `run/1` fetches one that already ran. Then `runs/2`,
+  `batch/4`, `fork/3`, `children/1`, `siblings/1`, `compare/2`, `review/2`,
+  `run_refusal/3`, `build_agent/2`, `modes/0`, `supports?/1`, `request/3`,
+  `system_prompt/2`, `system_prompt_leniently/2`.
+
+  `build_agent/2` hands back the agent struct your runtime builds — a
+  `%Sagents.Agent{}` under the shipped adapter — so a host that wants to run one
+  its own way can, without reassembling it from parts and getting it subtly
+  wrong.
+
+  ### Fixtures and tests
+
+  `fixtures/1`, `fixture/1`, `create_fixture/1`, `update_fixture/2`,
+  `delete_fixture/1`, `fixture_from_interaction/2`, `test_cases/2`,
+  `test_case/1`, `tool_cases/1`, `test_cases_by_class/2`, `blocking_cases/1`,
+  `create_test_case/1`, `update_test_case/2`, `retire_test_case/2`,
+  `promote_run/2`, `suite_revision/1`, `run_suite/3`, `run_tool_suite/1`,
+  `drift/1`, `drifted/1`.
+
+  ### Tools and middleware
+
+  `tools/0`, `tool/1`, `tool_versions/1`, `upsert_tool/1`, `invoke_tool/3`,
+  `tool_fulfilment/1`, `tool_implemented?/1`, `tool_implementation/1`,
+  `unimplemented_tools/1`, `unfulfilled_tools/1`, `not_invocable/1`,
+  `invocable?/1`, `mcp_tools/0`, `reconcile_tools/0`.
+
+  `middleware/0`, `middleware_contract/1`, `middleware_versions/1`,
+  `upsert_middleware/1`, `middleware_implemented?/1`,
+  `middleware_implementation/1`, `unimplemented_middleware/1`,
+  `missing_locked_middleware/1`, `middleware_names/1`.
+
+  ### Chains
+
+  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`, `adopt_chain/3`,
+  `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`.
+
+  ### Environments and transfer
+
+  `environments/0`, `environment/1`, `register_environment/1`,
+  `update_environment/2`, `deactivate_environment/1`, `environment_api_key/1`,
+  `serving?/0`, `valid_inbound_key?/1`, `inbound_key/0`, `envelope/2`,
+  `open_envelope/1`.
+
+  A pushed or pulled definition lands as a draft. There is no remote-publish
+  call and none can be added without a change here, which is why the wire needs
+  no authorization model of its own.
+
+  ### Definitions as data
+
+  `new_definition/1`, `new_definition!/1`, `definition_to_map/1`,
+  `definition_from_map/1`, `content_hash/1`, `definition_format_version/0`,
+  `prompt_assembled_at_runtime?/1`, `context_variables/1`,
+  `unsatisfiable_context/1`, and the accessor pairs `definition_prompt/1` /
+  `put_prompt/2`, `definition_model/1` / `put_model/2`, `definition_tools/1` /
+  `put_tools/2`, `definition_middleware/1` / `put_middleware/2`.
+
+  The accessors exist so that host code can read and edit a definition without
+  pattern-matching the struct, which is the difference between one name to learn
+  and two.
+
+  ### Actors
+
+  `actor/2`, `anonymous_actor/0`, `can?/2`, `identified?/1`, `permissions/0`,
+  `remember_actor/1`, `actor_label/1`, `actor_labels/1`.
+
+  ### Maintenance
+
+  `export_definition/2`, `export_test_cases/2`, `export_tool_contracts/2`,
+  `decode_export/1`, `export_changed?/2`.
+
+  ## The names you still have to know
+
+  Five behaviours, because `@behaviour` names a module and hiding it behind an
+  alias would hide the compiler's "function required by behaviour X is not
+  implemented" message too — one of the most useful things a host gets:
+
+  `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
+  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`.
+
+  Two structs, because a pattern match names its module and Elixir has no
+  mechanism to change that: `Atelier.Definition` and `Atelier.Actor`.
+
+  One macro module, because a router macro has to be imported into a router:
+  `Atelier.Router`.
+
+  And `Atelier.Runtime.Sagents`, which you name in config, and may call
+  `build/2` on directly if you want the agent without the run.
+
+  Everything else in the library is internal. It is documented — see
+  `mix docs.internal` — but a host naming it is a host coupled to something that
+  will move.
+
+  ## Testing
+
+  Test helpers live in `Atelier.Test`: stub runtimes, draft and fixture
+  builders, `force_publish/2`, assertions. They ship in this package and are
+  loaded in every environment, the same way `Phoenix.ConnTest` is; what keeps
+  them out of application code is a boundary test rather than their absence.
+  """
+
+  alias Atelier.Activations
+  alias Atelier.Actor
+  alias Atelier.Actors
+  alias Atelier.CacheInvalidator
+  alias Atelier.Chains
+  alias Atelier.ChangeRequests
+  alias Atelier.Config
+  alias Atelier.Context
+  alias Atelier.Correlation
+  alias Atelier.Definition
+  alias Atelier.Definitions
+  alias Atelier.Drafts
+  alias Atelier.Environments
+  alias Atelier.Export
+  alias Atelier.Fixtures
+  alias Atelier.Middleware
+  alias Atelier.Migration
+  alias Atelier.Publish
+  alias Atelier.Request
+  alias Atelier.Resolver
+  alias Atelier.Runs
+  alias Atelier.Runtime
+  alias Atelier.Schema
+  alias Atelier.Tests
+  alias Atelier.Tools
+  alias Atelier.Transfer
+
+  # ── Setting up ─────────────────────────────────────────────────────────────
+
+  @doc """
+  Child spec for the supervision tree.
+
+      children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
+
+  What it starts is the cache invalidator: the subscriber that drops a node's
+  cached definition when another node publishes one. Add it after the repo and
+  the pubsub, both of which it needs.
+  """
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts \\ []), do: CacheInvalidator.child_spec(opts)
+
+  @doc """
+  Run the library's migrations, from a host migration file.
+
+      def up, do: Atelier.migrate(to: 13)
+      def down, do: Atelier.migrate(down_to: 12)
+
+  Versioned rather than one big schema, so a host upgrading the package gets a
+  migration to run rather than a diff to reconstruct. `Atelier.Migration`
+  documents what each version does; `current_migration_version/0` is the newest.
+  """
+  @spec migrate(keyword()) :: :ok
+  def migrate(opts) do
+    case {Keyword.fetch(opts, :to), Keyword.fetch(opts, :down_to)} do
+      {{:ok, version}, :error} -> Migration.up(version: version)
+      {:error, {:ok, version}} -> Migration.down(version: version)
+      _ -> raise ArgumentError, "migrate/1 takes exactly one of :to or :down_to"
+    end
+  end
+
+  @doc "The newest migration version this package ships."
+  @spec current_migration_version() :: pos_integer()
+  defdelegate current_migration_version(), to: Migration, as: :current_version
+
+  @doc "The migration version this database is at."
+  @spec migrated_version(keyword()) :: non_neg_integer()
+  defdelegate migrated_version(opts \\ []), to: Migration
+
+  # ── Reading agents ─────────────────────────────────────────────────────────
+
+  @doc "Every agent under management."
+  defdelegate agents(opts \\ []), to: Definitions, as: :list_agents
+
+  @doc "One agent by its key, or `nil`."
+  def agent(key) when is_binary(key), do: Definitions.get_agent_by_key(key)
+  def agent(%Schema.ChangeRequest{} = change_request), do: ChangeRequests.agent(change_request)
+
+  @doc "One agent by its key, raising when there is none."
+  def agent!(key) when is_binary(key) do
+    agent(key) || raise ArgumentError, "no agent with key #{inspect(key)}"
+  end
+
+  @doc """
+  The definition this agent should run.
+
+  Cache first, then the database, then the exported files in `priv/`, then a
+  `:fallback` you supply. It always returns a definition — an agent that cannot
+  be resolved is an outage, and this library's job is to not be the cause of one.
+  """
+  @spec definition(String.t(), keyword()) :: Definition.t()
+  defdelegate definition(agent_key, opts \\ []), to: Resolver, as: :resolve
+
+  @doc "Like `definition/2`, skipping the cache."
+  @spec definition!(String.t(), keyword()) :: Definition.t()
+  defdelegate definition!(agent_key, opts \\ []), to: Resolver, as: :resolve_uncached
+
+  @doc """
+  The definition this database has published for an agent, or `nil`.
+
+  Narrower than `definition/2` on purpose: no cache, no file fallback, no
+  code fallback. `nil` means nothing is published, which is a real answer.
+  """
+  @spec published_definition(String.t()) :: Definition.t() | nil
+  def published_definition(agent_key) when is_binary(agent_key) do
+    case Definitions.active_definition(agent_key) do
+      {:ok, definition, _version} -> definition
+      {:error, _reason} -> nil
+    end
+  end
+
+  @doc "The version record behind `published_definition/1`, or `nil`."
+  @spec published_version(String.t()) :: Schema.Version.t() | nil
+  def published_version(agent_key) when is_binary(agent_key) do
+    case Definitions.active_definition(agent_key) do
+      {:ok, _definition, version} -> version
+      {:error, _reason} -> nil
+    end
+  end
+
+  @doc "Every version of an agent, newest first."
+  defdelegate versions(agent), to: Definitions
+
+  @doc "One version of an agent by number, or `nil`."
+  defdelegate version(agent_key, number), to: Definitions, as: :get_version
+
+  @doc """
+  Bring a code-defined definition under management as version 1, and make it live.
+
+  Idempotent: an agent that already exists is left alone, which is what makes
+  this safe to call on every boot.
+  """
+  defdelegate adopt(definition, opts \\ []), to: Definitions
+
+  @doc "Drop this node's cached definition for an agent, and tell the others to."
+  defdelegate invalidate(agent_key), to: Resolver
+
+  @doc "Drop every cached definition on this node."
+  defdelegate invalidate_all(), to: Resolver
+
+  # ── Editing ────────────────────────────────────────────────────────────────
+
+  @doc "The open draft for an agent, or `nil`."
+  defdelegate draft(agent), to: Drafts, as: :get
+
+  @doc "The draft's definition, or an error when there is no draft."
+  defdelegate draft_definition(agent), to: Drafts, as: :definition
+
+  @doc "Who opened the draft and when, or `nil`."
+  defdelegate draft_holder(agent), to: Drafts, as: :holder
+
+  @doc """
+  Open a draft on an agent, seeded from what is published.
+
+  Needs `:draft` permission. Returns the existing draft when there is one —
+  opening is not taking, and a second person opening a draft joins the first
+  rather than displacing them.
+  """
+  defdelegate open_draft(agent, actor, opts \\ []), to: Drafts, as: :open
+
+  @doc "Write a new definition into an open draft. Needs `:draft` permission."
+  defdelegate save_draft(version, definition, actor), to: Drafts, as: :update
+
+  @doc "Throw the draft away. Needs `:draft` permission."
+  defdelegate discard_draft(agent, actor), to: Drafts, as: :discard
+
+  # ── Shipping ───────────────────────────────────────────────────────────────
+
+  @doc "Turn an agent's draft into a change request for review."
+  defdelegate propose(agent, actor, attrs), to: ChangeRequests, as: :open
+
+  @doc "Every change request for an agent."
+  defdelegate change_requests(agent_key, opts \\ []), to: ChangeRequests, as: :list
+
+  @doc "One change request by id, or `nil`."
+  defdelegate change_request(id), to: ChangeRequests, as: :get
+
+  @doc "The events on a change request, oldest first."
+  defdelegate change_request_events(change_request), to: ChangeRequests, as: :events
+
+  @doc "Approve a change request. The author cannot approve their own."
+  defdelegate approve(change_request, actor, note \\ nil), to: ChangeRequests
+
+  @doc "Whether a change request has a live approval."
+  defdelegate approved?(change_request), to: ChangeRequests
+
+  @doc "The approval events on a change request."
+  defdelegate approvals(change_request), to: ChangeRequests
+
+  @doc "Approvals invalidated by a later edit."
+  defdelegate stale_approvals(change_request), to: ChangeRequests
+
+  @doc "Whether the change request's content has moved since it was approved."
+  defdelegate stale?(change_request), to: ChangeRequests
+
+  @doc "Send a change request back with a reason."
+  defdelegate request_changes(change_request, actor, note), to: ChangeRequests
+
+  @doc "Leave a comment on a change request."
+  defdelegate comment(change_request, actor, body), to: ChangeRequests
+
+  @doc "Withdraw a change request."
+  defdelegate withdraw(change_request, actor), to: ChangeRequests
+
+  @doc """
+  Everything standing between a change request and publication.
+
+  Each entry is a reason, and each reason is a thing somebody can fix: no
+  approval, a stale approval, an unimplemented tool, a context variable nothing
+  supplies, a required test that has not passed.
+  """
+  defdelegate blockers(change_request, actor), to: ChangeRequests
+
+  @doc "What else a change request touches: the tools and chains in its blast radius."
+  defdelegate blast_radius(change_request), to: ChangeRequests
+
+  @doc "The definition a change request would publish."
+  defdelegate candidate_definition(change_request), to: ChangeRequests
+
+  @doc "The content hash of the definition a change request would publish."
+  defdelegate candidate_hash(change_request), to: ChangeRequests
+
+  @doc "The prompt diff a reviewer sees."
+  defdelegate review_diff(change_request), to: ChangeRequests
+
+  @doc "Whether the change request's required tests have passed."
+  defdelegate required_tests_pass?(change_request), to: ChangeRequests
+
+  @doc "Attach a test run to a change request as its evidence."
+  defdelegate attach_test_run(change_request, test_run_id), to: ChangeRequests
+
+  @doc """
+  Publish an approved change request.
+
+  Refuses when `blockers/2` is non-empty. Needs `:publish` permission.
+  """
+  defdelegate publish(change_request, actor, opts \\ []), to: Publish
+
+  @doc """
+  Publish without an approval, recording why, permanently.
+
+  The escape hatch for an incident. It is not a shortcut: the reason is
+  required, the event is written, and it shows on the agent's history forever.
+  """
+  defdelegate break_glass(change_request, actor, reason, opts \\ []), to: Publish
+
+  @doc "Make an earlier version live again."
+  defdelegate rollback(agent, version, actor, opts \\ []), to: Publish
+
+  @doc "The live activations for an agent."
+  defdelegate activations(agent_key), to: Activations, as: :active
+
+  @doc "Every activation an agent has ever had."
+  defdelegate activation_history(agent_key), to: Activations, as: :history
+
+  @doc """
+  Which version a request lands on, or `nil` for the agent's default.
+
+  Most specific scope wins, and a percentage split is stable: the same
+  correlation key always lands on the same side of it, so a conversation does
+  not change versions between turns.
+  """
+  defdelegate activated_version(agent_id, correlation \\ %{}), to: Activations, as: :resolve
+
+  @doc "Point a share of an agent's traffic at a version."
+  defdelegate activate(agent_id, version_id, opts \\ []), to: Activations
+
+  # ── Running ────────────────────────────────────────────────────────────────
+
+  @doc """
+  Run a definition against a fixture and record what happened.
+
+  `:mode` decides how much of the agent actually runs — `:replay` and `:stubbed`
+  answer tool calls from stubs, `:integration` executes them for real and needs
+  `:execute` permission. `run_refusal/3` says in advance whether a mode will be
+  allowed.
+  """
+  defdelegate run(agent_id, definition, fixture, opts \\ []), to: Runs
+
+  @doc "One recorded run by id, or `nil`."
+  defdelegate run(id), to: Runs, as: :get
+
+  @doc "The recorded runs for an agent."
+  defdelegate runs(agent_id, opts \\ []), to: Runs, as: :list
+
+  @doc "Run a definition against several fixtures."
+  defdelegate batch(agent_id, definition, fixtures, opts \\ []), to: Runs
+
+  @doc "Re-run a recorded run against a different definition."
+  defdelegate fork(run, definition, opts \\ []), to: Runs
+
+  @doc "The runs forked from this one."
+  defdelegate children(run), to: Runs
+
+  @doc "The other runs from the same batch."
+  defdelegate siblings(run), to: Runs
+
+  @doc "What changed between two runs."
+  defdelegate compare(left, right), to: Runs
+
+  @doc "Record a human verdict on a run."
+  defdelegate review(run, attrs), to: Runs
+
+  @doc """
+  Why this definition may not be run in this mode, or `nil` when it may.
+
+  Asked before offering the button rather than after pressing it, so a mode that
+  is not allowed is not offered.
+  """
+  defdelegate run_refusal(definition, mode, opts \\ []), to: Runs, as: :refuse
+
+  @doc """
+  Build the agent your runtime would run, and hand it back instead of running it.
+
+  Under the shipped Sagents adapter this is a `%Sagents.Agent{}` with the
+  definition's model, prompt, tools and middleware already assembled — which is
+  the point: production and the builder run the same agent because they build it
+  the same way.
+  """
+  defdelegate build_agent(definition, opts \\ []), to: Runtime, as: :build
+
+  @doc "The run modes this runtime supports."
+  defdelegate modes(), to: Runtime
+
+  @doc "Whether this runtime supports a run mode."
+  defdelegate supports?(mode), to: Runtime
+
+  @doc "Turn a definition and a context map into a request the runtime can run."
+  defdelegate request(definition, context, opts \\ []), to: Request, as: :build
+
+  @doc "Render a definition's system prompt, failing on an unsatisfied variable."
+  defdelegate system_prompt(definition, context), to: Request, as: :render_system
+
+  @doc """
+  Render a system prompt, keeping going past unsatisfied variables.
+
+  Returns `{prompt, missing}`. Production renders leniently — a missing variable
+  degrades a prompt, and refusing to answer degrades the product.
+  """
+  defdelegate system_prompt_leniently(definition, context),
+    to: Request,
+    as: :render_system_leniently
+
+  # ── Fixtures and tests ─────────────────────────────────────────────────────
+
+  @doc "The fixtures for an agent, or every fixture when given `nil`."
+  defdelegate fixtures(agent_key \\ nil), to: Fixtures, as: :list
+
+  @doc "One fixture by id, or `nil`."
+  defdelegate fixture(id), to: Fixtures, as: :get
+
+  @doc "Create a fixture."
+  defdelegate create_fixture(attrs), to: Fixtures, as: :create
+
+  @doc "Update a fixture."
+  defdelegate update_fixture(fixture, attrs), to: Fixtures, as: :update
+
+  @doc "Delete a fixture."
+  defdelegate delete_fixture(fixture), to: Fixtures, as: :delete
+
+  @doc "Turn something that really happened into a fixture."
+  defdelegate fixture_from_interaction(interaction, opts \\ []),
+    to: Fixtures,
+    as: :from_interaction
+
+  @doc "The active test cases for an agent."
+  defdelegate test_cases(agent_key, opts \\ []), to: Tests, as: :list
+
+  @doc "One test case by id, or `nil`."
+  defdelegate test_case(id), to: Tests, as: :get
+
+  @doc "The tool cases — the ones that belong to no agent."
+  defdelegate tool_cases(agent_key \\ nil), to: Tests, as: :list_tool_cases
+
+  @doc "An agent's cases of one class: `:stubbed` or `:integration`."
+  defdelegate test_cases_by_class(agent_key, class), to: Tests, as: :by_class
+
+  @doc "The cases that block a publish when they fail."
+  defdelegate blocking_cases(agent_key), to: Tests, as: :blocking
+
+  @doc "Create a test case."
+  defdelegate create_test_case(attrs), to: Tests, as: :create
+
+  @doc "Update a test case."
+  defdelegate update_test_case(test_case, attrs), to: Tests, as: :update
+
+  @doc "Retire a test case, with a reason."
+  defdelegate retire_test_case(test_case, reason), to: Tests, as: :retire
+
+  @doc "Turn a run into a test case."
+  defdelegate promote_run(run, attrs), to: Tests
+
+  @doc "The current suite revision for an agent."
+  defdelegate suite_revision(agent_key), to: Tests, as: :current_revision
+
+  @doc """
+  Run an agent's whole suite against a definition.
+
+  Sequential and budget-checked before anything runs: a suite that discovers it
+  is over budget halfway through has already spent the money.
+  """
+  defdelegate run_suite(agent_id, definition, opts \\ []), to: Tests.Runner
+
+  @doc "Run every tool case."
+  defdelegate run_tool_suite(opts \\ []), to: Tests.Runner
+
+  @doc "Compare exported definitions against what this database holds."
+  defdelegate drift(opts \\ []), to: Tests.Drift, as: :compare
+
+  @doc "The agent keys whose exported definition disagrees with this database."
+  defdelegate drifted(opts \\ []), to: Tests.Drift
+
+  @doc "How much this suite would cost to run, before running it."
+  defdelegate suite_estimate(test_cases, opts \\ []), to: Tests.Budget, as: :estimate
+
+  @doc "Whether an estimate is within the configured cap."
+  defdelegate within_budget?(estimate), to: Tests.Budget, as: :check
+
+  @doc "An over-budget estimate, in a sentence a person can act on."
+  defdelegate explain_budget(over), to: Tests.Budget, as: :explain
+
+  @doc "Record a run as a case's cassette, for replay with no provider and no key."
+  defdelegate record_cassette(test_case, run), to: Tests.Cassette, as: :record
+
+  @doc "Accept a re-recorded cassette that was held for review."
+  defdelegate approve_cassette(test_case, run), to: Tests.Cassette, as: :approve
+
+  @doc "Whether a cassette was recorded against a model the case no longer names."
+  defdelegate cassette_stale?(test_case, model), to: Tests.Cassette, as: :stale?
+
+  @doc "Whether a case has a cassette that can be replayed."
+  defdelegate cassette_playable?(test_case), to: Tests.Cassette, as: :playable?
+
+  @doc "Quarantine the cases that flip between pass and fail, and release the ones that settled."
+  defdelegate sweep_quarantine(agent_key), to: Tests.Quarantine, as: :sweep
+
+  @doc "Whether a case flips often enough to be untrustworthy."
+  defdelegate flapping?(test_case, flips \\ nil), to: Tests.Quarantine
+
+  @doc "Cases that have been quarantined longer than the grace period."
+  defdelegate overdue_quarantine(agent_key), to: Tests.Quarantine, as: :overdue
+
+  @doc "Take a case out of quarantine."
+  defdelegate release_from_quarantine(test_case), to: Tests.Quarantine, as: :release
+
+  @doc "Evaluate one assertion against a run."
+  defdelegate evaluate_assertion(assertion, run), to: Tests.Assertion, as: :evaluate
+
+  @doc "Whether an assertion is well-formed."
+  defdelegate validate_assertion(assertion), to: Tests.Assertion, as: :validate
+
+  @doc "The assertion tiers this library evaluates."
+  defdelegate assertion_tiers(), to: Tests.Assertion, as: :tiers
+
+  @doc "The assertion kinds within a tier."
+  defdelegate assertion_kinds(tier), to: Tests.Assertion, as: :kinds
+
+  @doc "How a test case runs: `:stubbed` or `:integration`."
+  defdelegate case_run_mode(test_case), to: Schema.TestCase, as: :run_mode
+
+  @doc "Whether a case executes tools for real."
+  defdelegate integration_case?(test_case), to: Schema.TestCase, as: :integration?
+
+  @doc "Whether a case blocks a publish when it fails."
+  defdelegate blocking_case?(test_case), to: Schema.TestCase, as: :blocking?
+
+  @doc """
+  Whether a suite result clears the way for a publish.
+
+  False when a required case failed or could not be evaluated — "we did not
+  check" is not "it passed".
+  """
+  defdelegate suite_publishable?(test_run), to: Schema.TestRun, as: :publishable?
+
+  # ── Tools ──────────────────────────────────────────────────────────────────
+
+  @doc "Every tool contract."
+  defdelegate tools(), to: Tools, as: :list
+
+  @doc "One tool contract by name, or `nil`."
+  defdelegate tool(name), to: Tools, as: :get
+
+  @doc "Every version of a tool contract."
+  defdelegate tool_versions(name), to: Tools, as: :versions
+
+  @doc "Create or amend a tool contract."
+  defdelegate upsert_tool(attrs), to: Tools, as: :upsert
+
+  @doc "Call a tool for real, through the host's registry."
+  defdelegate invoke_tool(name, args, context), to: Tools, as: :invoke
+
+  @doc "Whether the host has code behind this contract."
+  defdelegate tool_implemented?(name), to: Tools, as: :implemented?
+
+  @doc "The module implementing a tool, or `nil`."
+  defdelegate tool_implementation(name), to: Tools, as: :implementation
+
+  @doc "Whether the code behind a contract matches it."
+  defdelegate tool_fulfilment(contract), to: Tools, as: :fulfilment
+
+  @doc "Whether a tool can be invoked at all."
+  defdelegate invocable?(contract), to: Tools
+
+  @doc """
+  The tools with no code behind them — in a list of names, or in a change request.
+
+  Both readings are the same question asked at different moments: once while
+  editing a definition, once while deciding whether it may be published.
+  """
+  @spec unimplemented_tools([String.t()] | Schema.ChangeRequest.t()) :: [String.t()]
+  def unimplemented_tools(names) when is_list(names), do: Tools.unimplemented(names)
+
+  def unimplemented_tools(%Schema.ChangeRequest{} = change_request),
+    do: ChangeRequests.unimplemented_tools(change_request)
+
+  @doc "The tools whose code disagrees with their contract, by name or by change request."
+  @spec unfulfilled_tools([String.t()] | Schema.ChangeRequest.t()) :: [String.t()]
+  def unfulfilled_tools(names) when is_list(names), do: Tools.unfulfilled(names)
+
+  def unfulfilled_tools(%Schema.ChangeRequest{} = change_request),
+    do: ChangeRequests.unfulfilled_tools(change_request)
+
+  @doc "Of these tool names, the ones too dangerous to run from the builder."
+  defdelegate not_invocable(names), to: Tools
+
+  @doc "The tool contracts, shaped for an MCP server."
+  defdelegate mcp_tools(), to: Tools
+
+  @doc "Re-check every contract against the host's code."
+  defdelegate reconcile_tools(), to: Tools, as: :reconcile
+
+  @doc "Run a tool test case: call the tool for real and record what came back."
+  defdelegate run_tool_case(test_case), to: Tools.Invocation, as: :run
+
+  @doc "Check arguments against a tool contract's input schema."
+  defdelegate check_tool_args(contract, args), to: Tools.Invocation, as: :check_schema
+
+  @doc "Whether a contract says anything about what the tool returns."
+  defdelegate tool_output_declared?(output), to: Tools.Output, as: :declared?
+
+  @doc "A tool contract's output declaration, from whatever shape it arrived in."
+  defdelegate tool_output(attrs), to: Tools.Output, as: :normalise
+
+  @doc "The context variables a tool contract's description interpolates."
+  defdelegate tool_variables(contract), to: Schema.ToolContract, as: :variables
+
+  # ── Middleware ─────────────────────────────────────────────────────────────
+
+  @doc "Every middleware contract."
+  defdelegate middleware(), to: Middleware, as: :list
+
+  @doc "One middleware contract by name, or `nil`."
+  defdelegate middleware_contract(name), to: Middleware, as: :get
+
+  @doc "Every version of a middleware contract."
+  defdelegate middleware_versions(name), to: Middleware, as: :versions
+
+  @doc "Create or amend a middleware contract."
+  defdelegate upsert_middleware(attrs), to: Middleware, as: :upsert
+
+  @doc "Whether the host has code behind this middleware contract."
+  defdelegate middleware_implemented?(name), to: Middleware, as: :implemented?
+
+  @doc "The module implementing a middleware, or `nil`."
+  defdelegate middleware_implementation(name), to: Middleware, as: :implementation
+
+  @doc "Of this middleware list, the entries with no code behind them."
+  defdelegate unimplemented_middleware(entries), to: Middleware, as: :unimplemented
+
+  @doc "The locked middleware this definition is missing."
+  defdelegate missing_locked_middleware(entries), to: Middleware, as: :missing_locked
+
+  @doc "The names in a definition's middleware list."
+  defdelegate middleware_names(entries), to: Middleware, as: :names
+
+  # ── Chains ─────────────────────────────────────────────────────────────────
+
+  @doc "Every chain."
+  defdelegate chains(), to: Chains, as: :list
+
+  @doc "One chain by key, or `nil`."
+  defdelegate chain(key), to: Chains, as: :get
+
+  @doc "Every version of a chain."
+  defdelegate chain_versions(chain), to: Chains, as: :versions
+
+  @doc "The live version of a chain, or `nil`."
+  defdelegate chain_version(key), to: Chains, as: :active_version
+
+  @doc "Bring a code-defined chain under management."
+  defdelegate adopt_chain(key, steps, opts \\ []), to: Chains, as: :adopt
+
+  @doc "Record a new version of a chain."
+  defdelegate create_chain_version(chain, steps, opts \\ []), to: Chains, as: :create_version
+
+  @doc "Reorder a chain's steps."
+  defdelegate reorder_chain(chain, step_names, opts \\ []), to: Chains, as: :reorder
+
+  @doc "The definition a chain step runs."
+  defdelegate chain_step(chain_key, step_name), to: Chains, as: :step_definition
+
+  # ── Environments and transfer ──────────────────────────────────────────────
+
+  @doc "Every registered peer environment."
+  defdelegate environments(), to: Environments, as: :list
+
+  @doc "One environment by name, or `nil`."
+  defdelegate environment(name), to: Environments, as: :get
+
+  @doc "Register a peer environment."
+  defdelegate register_environment(attrs), to: Environments, as: :register
+
+  @doc "Update a peer environment."
+  defdelegate update_environment(environment, attrs), to: Environments, as: :update
+
+  @doc "Stop talking to a peer environment."
+  defdelegate deactivate_environment(environment), to: Environments, as: :deactivate
+
+  @doc "The outbound key for an environment, or `nil`."
+  defdelegate environment_api_key(environment), to: Environments, as: :api_key
+
+  @doc "Whether this node answers transfer requests."
+  defdelegate serving?(), to: Environments
+
+  @doc "Whether an inbound key is the one this node accepts."
+  defdelegate valid_inbound_key?(key), to: Environments
+
+  @doc "This node's inbound transfer key, or `nil`."
+  defdelegate inbound_key(), to: Environments
+
+  @doc "Wrap a definition for the wire."
+  defdelegate envelope(definition, opts \\ []), to: Transfer
+
+  @doc "Unwrap and validate an envelope from a peer."
+  defdelegate open_envelope(envelope), to: Transfer, as: :open
+
+  @doc """
+  What is wrong with a definition that arrived from a peer.
+
+  Findings rather than a verdict: an envelope from another environment may name
+  tools this one does not have, and that is worth showing a reviewer rather than
+  refusing outright.
+  """
+  defdelegate envelope_findings(definition), to: Transfer.Validate, as: :findings
+
+  @doc "Land a definition from a peer as a draft, with where it came from attached."
+  defdelegate land_envelope(definition, provenance, opts \\ []), to: Transfer.Landing, as: :land
+
+  # ── Definitions as data ────────────────────────────────────────────────────
+
+  @doc "Build a definition, validating it."
+  defdelegate new_definition(attrs), to: Definition, as: :new
+
+  @doc "Build a definition, raising when it is invalid."
+  defdelegate new_definition!(attrs), to: Definition, as: :new!
+
+  @doc "A definition as a plain map, ready for JSON."
+  defdelegate definition_to_map(definition), to: Definition, as: :to_map
+
+  @doc "A definition from a plain map."
+  defdelegate definition_from_map(map), to: Definition, as: :from_map
+
+  @doc """
+  The content hash of a definition.
+
+  Deterministic across machines and releases — drift detection, approvals
+  binding to content, and churn-free exports all rest on that.
+  """
+  defdelegate content_hash(definition), to: Definition
+
+  @doc "The definition format version this package writes."
+  defdelegate definition_format_version(), to: Definition, as: :format_version
+
+  @doc "Whether this definition's prompt is finished at runtime rather than stored whole."
+  defdelegate prompt_assembled_at_runtime?(definition), to: Definition
+
+  @doc "The context variables the host can supply for an agent, or `:unknown`."
+  defdelegate context_variables(agent_key), to: Context, as: :available
+
+  @doc "The variables a definition needs that nothing supplies."
+  def unsatisfiable_context(%Definition{} = definition),
+    do: Context.unsatisfiable(definition)
+
+  def unsatisfiable_context(%Schema.ChangeRequest{} = change_request),
+    do: ChangeRequests.unsatisfiable_context(change_request)
+
+  @doc "A definition's system prompt."
+  @spec definition_prompt(Definition.t()) :: String.t()
+  def definition_prompt(%Definition{system_prompt: prompt}), do: prompt
+
+  @doc "A definition with a different system prompt."
+  @spec put_prompt(Definition.t(), String.t()) :: Definition.t()
+  def put_prompt(%Definition{} = definition, prompt) when is_binary(prompt),
+    do: %{definition | system_prompt: prompt}
+
+  @doc "A definition's model spec."
+  @spec definition_model(Definition.t()) :: map()
+  def definition_model(%Definition{model: model}), do: model
+
+  @doc "A definition with a different model spec."
+  @spec put_model(Definition.t(), map()) :: Definition.t()
+  def put_model(%Definition{} = definition, model) when is_map(model),
+    do: %{definition | model: model}
+
+  @doc "A definition's tool names."
+  @spec definition_tools(Definition.t()) :: [String.t()]
+  def definition_tools(%Definition{tools: tools}), do: tools
+
+  @doc "A definition with a different tool list."
+  @spec put_tools(Definition.t(), [String.t()]) :: Definition.t()
+  def put_tools(%Definition{} = definition, tools) when is_list(tools),
+    do: %{definition | tools: tools}
+
+  @doc "A definition's middleware list."
+  @spec definition_middleware(Definition.t()) :: [map()]
+  def definition_middleware(%Definition{middleware: middleware}), do: middleware
+
+  @doc "A definition with a different middleware list."
+  @spec put_middleware(Definition.t(), [map()]) :: Definition.t()
+  def put_middleware(%Definition{} = definition, middleware) when is_list(middleware),
+    do: %{definition | middleware: middleware}
+
+  @doc "What changed between two definitions, field by field."
+  defdelegate definition_diff(base, candidate), to: Definition.Diff, as: :compare
+
+  @doc "Whether two definitions differ in anything that matters."
+  defdelegate definition_changed?(base, candidate), to: Definition.Diff, as: :changed?
+
+  @doc "A definition's context variables, from whatever shape they arrived in."
+  defdelegate context_variable_list(list), to: Definition.ContextVariable, as: :normalise_all
+
+  @doc """
+  A resolved configuration value: `:repo`, `:pubsub`, `:llm`, `:runtime`,
+  `:tool_registry`, `:middleware_registry`, `:context_registry`, `:budget_cap`,
+  and any of the tunable settings.
+
+  Raises for a required key that is not configured, because a missing repo is a
+  boot problem and finding out at boot is the point.
+  """
+  @spec config(atom()) :: term()
+  def config(:repo), do: Config.repo!()
+  def config(:pubsub), do: Config.pubsub!()
+  def config(:llm), do: Config.llm!()
+  def config(:runtime), do: Config.runtime!()
+  def config(:tool_registry), do: Config.tool_registry!()
+  def config(:middleware_registry), do: Config.middleware_registry()
+  def config(:context_registry), do: Config.context_registry()
+  def config(:budget_cap), do: Config.budget_cap()
+  def config(key) when is_atom(key), do: Config.setting(key)
+
+  @doc "The correlation fields this host declared: what a run can be filtered by."
+  defdelegate correlation_fields(), to: Correlation, as: :fields
+
+  @doc "The names of the correlation fields."
+  defdelegate correlation_names(), to: Correlation, as: :names
+
+  @doc "The correlation fields that get an index."
+  defdelegate indexed_correlation_fields(), to: Correlation, as: :indexed
+
+  @doc "One correlation field by name, or `nil`."
+  defdelegate correlation_field(name), to: Correlation, as: :fetch
+
+  # ── Actors ─────────────────────────────────────────────────────────────────
+
+  @doc """
+  An actor: who is doing this, and what they are allowed to do.
+
+      Atelier.actor("someone@example.com", permissions: [:view, :draft])
+  """
+  defdelegate actor(id, opts \\ []), to: Actor, as: :new
+
+  @doc "The actor for a request nobody signed."
+  defdelegate anonymous_actor(), to: Actor, as: :anonymous
+
+  @doc "Whether an actor holds a permission."
+  defdelegate can?(actor, permission), to: Actor
+
+  @doc "Whether an actor is a known person rather than an anonymous request."
+  defdelegate identified?(actor), to: Actor
+
+  @doc "Every permission this library recognises."
+  defdelegate permissions(), to: Actor
+
+  @doc "Remember an actor's display label, so history reads as names."
+  defdelegate remember_actor(actor), to: Actors, as: :remember
+
+  @doc "The display label for an actor id, or `nil`."
+  defdelegate actor_label(id), to: Actors, as: :label
+
+  @doc "Display labels for many actor ids."
+  defdelegate actor_labels(ids), to: Actors, as: :labels
+
+  # ── Maintenance ────────────────────────────────────────────────────────────
+
+  @doc "A definition as the deterministic JSON that gets committed."
+  defdelegate export_definition(definition, opts \\ []), to: Export, as: :definition
+
+  @doc "Test cases as deterministic JSON."
+  defdelegate export_test_cases(test_cases, opts \\ []), to: Export, as: :test_cases
+
+  @doc "Tool contracts as deterministic JSON."
+  defdelegate export_tool_contracts(contracts, opts \\ []), to: Export, as: :tool_contracts
+
+  @doc "Read an exported JSON document back."
+  defdelegate decode_export(json), to: Export, as: :decode
+
+  @doc "Whether two exported documents differ in anything that matters."
+  defdelegate export_changed?(left, right), to: Export, as: :changed?
+end

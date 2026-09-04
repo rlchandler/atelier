@@ -1,0 +1,150 @@
+defmodule Atelier.Export do
+  @moduledoc """
+  Definitions and test cases as files, deterministically.
+
+  A file that changes when nothing changed is a file people stop reading. Export
+  is therefore byte-stable: keys sorted at every level, no wall-clock inside the
+  hashed payload, and the same input always producing the same bytes. Re-exporting
+  an unchanged definition leaves the working tree clean, which is the difference
+  between a check that can live in CI and one that cries wolf.
+
+  `Jason` encodes a plain map in whatever order the map iterates, which is an
+  implementation detail — so ordering is made explicit with
+  `Jason.OrderedObject` rather than hoped for.
+
+  ## The provenance header
+
+  Every file records where it came from and when. `fetched_at` sits *outside* the
+  hashed payload deliberately: it is metadata about the copy, not about the
+  content, and hashing it would defeat the whole point by making every export
+  differ from the last.
+
+  Internal. The public API is `Atelier`.
+  """
+
+  alias Atelier.Definition
+  alias Atelier.Schema.TestCase
+  alias Atelier.Schema.ToolContract
+  alias Atelier.Tools.Variable
+
+  @doc "A definition as deterministic JSON, with its provenance."
+  @spec definition(Definition.t(), keyword()) :: String.t()
+  def definition(%Definition{} = definition, opts \\ []) do
+    encode(%{
+      "kind" => "agent_definition",
+      "provenance" => provenance(opts, Definition.content_hash(definition)),
+      "definition" => Definition.to_map(definition)
+    })
+  end
+
+  @doc "A suite of test cases as deterministic JSON."
+  @spec test_cases([TestCase.t()], keyword()) :: String.t()
+  def test_cases(cases, opts \\ []) when is_list(cases) do
+    payload = Enum.map(cases, &case_payload/1)
+
+    encode(%{
+      "kind" => "agent_test_cases",
+      "provenance" => provenance(opts, Definition.content_hash(%{"cases" => payload})),
+      "agent_key" => Keyword.get(opts, :agent_key),
+      "cases" => payload
+    })
+  end
+
+  @doc """
+  Tool contracts as deterministic JSON.
+
+  Contracts ship with definitions because a definition naming a tool is only
+  meaningful next to what that tool claims to be. This is also the seed for a
+  fresh database: implementations live in code, contracts live here.
+  """
+  @spec tool_contracts([struct()], keyword()) :: String.t()
+  def tool_contracts(contracts, opts \\ []) when is_list(contracts) do
+    payload =
+      Enum.map(contracts, fn contract ->
+        %{
+          "name" => contract.name,
+          "description" => contract.description,
+          "inputs" => Enum.map(ToolContract.variables(contract), &Variable.to_map/1),
+          "output" => contract.output,
+          "input_schema" => contract.input_schema,
+          "side_effect_free" => contract.side_effect_free,
+          "sandbox_mode" => contract.sandbox_mode
+        }
+      end)
+
+    encode(%{
+      "kind" => "agent_tool_contracts",
+      "provenance" => provenance(opts, Definition.content_hash(%{"contracts" => payload})),
+      "contracts" => payload
+    })
+  end
+
+  @doc "Read an exported file back."
+  @spec decode(String.t()) :: {:ok, map()} | {:error, term()}
+  def decode(contents) when is_binary(contents), do: Jason.decode(contents)
+
+  @doc """
+  Whether two exports differ in content, ignoring the provenance header.
+
+  `fetched_at` moves on every export by design, so comparing whole files would
+  report a change every time. This compares what the file is *about*.
+  """
+  @spec changed?(String.t(), String.t()) :: boolean()
+  def changed?(before_text, after_text) do
+    content_of(before_text) != content_of(after_text)
+  end
+
+  defp content_of(text) do
+    case decode(text) do
+      {:ok, decoded} -> Map.drop(decoded, ["provenance"])
+      _ -> text
+    end
+  end
+
+  # Only the fields that describe the case. Ids, timestamps, and quarantine state
+  # are local bookkeeping: a case means the same thing in another checkout, and
+  # exporting a row id would make it mean "this row here".
+  defp case_payload(%TestCase{} = test_case) do
+    %{
+      "name" => test_case.name,
+      "description" => test_case.description,
+      "assertions" => test_case.assertions,
+      "samples" => test_case.samples,
+      "pass_threshold" => test_case.pass_threshold,
+      "required" => test_case.required
+    }
+  end
+
+  defp provenance(opts, hash) do
+    %{
+      "environment" => Keyword.get(opts, :environment),
+      "version" => Keyword.get(opts, :version),
+      "content_hash" => hash,
+      # Outside the hash on purpose — see the moduledoc.
+      "fetched_at" => opts |> Keyword.get(:fetched_at) |> stamp()
+    }
+  end
+
+  defp stamp(nil), do: nil
+  defp stamp(%DateTime{} = at), do: DateTime.to_iso8601(at)
+  defp stamp(other), do: to_string(other)
+
+  defp encode(value) do
+    value
+    |> ordered()
+    |> Jason.encode!(pretty: true)
+    |> Kernel.<>("\n")
+  end
+
+  # Sorted at every level. A map's iteration order is an implementation detail,
+  # and a file whose bytes depend on one is a file that changes for no reason.
+  defp ordered(map) when is_map(map) and not is_struct(map) do
+    %Jason.OrderedObject{
+      values:
+        map |> Enum.map(fn {k, v} -> {to_string(k), ordered(v)} end) |> Enum.sort_by(&elem(&1, 0))
+    }
+  end
+
+  defp ordered(list) when is_list(list), do: Enum.map(list, &ordered/1)
+  defp ordered(other), do: other
+end

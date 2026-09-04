@@ -1,0 +1,161 @@
+defmodule Atelier.Config do
+  @moduledoc """
+  Everything the library takes from its host, resolved in one place.
+
+  Two categories live here, and they fail differently on purpose.
+
+  **Wiring** — the repo, the LLM module, the PubSub server. These have no
+  sensible default: a library cannot invent a repo. Reading one that has not been
+  configured raises immediately, at the first call, with a message naming the key
+  and showing the config block to add. A missing repo discovered at boot is a
+  five-second fix; the same mistake discovered as a confusing `Protocol.UndefinedError`
+  under load is an afternoon.
+
+  **Policy thresholds** — how many flip-flops quarantine a flaky test, how often
+  cassettes re-record, what a test run may cost. These all have defaults, and
+  none of them is a constant. Another consumer's traffic, cost structure, and
+  tolerance for flakiness will not match ours, so any number hardcoded here is a
+  number that makes the library wrong for somebody else. The defaults are
+  starting points to tune from real data, not claims about the right value.
+
+      config :atelier,
+        repo: MyApp.Repo,
+        llm: MyApp.AtelierLLM,
+        replay: MyApp.AtelierReplay,
+        pubsub: MyApp.PubSub,
+        correlation: [...],
+        quarantine_flips: 3,
+        quarantine_max_age_days: 30,
+        cassette_cadence: :weekly,
+        budget_cap: nil
+
+  Internal. The public API is `Atelier`.
+  """
+
+  @defaults [
+    quarantine_flips: 3,
+    quarantine_max_age_days: 30,
+    cassette_cadence: :weekly,
+    budget_cap: nil
+  ]
+
+  @doc "The host's `Ecto.Repo`. Raises when unconfigured."
+  @spec repo!() :: module()
+  def repo!, do: fetch!(:repo)
+
+  @doc "The host's `Atelier.LLM` implementation. Raises when unconfigured."
+  @spec llm!() :: module()
+  def llm!, do: fetch!(:llm)
+
+  @doc """
+  The host's `Atelier.Middleware.Registry` implementation, or nil.
+
+  Optional: a host that has not implemented it gets a builder where no middleware
+  is ever `implemented?`, which reads as "nothing here backs any of this" rather
+  than as a crash.
+  """
+  @spec middleware_registry() :: module() | nil
+  def middleware_registry, do: Application.get_env(:atelier, :middleware_registry)
+
+  @doc """
+  The `Atelier.Runtime` implementation, or nil.
+
+  Optional, and nil is a real answer rather than a misconfiguration: a host that
+  has configured no runtime gets a builder that can browse, version and review
+  definitions and cannot run them. That is a coherent product and it should not
+  raise on the way to saying so.
+  """
+  @spec runtime() :: module() | nil
+  def runtime, do: Application.get_env(:atelier, :runtime)
+
+  @doc "The `Atelier.Runtime` implementation. Raises when unconfigured."
+  @spec runtime!() :: module()
+  def runtime!, do: fetch!(:runtime)
+
+  @doc "The host's `Atelier.Tools.Registry` implementation. Raises when unconfigured."
+  @spec tool_registry!() :: module()
+  def tool_registry!, do: fetch!(:tool_registry)
+
+  @doc """
+  The host's `Atelier.Context.Registry` implementation, or nil.
+
+  Optional, unlike the tool registry: without one, `Atelier.Context`
+  answers `:unknown` for every agent and the publish check is inert. A gate that
+  starts blocking the moment a library is upgraded is a gate people route
+  around.
+  """
+  @spec context_registry() :: module() | nil
+  def context_registry, do: Application.get_env(:atelier, :context_registry)
+
+  @doc "The host's `Phoenix.PubSub` server. Raises when unconfigured."
+  @spec pubsub!() :: atom()
+  def pubsub!, do: fetch!(:pubsub)
+
+  @doc "The declared correlation fields. See `Atelier.Correlation`."
+  @spec correlation() :: [Atelier.Correlation.Field.t()]
+  defdelegate correlation, to: Atelier.Correlation, as: :fields
+
+  @doc """
+  Consecutive pass/fail flips that demote a test case from required to advisory.
+
+  Not a constant: a suite people stop trusting is worse than no suite, and where
+  that line sits depends on how noisy the host's agents actually are.
+  """
+  @spec quarantine_flips() :: pos_integer()
+  def quarantine_flips, do: setting(:quarantine_flips)
+
+  @doc "Days a case may sit quarantined before it is escalated as overdue."
+  @spec quarantine_max_age_days() :: pos_integer()
+  def quarantine_max_age_days, do: setting(:quarantine_max_age_days)
+
+  @doc """
+  How often cassettes re-record, independent of model changes.
+
+  `:weekly`, `:monthly`, `:nightly`, or `:manual`. A model-spec change always
+  re-records regardless of this — a cassette recorded against a model we no
+  longer call is testing history.
+  """
+  @spec cassette_cadence() :: :nightly | :weekly | :monthly | :manual
+  def cassette_cadence, do: setting(:cassette_cadence)
+
+  @doc """
+  Estimated-cost ceiling for one test run, or `nil` for uncapped.
+
+  Ships `nil` deliberately. Every run reports what it actually spent whether or
+  not a cap is set, so the cap gets chosen from a measurement rather than from a
+  guess that fails runs for no reason. When a cap *is* set and the suite does not
+  fit it, the run fails rather than dropping cases — a partial suite reporting
+  green is a lie.
+  """
+  @spec budget_cap() :: float() | nil
+  def budget_cap, do: setting(:budget_cap)
+
+  @doc "Any policy setting, with its default applied."
+  @spec setting(atom()) :: term()
+  def setting(key) do
+    Application.get_env(:atelier, key, Keyword.fetch!(@defaults, key))
+  end
+
+  @doc "Every policy setting with its resolved value."
+  @spec settings() :: keyword()
+  def settings, do: Enum.map(@defaults, fn {key, _} -> {key, setting(key)} end)
+
+  defp fetch!(key) do
+    case Application.get_env(:atelier, key) do
+      nil -> raise ArgumentError, missing(key)
+      value -> value
+    end
+  end
+
+  defp missing(key) do
+    """
+    atelier is missing required configuration: #{inspect(key)}
+
+        config :atelier,
+          repo: MyApp.Repo,
+          llm: MyApp.AtelierLLM,
+          replay: MyApp.AtelierReplay,
+          pubsub: MyApp.PubSub
+    """
+  end
+end

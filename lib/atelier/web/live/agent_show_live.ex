@@ -1,0 +1,146 @@
+defmodule Atelier.Web.AgentShowLive do
+  @moduledoc """
+  One agent's complete resolved definition, plus its version history.
+
+  "Complete" is the requirement worth holding to. A page that shows the prompt
+  but not the tool set, or the model but not the fallbacks, sends the reader back
+  to the source to answer the obvious next question — which is the situation this
+  exists to end.
+
+  Internal. The public API is `Atelier`.
+  """
+
+  use Phoenix.LiveView
+
+  import Atelier.Web.Layouts
+
+  alias Atelier.Definition
+  alias Atelier.Definitions
+  alias Atelier.Web.Definitions.Show
+  alias Atelier.Web.Paths
+
+  @impl true
+  def mount(%{"agent_key" => key}, session, socket) do
+    # `/:agent_key` is one segment past the mount point; `/:agent_key/versions`
+    # is two.
+    depth = if socket.assigns.live_action == :versions, do: 2, else: 1
+    prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth)
+
+    case Definitions.get_agent_by_key(key) do
+      nil ->
+        {:ok,
+         socket
+         |> assign(prefix: prefix, page_title: key, agent: nil, key: key)
+         |> assign(definition: nil, versions: [], active: nil)}
+
+      agent ->
+        versions = Definitions.versions(agent)
+        active = Enum.find(versions, &(&1.id == agent.active_version_id))
+
+        definition =
+          case active && Definition.from_map(active.definition) do
+            {:ok, definition} -> definition
+            _ -> nil
+          end
+
+        {:ok,
+         assign(socket,
+           prefix: prefix,
+           key: key,
+           page_title: agent.name || agent.key,
+           agent: agent,
+           versions: versions,
+           active: active,
+           definition: definition
+         )}
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <.shell
+      title={title(assigns)}
+      subtitle={@live_action == :show && @agent && @agent.description}
+      prefix={@prefix}
+      agent_key={@agent && @key}
+      active={if @live_action == :versions, do: :versions, else: :agents}
+    >
+      <:breadcrumb>
+        <a href={Paths.index(@prefix)}>Agents</a> /
+        <a :if={@live_action == :versions} href={Paths.agent(@prefix, @key)}>
+          {agent_display_name(@key)}
+        </a>
+        <span :if={@live_action == :show}>{agent_display_name(@key)}</span>
+        {if @live_action == :versions, do: "/ Versions"}
+      </:breadcrumb>
+
+      <.runtime_prompt_notice :if={@live_action == :show} definition={@definition} />
+
+      <div :if={is_nil(@agent)} class="ab-card">
+        <p class="ab-empty">
+          <span class="ab-mono">{@key}</span>
+          has not been adopted. It still builds from code — adopting records that
+          code definition as version 1 so the two can be compared.
+        </p>
+      </div>
+
+      <div :if={@definition && @live_action == :show}>
+        <Show.summary definition={@definition}>
+          <:meta>
+            <h2>Live version</h2>
+            <dl class="ab-kv">
+              <dt>Version</dt>
+              <dd>
+                <span class="ab-pill ok">v{@active.version}</span>
+                <span class="ab-mono">{String.slice(@active.content_hash, 0, 12)}</span>
+              </dd>
+              <dt>Origin</dt>
+              <dd class="ab-mono">{@active.origin}</dd>
+              <dt>Published</dt>
+              <dd class="ab-mono">{@active.published_at || "—"}</dd>
+              <dt>Format</dt>
+              <dd class="ab-mono">v{@active.format_version}</dd>
+            </dl>
+          </:meta>
+        </Show.summary>
+
+        <Show.definition definition={@definition} except={[:model, :tools]} />
+      </div>
+
+      <div :if={@versions != [] && @live_action == :versions} class="ab-card ab-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Status</th>
+              <th>Origin</th>
+              <th>Content</th>
+              <th>Changelog</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={version <- @versions}>
+              <td>
+                <a href={Paths.version(@prefix, @key, version.version)}>v{version.version}</a>
+              </td>
+              <td><span class={"ab-pill #{status_class(version.status)}"}>{version.status}</span></td>
+              <td class="ab-mono">{version.origin}</td>
+              <td class="ab-mono">{String.slice(version.content_hash, 0, 12)}</td>
+              <td><span class="ab-clamp" title={version.changelog}>{version.changelog}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </.shell>
+    """
+  end
+
+  defp title(%{live_action: :versions}), do: "Versions"
+  defp title(%{agent: nil, key: key}), do: key
+  defp title(%{agent: agent}), do: agent.name || agent.key
+
+  defp status_class("published"), do: "ok"
+  defp status_class("retired"), do: "mute"
+  defp status_class(_), do: "warn"
+end
