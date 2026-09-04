@@ -30,6 +30,26 @@ on it.
   thing a transfer can do is create a draft.
 - **CI that costs nothing.** Cassettes replay recorded responses, so the
   deterministic assertions run with no provider call and no key.
+- **One testing vocabulary for agents, tools, and chains.** A *fixture* is a
+  saved input, a *test case* is a fixture plus what has to be true of the
+  answer, a *run* is what happened. The same three screens serve all three
+  subjects (`Atelier.Subject`); fixtures can be edited and deleted, cases are
+  authored from a fixture and an expected output or promoted from a run, and
+  a selection of cases runs as a partial suite that is never publish evidence.
+  One run dialog opens from the testing screens, the draft editor (against the
+  unsaved working copy, labelled as such), the agent page, and a version page.
+- **A chain runner built for production.** `Atelier.Chains.Runner` runs a
+  chain step by step with the hand-off, gate, verification, and repair rule the
+  chain's step data declares; `advance/2` runs one step of a persisted chain
+  run and returns, so a host's job worker and the builder's chain tests drive
+  the same code. `Atelier.Chains.Host` is the sixth host behaviour — context,
+  agent options, checks, and step events — and every callback is optional.
+- **Tool runs are runs.** Exercising a tool records a run against its
+  contract, so a tool's fixtures can be run and promoted the way an agent's can.
+- **`mix atelier.test` runs everything.** Agents' cases against their live
+  definitions, tools' against their contracts, chains' through the runner;
+  `--agent`, `--tool`, and `--chain` narrow it. Exported case files carry the
+  subject, the class, the stubs, and the fixture inline.
 
 ### Fixed before release
 

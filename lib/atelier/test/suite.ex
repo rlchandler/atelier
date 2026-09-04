@@ -7,7 +7,8 @@ defmodule Atelier.Test.Suite do
         use Atelier.Test.Suite, path: "priv/agent_definitions"
       end
 
-  One generated test per exported case. That matters more than it sounds: it
+  One generated test per exported case — an agent's, a tool's, or a chain's.
+  That matters more than it sounds: it
   means the agent suite fails in the same output, with the same tooling, and in
   the same CI step as everything else. A suite that needs its own runner and its
   own dashboard is a suite people check on Fridays.
@@ -28,19 +29,27 @@ defmodule Atelier.Test.Suite do
       for file <- Path.wildcard(Path.join(path, "*.cases.json")) do
         @external_resource file
 
-        %{"agent_key" => agent_key, "cases" => cases} =
-          file |> File.read!() |> Jason.decode!()
+        %{"cases" => cases} = decoded = file |> File.read!() |> Jason.decode!()
+        subject = Atelier.Test.Suite.subject_label(decoded)
 
         for test_case <- cases do
           name = test_case["name"]
 
-          test "#{agent_key}: #{name}" do
-            Atelier.Test.Suite.check!(unquote(Macro.escape(test_case)), unquote(agent_key))
+          test "#{subject}: #{name}" do
+            Atelier.Test.Suite.check!(unquote(Macro.escape(test_case)), unquote(subject))
           end
         end
       end
     end
   end
+
+  @doc false
+  # An exported case file is about an agent, a tool, or a chain; the label is
+  # what the generated test is named after.
+  def subject_label(%{"agent_key" => key}) when is_binary(key), do: key
+  def subject_label(%{"tool_name" => name}) when is_binary(name), do: "tool #{name}"
+  def subject_label(%{"chain_key" => key}) when is_binary(key), do: "chain #{key}"
+  def subject_label(_decoded), do: "cases"
 
   @doc false
   # Structural checks that need no provider: the case is well-formed, its

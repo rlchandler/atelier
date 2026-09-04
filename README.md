@@ -49,6 +49,7 @@ config :atelier,
   tool_registry: MyApp.AgentAdapters.Tools,
   middleware_registry: MyApp.AgentAdapters.Middleware,
   context_registry: MyApp.AgentAdapters.Context,
+  chain_host: MyApp.AgentAdapters.ChainHost,   # optional; only if you run chains
   correlation: [
     account_id: [type: :binary_id, label: "Account", filter: true, index: true]
   ]
@@ -94,7 +95,7 @@ defmodule MyAppWeb.Router do
 end
 ```
 
-**5. Implement five behaviours.** These are the names you cannot avoid, because
+**5. Implement five behaviours** (a sixth if you run chains). These are the names you cannot avoid, because
 `@behaviour` names a module and hiding it would hide the compiler's "function
 required by behaviour X is not implemented" message — one of the most useful
 things you get.
@@ -106,6 +107,7 @@ things you get.
 | `Atelier.Tools.Registry` | does this tool name have Elixir behind it, and what module |
 | `Atelier.Middleware.Registry` | the same question for middleware |
 | `Atelier.Context.Registry` | which context variables this application can supply |
+| `Atelier.Chains.Host` | *optional* — what you add around a chain run: context, agent options, checks, step events |
 
 The builder's pages load **your** LiveView client bundle — the client has to
 match your `phoenix_live_view` version, so vendoring a copy here would skew the
@@ -148,9 +150,9 @@ Atelier.definition("conversation")
 ```
 
 `h Atelier` is the tour; the moduledoc groups every function by what it is
-for. The other names you will ever write are the five behaviours above, the two
-structs you pattern-match — `Atelier.Definition` and `Atelier.Actor` —
-`Atelier.Router`, and `Atelier.Runtime.Sagents` in config.
+for. The other names you will ever write are the behaviours above, the three
+structs you pattern-match — `Atelier.Definition`, `Atelier.Actor`, and
+`Atelier.Subject` — `Atelier.Router`, and `Atelier.Runtime.Sagents` in config.
 
 Everything else in the package is internal. It is fully documented — run
 `mix docs.internal` if you are debugging the library — but naming it from your
@@ -194,6 +196,43 @@ with a file and a line.
 from the committed files rather than the database, so your agent suite runs in a
 fresh checkout with no database and no API keys — in the same CI step, with the
 same output, as everything else.
+
+### Fixtures, test cases, runs
+
+One vocabulary, for an agent, a tool, or a chain — the `Atelier.Subject`:
+
+- a **fixture** is a saved input: messages and context for an agent or a
+  chain, arguments for a tool
+- a **test case** is a fixture plus what has to be true of the answer, as
+  assertions, and records how much of the agent it runs (`replay`, `stubbed`,
+  `integration`)
+- a **run** is what happened when a fixture or a case was run against a
+  target — a draft, a version, the unsaved working copy, a tool's contract, a
+  chain version
+
+```elixir
+subject = Atelier.Subject.agent(agent)
+{:ok, fixture} = Atelier.create_fixture(subject, %{name: "asks about deploys", input: %{"messages" => [...]}})
+
+{:ok, _case} =
+  Atelier.create_test_case(subject, %{
+    name: "mentions rollbacks",
+    fixture_id: fixture.id,
+    test_class: "stubbed",
+    assertions: [%{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "rollback"}}]
+  })
+
+# the suite, or a selection — a selection is a partial run and never publish evidence
+{:ok, test_run} = Atelier.run_suite(subject, definition)
+{:ok, partial} = Atelier.run_suite(subject, definition, case_ids: [id])
+
+# a chain, through the runner production drives; a host adds context and checks via Atelier.Chains.Host
+{:ok, chain_run} = Atelier.run_chain(chain, fixture, mode: :stubbed, approve: true)
+```
+
+The same three screens serve every subject in the UI, and a run dialog opens
+from the draft editor, an agent's page, a version, a tool, or a chain without
+leaving it.
 
 ## What this package will not do
 
@@ -240,8 +279,9 @@ and a number hardcoded here is a number that makes the library wrong for them.
 ## Mix tasks
 
 ```
-mix atelier.export [--check]        write definitions to priv/, or verify them
-mix atelier.test [--live]           run the regression suite
+mix atelier.export [--check]        write definitions and cases to priv/, or verify them
+mix atelier.test [--live]           every agent, tool, and chain suite
+mix atelier.test --agent KEY        one subject; also --tool NAME, --chain KEY
 mix atelier.pull --from NAME        bring definitions from another environment
 mix atelier.push --to NAME          send one there, where it lands as a draft
 ```

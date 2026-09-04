@@ -22,7 +22,7 @@ defmodule Atelier.ReadmeTest do
       ~w(repo pubsub llm runtime tool_registry middleware_registry context_registry
          correlation endpoint live_socket_js environment_label req_options
          quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
-         transfer_key transfer_read_only secret_key)
+         transfer_key transfer_read_only secret_key chain_host)
 
     named =
       ~r/^\s{2}(\w+):/m

@@ -1,12 +1,16 @@
 defmodule Mix.Tasks.Atelier.Test do
-  @shortdoc "Run the agent regression suite"
+  @shortdoc "Run the regression suite: agents, tools, and chains"
 
   @moduledoc """
-  Run every agent's test cases against the definitions this environment resolves.
+  Run every test case against what this environment resolves — each agent's
+  cases against its live definition, each tool's against its contract, each
+  chain's through the chain runner.
 
       mix atelier.test                       # cassettes, no provider calls, no keys
       mix atelier.test --live                # real provider calls
       mix atelier.test --agent conversation
+      mix atelier.test --tool run_infracost
+      mix atelier.test --chain infra_build
       mix atelier.test --refresh --from production
 
   ## Two resolution modes, and the difference matters
@@ -27,19 +31,31 @@ defmodule Mix.Tasks.Atelier.Test do
   The default mode replays recorded responses: no provider call, no API key, the
   same answer every time. A case with no usable recording is reported as **not
   evaluated** rather than quietly falling through to a paid call — a mode whose
-  promise is "this costs nothing" has to keep it.
+  promise is "this costs nothing" has to keep it. Tool cases call no model and
+  run the same either way; a chain case runs the chain, so it is live or
+  nothing.
 
   Internal. The public API is `Atelier`.
   """
 
   use Mix.Task
 
+  alias Atelier.Chains
   alias Atelier.Definitions
+  alias Atelier.Subject
   alias Atelier.Tests
   alias Atelier.Tests.Budget
   alias Atelier.Tests.Runner
+  alias Atelier.Tools
 
-  @switches [agent: :string, live: :boolean, refresh: :boolean, from: :string]
+  @switches [
+    agent: :string,
+    tool: :string,
+    chain: :string,
+    live: :boolean,
+    refresh: :boolean,
+    from: :string
+  ]
 
   @impl Mix.Task
   def run(argv) do
@@ -49,12 +65,12 @@ defmodule Mix.Tasks.Atelier.Test do
     if opts[:refresh], do: refresh(opts)
 
     mode = if opts[:live], do: :live, else: :cassette
-    agents = agents_to_run(opts[:agent])
+    subjects = subjects_to_run(opts)
 
-    if agents == [] do
-      Mix.shell().info("No agents with test cases.")
+    if subjects == [] do
+      Mix.shell().info("Nothing with test cases.")
     else
-      agents |> Enum.map(&run_agent(&1, mode)) |> report()
+      subjects |> Enum.map(&run_subject(&1, mode)) |> report()
     end
   end
 
@@ -64,38 +80,82 @@ defmodule Mix.Tasks.Atelier.Test do
     Mix.Task.run("agents.pull", ["--from", from])
   end
 
-  defp agents_to_run(nil) do
-    Enum.filter(Definitions.list_agents(), &(Tests.list(&1.id) != []))
-  end
-
-  defp agents_to_run(key) do
-    case Definitions.get_agent_by_key(key) do
-      nil -> Mix.raise("no agent #{inspect(key)}")
-      agent -> [agent]
+  # One named subject, or every subject that has a case.
+  defp subjects_to_run(opts) do
+    cond do
+      opts[:agent] -> [agent_subject(opts[:agent])]
+      opts[:tool] -> [tool_subject(opts[:tool])]
+      opts[:chain] -> [chain_subject(opts[:chain])]
+      true -> every_subject()
     end
   end
 
-  defp run_agent(agent, mode) do
-    {:ok, definition, _version} = Definitions.active_definition(agent.key)
+  defp every_subject do
+    agents = for agent <- Definitions.list_agents(), do: Subject.agent(agent)
+    tools = for contract <- Tools.list(), do: Subject.tool(contract.name)
+    chains = for chain <- Chains.list(), do: Subject.chain(chain)
 
-    case Runner.run_suite(agent.id, definition, mode: mode) do
+    Enum.filter(agents ++ tools ++ chains, &(Tests.list(&1) != []))
+  end
+
+  defp agent_subject(key) do
+    case Definitions.get_agent_by_key(key) do
+      nil -> Mix.raise("no agent #{inspect(key)}")
+      agent -> Subject.agent(agent)
+    end
+  end
+
+  defp tool_subject(name) do
+    case Tools.get(name) do
+      nil -> Mix.raise("no tool #{inspect(name)}")
+      contract -> Subject.tool(contract.name)
+    end
+  end
+
+  defp chain_subject(key) do
+    case Chains.get(key) do
+      nil -> Mix.raise("no chain #{inspect(key)}")
+      chain -> Subject.chain(chain)
+    end
+  end
+
+  defp run_subject(subject, mode) do
+    case Runner.run_suite(subject, definition_of(subject), suite_opts(subject, mode)) do
       {:ok, test_run} ->
-        report_agent(agent, test_run)
+        report_subject(subject, test_run)
         test_run
 
       {:error, {:over_budget, over}} ->
         # Fails rather than running a subset. A partial suite reporting green is
         # a lie, and a drop policy lets coverage rot without anyone deciding to.
         Mix.shell().error(Budget.explain(over))
-        Mix.raise("suite for #{agent.key} is over budget")
+        Mix.raise("suite for #{label(subject)} is over budget")
     end
   end
 
-  defp report_agent(agent, test_run) do
-    Mix.shell().info("#{agent.key}: #{test_run.passed}/#{test_run.total} passed")
+  # What each kind of subject is run against: an agent's live definition, a
+  # tool's contract, a chain's live version.
+  defp definition_of(%Subject{kind: :agent, key: key}) do
+    {:ok, definition, _version} = Definitions.active_definition(key)
+    definition
+  end
+
+  defp definition_of(%Subject{kind: :tool, id: name}), do: Tools.get(name)
+
+  defp definition_of(%Subject{kind: :chain, key: key}) do
+    Chains.active_version(key) || Mix.raise("chain #{inspect(key)} has no live version")
+  end
+
+  # A chain case has no cassette to play: it runs the chain or it does not run.
+  defp suite_opts(%Subject{kind: :chain}, _mode), do: [mode: :live]
+  defp suite_opts(_subject, mode), do: [mode: mode]
+
+  defp report_subject(subject, test_run) do
+    Mix.shell().info("#{label(subject)}: #{test_run.passed}/#{test_run.total} passed")
+    cases = Tests.list(subject)
 
     for result <- test_run.results, result.outcome != "pass" do
-      name = case_name(agent, result.test_case_id)
+      name = case_name(cases, result.test_case_id)
       Mix.shell().info("  #{result.outcome}\t#{name}")
 
       for assertion <- result.assertion_results, assertion["outcome"] != "pass" do
@@ -106,8 +166,12 @@ defmodule Mix.Tasks.Atelier.Test do
     end
   end
 
-  defp case_name(agent, id) do
-    case Enum.find(Tests.list(agent.id), &(&1.id == id)) do
+  defp label(%Subject{kind: :agent, key: key}), do: "agent #{key}"
+  defp label(%Subject{kind: :tool, id: name}), do: "tool #{name}"
+  defp label(%Subject{kind: :chain, key: key}), do: "chain #{key}"
+
+  defp case_name(cases, id) do
+    case Enum.find(cases, &(&1.id == id)) do
       nil -> id
       test_case -> test_case.name
     end

@@ -55,6 +55,8 @@ defmodule Mix.Tasks.Atelier.Export do
       |> agents()
       |> Enum.flat_map(&export_agent(&1, path, check?))
       |> Kernel.++(export_contracts(path, check?, opts[:agent]))
+      |> Kernel.++(export_tool_cases(path, check?, opts[:agent]))
+      |> Kernel.++(export_chain_cases(path, check?, opts[:agent]))
 
     cond do
       check? and drifted != [] ->
@@ -97,6 +99,7 @@ defmodule Mix.Tasks.Atelier.Export do
     case_contents =
       Export.test_cases(cases,
         agent_key: agent.key,
+        fixtures: Atelier.Fixtures.list(agent.id),
         environment: Application.get_env(:atelier, :environment_label, "local"),
         fetched_at: DateTime.utc_now()
       )
@@ -120,6 +123,50 @@ defmodule Mix.Tasks.Atelier.Export do
       )
 
     write_or_check({Path.join(path, "tools.json"), contents}, check?)
+  end
+
+  # A tool's cases in one file per tool, a chain's in one per chain — the same
+  # shape as an agent's, keyed by what the subject is keyed by.
+  defp export_tool_cases(_path, _check?, agent) when is_binary(agent), do: []
+
+  defp export_tool_cases(path, check?, _agent) do
+    for contract <- Atelier.Tools.list(),
+        subject = Atelier.Subject.tool(contract.name),
+        cases = Tests.list(subject),
+        cases != [],
+        reduce: [] do
+      acc ->
+        contents =
+          Export.test_cases(cases,
+            tool_name: contract.name,
+            fixtures: Atelier.Fixtures.list(subject),
+            environment: Application.get_env(:atelier, :environment_label, "local"),
+            fetched_at: DateTime.utc_now()
+          )
+
+        acc ++ write_or_check({Path.join(path, "tool_#{slug(contract.name)}.cases.json"), contents}, check?)
+    end
+  end
+
+  defp export_chain_cases(_path, _check?, agent) when is_binary(agent), do: []
+
+  defp export_chain_cases(path, check?, _agent) do
+    for chain <- Atelier.Chains.list(),
+        subject = Atelier.Subject.chain(chain),
+        cases = Tests.list(subject),
+        cases != [],
+        reduce: [] do
+      acc ->
+        contents =
+          Export.test_cases(cases,
+            chain_key: chain.key,
+            fixtures: Atelier.Fixtures.list(subject),
+            environment: Application.get_env(:atelier, :environment_label, "local"),
+            fetched_at: DateTime.utc_now()
+          )
+
+        acc ++ write_or_check({Path.join(path, "chain_#{slug(chain.key)}.cases.json"), contents}, check?)
+    end
   end
 
   defp write_or_check({file, contents}, true) do

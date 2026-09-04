@@ -37,17 +37,35 @@ defmodule Atelier.Export do
     })
   end
 
-  @doc "A suite of test cases as deterministic JSON."
+  @doc """
+  A suite of test cases as deterministic JSON.
+
+  Options name the subject — `:agent_key`, `:tool_name`, or `:chain_key` —
+  and `:fixtures` is the list the cases' fixtures are looked up in, so each
+  case carries its fixture inline by name and input. A case that travels
+  without its input is a case that cannot be run where it lands.
+  """
   @spec test_cases([TestCase.t()], keyword()) :: String.t()
   def test_cases(cases, opts \\ []) when is_list(cases) do
-    payload = Enum.map(cases, &case_payload/1)
+    fixtures = Map.new(Keyword.get(opts, :fixtures, []), &{&1.id, &1})
+    payload = Enum.map(cases, &case_payload(&1, fixtures))
 
-    encode(%{
-      "kind" => "agent_test_cases",
+    %{
+      "kind" => "test_cases",
       "provenance" => provenance(opts, Definition.content_hash(%{"cases" => payload})),
-      "agent_key" => Keyword.get(opts, :agent_key),
       "cases" => payload
-    })
+    }
+    |> put_subject(opts)
+    |> encode()
+  end
+
+  defp put_subject(map, opts) do
+    cond do
+      opts[:agent_key] -> Map.put(map, "agent_key", opts[:agent_key])
+      opts[:tool_name] -> Map.put(map, "tool_name", opts[:tool_name])
+      opts[:chain_key] -> Map.put(map, "chain_key", opts[:chain_key])
+      true -> map
+    end
   end
 
   @doc """
@@ -103,16 +121,26 @@ defmodule Atelier.Export do
 
   # Only the fields that describe the case. Ids, timestamps, and quarantine state
   # are local bookkeeping: a case means the same thing in another checkout, and
-  # exporting a row id would make it mean "this row here".
-  defp case_payload(%TestCase{} = test_case) do
+  # exporting a row id would make it mean "this row here". The fixture goes
+  # along by name and input, for the same reason.
+  defp case_payload(%TestCase{} = test_case, fixtures) do
     %{
       "name" => test_case.name,
       "description" => test_case.description,
+      "test_class" => test_case.test_class,
+      "tool_stubs" => test_case.tool_stubs || %{},
       "assertions" => test_case.assertions,
       "samples" => test_case.samples,
       "pass_threshold" => test_case.pass_threshold,
-      "required" => test_case.required
+      "required" => test_case.required,
+      "fixture" => fixture_payload(Map.get(fixtures, test_case.fixture_id))
     }
+  end
+
+  defp fixture_payload(nil), do: nil
+
+  defp fixture_payload(fixture) do
+    %{"name" => fixture.name, "description" => fixture.description, "input" => fixture.input}
   end
 
   defp provenance(opts, hash) do
