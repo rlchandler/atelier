@@ -91,9 +91,17 @@ defmodule Atelier.Tests.Runner do
   fail, we failed to run it, and conflating those makes a suite untrustworthy in
   the direction that matters.
   """
-  @spec run_suite(Subject.t() | String.t(), Definition.t(), keyword()) ::
+  @spec run_suite(Subject.t() | String.t(), Definition.t() | term(), keyword()) ::
           {:ok, map()} | {:error, term()}
-  def run_suite(subject_or_id, %Definition{} = definition, opts \\ []) do
+  def run_suite(subject_or_id, definition, opts \\ [])
+
+  # A tool's suite runs against its contract, which is not a definition and
+  # costs nothing to run, so it takes the tool path with the selection kept.
+  def run_suite(%Subject{kind: :tool, id: tool_name}, _contract, opts) do
+    run_tool_suite(Keyword.put(opts, :tool_name, tool_name))
+  end
+
+  def run_suite(subject_or_id, %Definition{} = definition, opts) do
     subject = Subject.from(subject_or_id)
     population = Tests.list(subject)
     cases = select(population, Keyword.get(opts, :case_ids))
@@ -109,7 +117,14 @@ defmodule Atelier.Tests.Runner do
   end
 
   defp do_run_suite(subject, definition, population, cases, estimate, opts) do
-    {:ok, revision} = Tests.current_revision(subject)
+    # A revision identifies a case set for a publish gate, which tools do not
+    # have: a tool ships when its code ships.
+    revision_id =
+      case subject.kind do
+        :tool -> nil
+        _ -> with {:ok, revision} <- Tests.current_revision(subject), do: revision.id
+      end
+
     started = DateTime.utc_now()
 
     results = Enum.map(cases, &evaluate_case(&1, subject, definition, opts))
@@ -123,7 +138,7 @@ defmodule Atelier.Tests.Runner do
         |> Map.merge(%{
           agent_version_id: Keyword.get(opts, :version_id),
           definition_hash: Definition.content_hash(definition),
-          suite_revision_id: revision.id,
+          suite_revision_id: revision_id,
           started_at: started,
           finished_at: DateTime.utc_now(),
           selection: Enum.map(cases, & &1.id),

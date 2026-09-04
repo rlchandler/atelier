@@ -31,7 +31,6 @@ defmodule Atelier.Web.ToolCatalogLive do
   alias Atelier.Definitions
   alias Atelier.Schema.ToolContract
   alias Atelier.Tests
-  alias Atelier.Tests.Runner
   alias Atelier.Tools
   alias Atelier.Tools.Output
   alias Atelier.Tools.Scaffold
@@ -60,8 +59,9 @@ defmodule Atelier.Web.ToolCatalogLive do
         prefix: prefix,
         page_title: title(action, params["tool_name"]),
         flash_note: nil,
-        suite_result: nil,
         cases: [],
+        fixtures: [],
+        last_test_run: nil,
         draft_inputs: [],
         draft_output: @blank_output,
         fields: @blank_fields,
@@ -103,6 +103,8 @@ defmodule Atelier.Web.ToolCatalogLive do
         |> assign(
           contract: contract,
           cases: Tests.list_tool_cases(name),
+          fixtures: Atelier.Fixtures.list(Atelier.Subject.tool(name)),
+          last_test_run: Tests.list_runs(Atelier.Subject.tool(name), limit: 1) |> List.first(),
           draft_inputs: Enum.map(ToolContract.variables(contract), &Variable.to_map/1),
           draft_output: contract.output |> Output.normalise() |> Output.to_map(),
           fields: %{
@@ -250,56 +252,7 @@ defmodule Atelier.Web.ToolCatalogLive do
     end
   end
 
-  def handle_event("add_case", params, socket) do
-    contract = socket.assigns.contract
-
-    with {:ok, arguments} <- decode_json(params["arguments"]) do
-      case Tests.create(%{
-             subject: "tool",
-             tool_name: contract.name,
-             name: String.trim(params["name"] || ""),
-             arguments: arguments,
-             assertions: assertions_for(params["expect"]),
-             origin: "ui"
-           }) do
-        {:ok, _case} ->
-          {:noreply,
-           assign(socket, cases: Tests.list_tool_cases(contract.name), flash_note: "Case added.")}
-
-        {:error, changeset} ->
-          {:noreply, assign(socket, flash_note: errors(changeset))}
-      end
-    else
-      {:error, reason} -> {:noreply, assign(socket, flash_note: reason)}
-    end
-  end
-
-  def handle_event("run_cases", _params, socket) do
-    {:ok, test_run} = Runner.run_tool_suite()
-
-    {:noreply,
-     assign(socket,
-       suite_result: test_run,
-       flash_note: "#{test_run.passed}/#{test_run.total} tool cases passed."
-     )}
-  end
-
   ## Helpers ------------------------------------------------------------------
-
-  # Three shapes cover almost every tool case worth writing, and each maps to
-  # assertions somebody could have written by hand. Offering the JSON directly
-  # would be more general and would mean nobody writes one.
-  defp assertions_for("rejects"),
-    do: [%{"tier" => "tool_schema", "kind" => "rejects", "config" => %{}}]
-
-  defp assertions_for("runs"),
-    do: [
-      %{"tier" => "tool_schema", "kind" => "accepts", "config" => %{}},
-      %{"tier" => "tool_result", "kind" => "ok", "config" => %{}}
-    ]
-
-  defp assertions_for(_accepts),
-    do: [%{"tier" => "tool_schema", "kind" => "accepts", "config" => %{}}]
 
   defp decode_json(nil), do: {:ok, %{}}
   defp decode_json(""), do: {:ok, %{}}
@@ -364,23 +317,6 @@ defmodule Atelier.Web.ToolCatalogLive do
     changeset.errors
     |> Enum.map(fn {field, {message, _}} -> "#{field} #{message}" end)
     |> Enum.join("; ")
-  end
-
-  defp expectation(%{assertions: assertions}) do
-    kinds = Enum.map(assertions, & &1["kind"])
-
-    cond do
-      "rejects" in kinds -> "expects rejection"
-      "ok" in kinds -> "expects it to run"
-      true -> "expects acceptance"
-    end
-  end
-
-  defp tool_case_name(_test_run, id) do
-    case Tests.get(id) do
-      nil -> id
-      test_case -> test_case.name
-    end
   end
 
   defp status_class("ready"), do: "ok"
@@ -475,7 +411,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
   def render(%{live_action: :show} = assigns) do
     ~H"""
-    <.shell title={@contract.name} prefix={@prefix} active={:tools}>
+    <.shell title={@contract.name} prefix={@prefix} active={:tools} subject={{:tool, @contract.name}}>
       <:breadcrumb>
         <a href={Paths.tools(@prefix)}>Tools</a> / {@contract.name}
       </:breadcrumb>
@@ -537,59 +473,34 @@ defmodule Atelier.Web.ToolCatalogLive do
       </div>
 
       <div class="ab-card">
-        <h2>Cases</h2>
+        <h2>Testing</h2>
         <p class="ab-desc">
-          A tool case exercises this tool on its own — no agent, no model, no prompt.
-          The schema check runs for every tool including ones that must never be
-          executed; running the implementation needs
+          A tool is tested on its own — no agent, no model, no prompt. A fixture is
+          a saved set of arguments; a case says what has to be true when the tool is
+          called with them. Checking the contract runs for every tool including ones
+          that must never be executed; running the implementation needs
           <span class="ab-mono">side_effect_free</span> or a declared sandbox.
         </p>
-
-        <ul :if={@cases != []} class="ab-items">
-          <li :for={test_case <- @cases}>
-            <span class="ab-item-head">
-              <strong>{test_case.name}</strong>
-              <span class="ab-pill mute">{expectation(test_case)}</span>
-              <span :if={test_case.required} class="ab-pill err">required</span>
-            </span>
-            <span class="ab-desc ab-mono ab-truncate" title={Jason.encode!(test_case.arguments || %{})}>
-              {Jason.encode!(test_case.arguments || %{})}
-            </span>
-          </li>
-        </ul>
-
-        <form phx-submit="add_case" class="ab-row">
-          <input name="name" placeholder="Case name" required />
-          <input name="arguments" placeholder={~s({"path": "/tmp/x"})} />
-          <select name="expect">
-            <option value="accepts">the contract accepts these arguments</option>
-            <option value="rejects">the contract rejects these arguments</option>
-            <option value="runs">it accepts them and the tool runs</option>
-          </select>
-          <button type="submit" class="ab-primary">Add case</button>
-        </form>
-
-        <button :if={@cases != []} phx-click="run_cases" style="margin-top:.9rem">
-          Run every tool case
-        </button>
-      </div>
-
-      <div :if={@suite_result} class="ab-card">
-        <h2>Case results</h2>
-        <ul class="ab-items">
-          <li :for={result <- @suite_result.results}>
-            <span class="ab-item-head">
-              <strong>{tool_case_name(@suite_result, result.test_case_id)}</strong>
-              <span class={"ab-pill #{if result.outcome == "pass", do: "ok", else: "err"}"}>
-                {result.outcome}
+        <dl class="ab-kv">
+          <dt>Fixtures</dt>
+          <dd>
+            <a href={Paths.testing(@prefix, :tool, @contract.name, ["fixtures"])}>{length(@fixtures)} fixture(s)</a>
+          </dd>
+          <dt>Test cases</dt>
+          <dd>
+            <a href={Paths.testing(@prefix, :tool, @contract.name, ["cases"])}>{length(@cases)} case(s)</a>
+          </dd>
+          <dt>Last suite run</dt>
+          <dd>
+            <span :if={is_nil(@last_test_run)} class="ab-empty">none yet</span>
+            <a :if={@last_test_run} href={Paths.testing(@prefix, :tool, @contract.name, ["runs"])}>
+              <span class={"ab-pill #{if @last_test_run.failed == 0, do: "ok", else: "err"}"}>
+                {@last_test_run.passed}/{@last_test_run.total} passed
               </span>
-            </span>
-            <span :for={assertion <- result.assertion_results} class="ab-desc">
-              <span class="ab-mono">{assertion["tier"]}/{assertion["kind"]}</span>
-              — {assertion["detail"]}
-            </span>
-          </li>
-        </ul>
+              <span :if={@last_test_run.partial} class="ab-pill warn">partial</span>
+            </a>
+          </dd>
+        </dl>
       </div>
 
       <div :if={@contract.status == "awaiting_implementation"} class="ab-card">
