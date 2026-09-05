@@ -26,6 +26,20 @@ defmodule Atelier.Web.Tools.Show do
   attr(:heading, :boolean, default: true)
 
   def contract(assigns) do
+    output = Output.normalise(assigns.contract.output)
+
+    assigns =
+      assigns
+      # Required arguments first — they are the ones a caller must supply — then
+      # the optional ones. `sort_by` is stable, so authored order holds within
+      # each group.
+      |> assign(
+        :takes,
+        Enum.sort_by(ToolContract.variables(assigns.contract), & &1.required, :desc)
+      )
+      |> assign(:output, output)
+      |> assign(:returns?, Output.declared?(output))
+
     ~H"""
     <div class="ab-tool-contract">
       <div :if={@heading} class="ab-item-head">
@@ -37,44 +51,48 @@ defmodule Atelier.Web.Tools.Show do
         <span :if={@contract.side_effect_free} class="ab-pill ok">read-only</span>
       </div>
 
-      <p :if={@contract.description} class="ab-desc">{@contract.description}</p>
+      <%!-- Only alongside the heading — a page that shows the contract under its
+            own "Takes and returns" section already prints the description above
+            (heading={false}), and repeating it here reads as a duplicate. --%>
+      <p :if={@heading && @contract.description} class="ab-desc">{@contract.description}</p>
 
-      <dl class="ab-kv">
-        <dt>Takes</dt>
-        <dd>
-          <span :if={ToolContract.variables(@contract) == []} class="ab-empty">nothing</span>
-          <ul :if={ToolContract.variables(@contract) != []} class="ab-items">
-            <li :for={variable <- ToolContract.variables(@contract)}>
-              <span class="ab-item-head">
-                <span class="ab-mono">{variable.name}</span>
-                <span class="ab-pill mute">{variable.type}</span>
-                <span :if={variable.required} class="ab-pill warn">required</span>
-              </span>
-              <span :if={variable.description} class="ab-desc">{variable.description}</span>
-            </li>
-          </ul>
-        </dd>
-
-        <dt>Returns</dt>
-        <dd>
-          <span :if={not Output.declared?(Output.normalise(@contract.output))} class="ab-empty">
-            undeclared
-          </span>
-          <div :if={Output.declared?(Output.normalise(@contract.output))}>
-            <span class="ab-pill mute">{Output.normalise(@contract.output).type}</span>
-            {Output.normalise(@contract.output).description}
-            <ul :if={Output.normalise(@contract.output).fields != []} class="ab-items">
-              <li :for={field <- Output.normalise(@contract.output).fields}>
-                <span class="ab-item-head">
-                  <span class="ab-mono">{field.name}</span>
-                  <span class="ab-pill mute">{field.type}</span>
-                </span>
-                <span :if={field.description} class="ab-desc">{field.description}</span>
-              </li>
-            </ul>
+      <%!-- Takes/returns read like a function's args in the docs: a caption, then
+            each parameter as a mono name with its type and a description under
+            it — not a two-column table that strands each label in a wide gap. --%>
+      <section class="ab-sig">
+        <span class="ab-sig-label">Takes</span>
+        <span :if={@takes == []} class="ab-empty">nothing</span>
+        <div :if={@takes != []} class="ab-params">
+          <div :for={variable <- @takes} class="ab-param">
+            <div class="ab-param-head">
+              <span class="ab-param-name">{variable.name}</span>
+              <span class="ab-param-type">{variable.type}</span>
+              <span :if={variable.required} class="ab-pill warn">required</span>
+            </div>
+            <p :if={variable.description} class="ab-param-desc">{variable.description}</p>
           </div>
-        </dd>
-      </dl>
+        </div>
+      </section>
+
+      <section class="ab-sig">
+        <span class="ab-sig-label">Returns</span>
+        <span :if={not @returns?} class="ab-empty">undeclared</span>
+        <div :if={@returns?} class="ab-param">
+          <div class="ab-param-head">
+            <span class="ab-param-type">{@output.type}</span>
+          </div>
+          <p :if={@output.description} class="ab-param-desc">{@output.description}</p>
+          <div :if={@output.fields != []} class="ab-params ab-params-nested">
+            <div :for={field <- @output.fields} class="ab-param">
+              <div class="ab-param-head">
+                <span class="ab-param-name">{field.name}</span>
+                <span class="ab-param-type">{field.type}</span>
+              </div>
+              <p :if={field.description} class="ab-param-desc">{field.description}</p>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
     """
   end

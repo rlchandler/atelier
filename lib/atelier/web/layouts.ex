@@ -124,6 +124,7 @@ defmodule Atelier.Web.Layouts do
 
   slot(:breadcrumb)
   slot(:actions)
+  slot(:title_meta, doc: "inline beside the page title, e.g. a version pill")
   slot(:inner_block, required: true)
 
   def shell(assigns) do
@@ -210,7 +211,10 @@ defmodule Atelier.Web.Layouts do
         </header>
 
         <div class="ab-panel">
-          <h1 class="ab-title">{@title}</h1>
+          <div class="ab-title-row">
+            <h1 class="ab-title">{@title}</h1>
+            <span :if={@title_meta != []} class="ab-title-meta">{render_slot(@title_meta)}</span>
+          </div>
           <p :if={@subtitle} class="ab-sub">{@subtitle}</p>
 
           {render_slot(@inner_block)}
@@ -490,6 +494,11 @@ defmodule Atelier.Web.Layouts do
     .ab-crumbs { font-family: var(--ab-mono); font-size: .78rem; color: var(--ab-ink-2); }
     .ab-crumbs a { color: var(--ab-accent); }
     .ab-title { font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; margin: 1.4rem 0 .3rem; }
+    /* The title and whatever sits beside it (a version pill) share a baseline;
+       the meta is pushed to the right edge. */
+    .ab-title-row { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+    .ab-title-meta { margin-left: auto; padding-right: 1rem; }
+    .ab-title-meta .ab-held { font-size: 1.6rem; }
     .ab-sub { color: var(--ab-ink-2); margin: 0 0 1.2rem; }
     .ab-card { background: var(--ab-surface); border: 1px solid var(--ab-line);
       border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
@@ -653,6 +662,21 @@ defmodule Atelier.Web.Layouts do
     .ab-tool-contract + .ab-tool-contract { border-top: 1px solid var(--ab-line);
       margin-top: .9rem; padding-top: .9rem; }
     .ab-tool-contract .ab-kv { margin-top: .5rem; }
+    /* A tool's takes/returns, laid out like a function's args in the docs. */
+    .ab-sig { margin-top: 1rem; }
+    .ab-sig:first-of-type { margin-top: .6rem; }
+    .ab-sig-label { display: block; font-family: var(--ab-mono); font-size: .74rem;
+      text-transform: uppercase; letter-spacing: .08em; font-weight: 700;
+      color: var(--ab-accent); margin-bottom: .5rem; }
+    .ab-params { display: flex; flex-direction: column; gap: .65rem; }
+    .ab-params-nested { margin-top: .55rem; padding-left: .9rem;
+      border-left: 1px solid var(--ab-line); }
+    .ab-param { display: flex; flex-direction: column; gap: .15rem; }
+    .ab-param-head { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+    .ab-param-name { font-family: var(--ab-mono); font-weight: 600; color: var(--ab-ink);
+      font-size: .9rem; }
+    .ab-param-type { font-family: var(--ab-mono); font-size: .82rem; color: var(--ab-ink-2); }
+    .ab-param-desc { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ab-ink-2); }
     .ab-check { display: inline-flex; gap: .45rem; align-items: baseline; cursor: pointer; }
     .ab-check input { accent-color: var(--ab-accent); cursor: pointer; }
     .ab-check input:disabled { cursor: default; }

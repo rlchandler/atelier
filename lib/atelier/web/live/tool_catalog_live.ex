@@ -416,8 +416,11 @@ defmodule Atelier.Web.ToolCatalogLive do
         <a href={Paths.tools(@prefix)}>Tools</a> / {@contract.name}
       </:breadcrumb>
 
-      <:actions>
+      <:title_meta>
         <span class="ab-mono ab-held">v{@contract.version}</span>
+      </:title_meta>
+
+      <:actions>
         <a class="ab-button ab-primary" href={Paths.edit_tool(@prefix, @contract.name)}>
           Edit contract
         </a>
