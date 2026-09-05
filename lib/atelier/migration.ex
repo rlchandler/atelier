@@ -30,7 +30,7 @@ defmodule Atelier.Migration do
   use Ecto.Migration
 
   @initial_version 1
-  @current_version 16
+  @current_version 17
 
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
@@ -172,6 +172,7 @@ defmodule Atelier.Migration do
   defp module_for(14), do: Atelier.Migrations.V14
   defp module_for(15), do: Atelier.Migrations.V15
   defp module_for(16), do: Atelier.Migrations.V16
+  defp module_for(17), do: Atelier.Migrations.V17
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,

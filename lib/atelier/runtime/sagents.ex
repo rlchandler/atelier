@@ -84,6 +84,14 @@ if Code.ensure_loaded?(Sagents.Agent) do
       end
     end
 
+    @doc false
+    # The messages and tool definitions a captured request rebuilds into — what
+    # a replay sends, minus the model. For a host's fidelity test: an unedited
+    # capture has to rebuild into the request that was sent, or no comparison
+    # built on a replay means anything.
+    def rebuild(request) when is_map(request),
+      do: {replay_messages(request), replay_tools(request)}
+
     defp call(model, messages, tools) do
       module = model.__struct__
       module.call(model, messages, tools)
@@ -99,7 +107,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
             is_binary(text) and text != "",
             do: Message.new_system!(text)
 
-      system ++ Enum.map(request["messages"] || [], &message/1)
+      system ++ messages_from(request["messages"] || [])
     end
 
     # Schemas with unreachable bodies: the model is told what it could call, and
@@ -383,7 +391,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     ## State ------------------------------------------------------------------
 
     defp seed(_definition, input, opts) do
-      messages = input |> fetch("messages") |> List.wrap() |> Enum.map(&message/1)
+      messages = input |> fetch("messages") |> List.wrap() |> messages_from()
 
       attrs =
         %{messages: messages}
@@ -395,6 +403,20 @@ if Code.ensure_loaded?(Sagents.Agent) do
       {:ok, State.new!(attrs)}
     rescue
       error -> {:error, "could not build the starting state: #{Exception.message(error)}"}
+    end
+
+    # A fixture written by hand carries `role` and `content` and nothing else;
+    # one captured from a trace carries messages as the framework serialised
+    # them — content as a list of parts, tool calls, status — and only the
+    # framework's own deserialiser reads those back faithfully. Try it first,
+    # and keep the plain mapping for the plain shape.
+    defp messages_from([]), do: []
+
+    defp messages_from(raw) when is_list(raw) do
+      case Atelier.Traces.Serializer.deserialize_messages(raw) do
+        restored when length(restored) == length(raw) -> restored
+        _ -> Enum.map(raw, &message/1)
+      end
     end
 
     defp message(%{"role" => "assistant"} = m),

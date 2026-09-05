@@ -94,6 +94,9 @@ defmodule Atelier.Web.Traces.Show do
           <button :if={@fixture?} phx-click="make_fixture" phx-value-event_id={turn.interaction.id}>
             Save as a fixture
           </button>
+          <button :if={@fixture?} phx-click="start_experiment" phx-value-event_id={turn.interaction.id}>
+            Experiment on this
+          </button>
         </span>
       </div>
 

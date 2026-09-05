@@ -101,6 +101,30 @@ defmodule Atelier.Web.Paths do
   @spec agent_trace(String.t(), String.t(), String.t()) :: String.t()
   def agent_trace(prefix, key, id), do: join(prefix, [encode(key), "traces", encode(id)])
 
+  @doc "Every experiment, across agents."
+  @spec experiments(String.t()) :: String.t()
+  def experiments(prefix), do: join(prefix, ["experiments"])
+
+  @doc "One experiment, on the cross-agent screen."
+  @spec experiment(String.t(), String.t()) :: String.t()
+  def experiment(prefix, id), do: join(prefix, ["experiments", encode(id)])
+
+  @doc "An experiment's JSON export."
+  @spec experiment_export(String.t(), String.t()) :: String.t()
+  def experiment_export(prefix, id), do: join(prefix, ["experiments", encode(id), "export.json"])
+
+  @doc "An experiment's comparison, as markdown."
+  @spec experiment_compare(String.t(), String.t()) :: String.t()
+  def experiment_compare(prefix, id), do: join(prefix, ["experiments", encode(id), "compare.md"])
+
+  @doc "An agent's experiments — the canonical experiment screen."
+  @spec agent_experiments(String.t(), String.t()) :: String.t()
+  def agent_experiments(prefix, key), do: join(prefix, [encode(key), "experiments"])
+
+  @doc "One of an agent's experiments."
+  @spec agent_experiment(String.t(), String.t(), String.t()) :: String.t()
+  def agent_experiment(prefix, key, id), do: join(prefix, [encode(key), "experiments", encode(id)])
+
   @doc "An agent's fixtures."
   @spec fixtures(String.t(), String.t()) :: String.t()
   def fixtures(prefix, key), do: testing(prefix, :agent, key, ["fixtures"])

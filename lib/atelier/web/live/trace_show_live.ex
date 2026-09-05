@@ -21,6 +21,7 @@ defmodule Atelier.Web.TraceShowLive do
 
   alias Atelier.Correlation
   alias Atelier.Definitions
+  alias Atelier.Experiments
   alias Atelier.Fixtures
   alias Atelier.Schema.Trace
   alias Atelier.Traces
@@ -53,6 +54,7 @@ defmodule Atelier.Web.TraceShowLive do
            prefix: prefix,
            agent_key: agent_key,
            agent: trace.agent_key && Definitions.get_agent_by_key(trace.agent_key),
+           actor: Atelier.Web.Router.actor_from_session(session),
            trace: trace,
            flash_note: nil,
            page_title: "Trace · #{trace.kind}"
@@ -128,6 +130,32 @@ defmodule Atelier.Web.TraceShowLive do
       {:error, changeset} ->
         {:noreply,
          assign(socket, flash_note: "Could not make a fixture: #{inspect(changeset.errors)}")}
+    end
+  end
+
+  # The same interaction as the seed of an experiment: its input a fixture, its
+  # request and response the baseline every variant is compared to.
+  def handle_event("start_experiment", %{"event_id" => event_id}, socket) do
+    trace = socket.assigns.trace
+
+    with %{} = agent <- socket.assigns.agent,
+         %{} = event <- Traces.get_event(event_id),
+         {:ok, experiment} <-
+           Experiments.create_from_trace(trace, event, created_by: socket.assigns.actor.id) do
+      {:noreply,
+       push_navigate(socket,
+         to: Paths.agent_experiment(socket.assigns.prefix, agent.key, experiment.id)
+       )}
+    else
+      nil ->
+        {:noreply,
+         assign(socket,
+           flash_note:
+             "This trace is not from an agent the builder has adopted, so there is nowhere to put an experiment."
+         )}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, flash_note: "Could not start an experiment: #{inspect(reason)}")}
     end
   end
 

@@ -184,6 +184,7 @@ defmodule Atelier do
   alias Atelier.Drafts
   alias Atelier.Environments
   alias Atelier.Export
+  alias Atelier.Experiments
   alias Atelier.Fixtures
   alias Atelier.Middleware
   alias Atelier.Migration
@@ -525,6 +526,70 @@ defmodule Atelier do
   defdelegate system_prompt_leniently(definition, context),
     to: Request,
     as: :render_system_leniently
+
+  # ── Experiments ────────────────────────────────────────────────────────────
+
+  @doc "Experiments, newest first. Options: `:agent_key`, `:agent_id`, `:status`, `:limit`."
+  defdelegate experiments(opts \\ []), to: Experiments, as: :list
+
+  @doc "One experiment, or nil."
+  defdelegate experiment(id), to: Experiments, as: :get
+
+  @doc "An experiment's runs, oldest first: the baseline, then everything tried."
+  defdelegate experiment_runs(experiment), to: Experiments, as: :runs
+
+  @doc "The baseline run an experiment was seeded with, or nil."
+  defdelegate experiment_baseline(experiment), to: Experiments, as: :baseline
+
+  @doc "The frozen input an experiment's runs are against."
+  defdelegate experiment_fixture(experiment), to: Experiments, as: :fixture
+
+  @doc "Run counts and spend so far."
+  defdelegate experiment_totals(experiment), to: Experiments, as: :totals
+
+  @doc "The editable request a run was made from, or an experiment's starting point."
+  defdelegate experiment_request(experiment, run \\ nil), to: Experiments, as: :request_of
+
+  @doc """
+  Start an experiment from a captured `llm_interaction`: its input becomes a
+  fixture on the trace's agent, its request and response the baseline run.
+  """
+  defdelegate create_experiment_from_trace(trace, event, opts \\ []),
+    to: Experiments,
+    as: :create_from_trace
+
+  @doc "Start an experiment from a prompt, on an agent that exists or one authored now."
+  defdelegate create_experiment(attrs, actor, opts \\ []), to: Experiments, as: :create_blank
+
+  @doc "Run an edited request as a variant. Options: `:parent_run_id`, `:label`, `:actor`."
+  defdelegate run_experiment(experiment, request, opts \\ []), to: Experiments, as: :run
+
+  @doc "Run a run's request again, as a sample of it."
+  defdelegate sample_experiment_run(experiment, run, opts \\ []), to: Experiments, as: :sample
+
+  @doc "Rate one of an experiment's runs, or leave a note."
+  defdelegate review_experiment_run(experiment, run, attrs), to: Experiments, as: :review_run
+
+  @doc "Title, hypothesis, or status."
+  defdelegate update_experiment(experiment, attrs), to: Experiments, as: :update
+
+  @doc "Mark a run as the answer; the experiment is resolved by it."
+  defdelegate choose_experiment_run(experiment, run), to: Experiments, as: :choose
+
+  @doc "Close an experiment without an answer."
+  defdelegate close_experiment(experiment), to: Experiments, as: :close
+
+  @doc "Delete an experiment. Its runs and fixture stay."
+  defdelegate delete_experiment(experiment), to: Experiments, as: :delete
+
+  @doc "Put a run's prompt and model on the agent's draft."
+  defdelegate experiment_to_draft(experiment, run, actor), to: Experiments, as: :to_draft
+
+  @doc "An experiment as a round-trippable map: the fixture and every run."
+  defdelegate export_experiment(experiment), to: Experiments, as: :export
+
+  @doc "Import an exported experiment. Untrusted input; runs on this node's keys."
+  defdelegate import_experiment(payload, actor, opts \\ []), to: Experiments, as: :import
 
   # ── Fixtures and tests ─────────────────────────────────────────────────────
 

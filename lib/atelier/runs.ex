@@ -66,6 +66,9 @@ defmodule Atelier.Runs do
             where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref)
           )
 
+        {:experiment_id, id}, q ->
+          from(r in q, where: r.experiment_id == ^id)
+
         _other, q ->
           q
       end)
@@ -76,6 +79,12 @@ defmodule Atelier.Runs do
   @doc "One run by id, or nil."
   @spec get(String.t()) :: Run.t() | nil
   def get(id), do: repo().get(Run, id)
+
+  @doc "An experiment's runs, oldest first — the order they were tried in."
+  @spec for_experiment(String.t()) :: [Run.t()]
+  def for_experiment(experiment_id) do
+    repo().all(from(r in Run, where: r.experiment_id == ^experiment_id, order_by: [asc: r.seq]))
+  end
 
   @doc """
   Run `definition` against `fixture` for a subject, and record the result.
@@ -96,6 +105,7 @@ defmodule Atelier.Runs do
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
     * `:step_position` — for a chain's step runs, which step this was
+    * `:experiment_id` — the experiment this run is part of, when it is
     * `:trusted` — a host's own production run, which no refusal applies to
 
   A failure to build the request is recorded as an errored run rather than
@@ -120,6 +130,7 @@ defmodule Atelier.Runs do
         seq: next_seq(subject),
         label: Keyword.get(opts, :label) || label_for(subject, definition, fixture_id),
         parent_run_id: Keyword.get(opts, :parent_run_id),
+        experiment_id: Keyword.get(opts, :experiment_id),
         step_position: Keyword.get(opts, :step_position),
         mode: to_string(Keyword.get(opts, :mode, :replay))
       })

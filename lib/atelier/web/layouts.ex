@@ -182,6 +182,7 @@ defmodule Atelier.Web.Layouts do
           </div>
 
           <a href={Paths.traces(@prefix)} class={nav_class(@active, :traces)}>Traces</a>
+          <a href={Paths.experiments(@prefix)} class={nav_class(@active, :experiments)}>Experiments</a>
           <a href={Paths.tools(@prefix)} class={nav_class(@active, :tools)}>Tools</a>
           <.subject_subnav :if={match?({:tool, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
           <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
@@ -302,7 +303,8 @@ defmodule Atelier.Web.Layouts do
          {"Fixtures", Paths.fixtures(prefix, key), :fixtures},
          {"Test cases", Paths.cases(prefix, key), :cases},
          {"Runs", Paths.runs(prefix, key), :runs},
-         {"Traces", Paths.agent_traces(prefix, key), :agent_traces}
+         {"Traces", Paths.agent_traces(prefix, key), :agent_traces},
+         {"Experiments", Paths.agent_experiments(prefix, key), :agent_experiments}
        ]},
       {"history",
        [
@@ -506,6 +508,23 @@ defmodule Atelier.Web.Layouts do
     .ab-items.ab-divided > li:first-child { border-top: none; padding-top: 0; }
     /* A row of five is a rating, not five buttons. */
     .ab-star { border: none; background: none; padding: 0 .05rem; font-size: .95rem; }
+
+    /* A labelled field: the label above, the control full width. */
+    .ab-field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; flex: 1; }
+    .ab-field > span { font-family: var(--ab-mono); font-size: .72rem; text-transform: uppercase;
+      letter-spacing: .06em; color: var(--ab-muted); }
+    .ab-field > input, .ab-field > textarea, .ab-field > select { width: 100%; }
+
+    /* The experiment's three panes: runs, the request, what came back. */
+    .ab-experiment { display: grid; grid-template-columns: minmax(12rem, 1fr) 2fr 2fr; gap: .9rem;
+      align-items: start; }
+    .ab-run-row { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem;
+      width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--ab-line);
+      border-radius: 0; background: none; padding: .45rem .3rem; }
+    .ab-run-row:hover { background: var(--ab-bg); }
+    .ab-run-row.is-active { background: var(--ab-bg); box-shadow: inset 3px 0 0 var(--ab-accent); }
+    .ab-run-row.is-fork { padding-left: 1.2rem; }
+    @media (max-width: 1100px) { .ab-experiment { grid-template-columns: 1fr; } }
     .ab-crumbs { font-family: var(--ab-mono); font-size: .78rem; color: var(--ab-ink-2); }
     .ab-crumbs a { color: var(--ab-accent); }
     .ab-title { font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; margin: 1.4rem 0 .3rem; }

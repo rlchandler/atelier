@@ -156,6 +156,14 @@ defmodule Atelier.Test do
     )
   end
 
+  @doc """
+  The LangChain messages and tool definitions a captured request rebuilds
+  into, exactly as a replay would send them. The tools carry stub functions
+  that are never reached.
+  """
+  @spec rebuild_request(map()) :: {[struct()], [struct()]}
+  def rebuild_request(request), do: Atelier.Runtime.Sagents.rebuild(request)
+
   @doc "Write every buffered trace event now."
   @spec flush_traces() :: :ok
   def flush_traces, do: Atelier.Traces.Collector.flush()

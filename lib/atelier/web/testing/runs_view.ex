@@ -314,6 +314,7 @@ defmodule Atelier.Web.Testing.RunsView do
   def target_label(%{target_kind: "working"}), do: "unsaved draft"
   def target_label(%{target_kind: "contract", target_ref: ref}), do: "contract v#{ref}"
   def target_label(%{target_kind: "chain_version", target_ref: ref}), do: "chain v#{ref}"
+  def target_label(%{target_kind: "experiment"}), do: "experiment"
   def target_label(%{target_kind: kind}), do: kind
 
   def case_name(cases, id) do
