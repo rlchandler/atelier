@@ -90,6 +90,24 @@ defmodule Atelier.Correlation do
   @spec known?(atom()) :: boolean()
   def known?(name) when is_atom(name), do: name in names()
 
+  @doc """
+  Where `value` of `field` leads, or nil.
+
+  Answered by the host's `Atelier.Correlation.Links`, when one is configured;
+  the library never guesses at a route. Only declared fields are asked about.
+  """
+  @spec href(atom(), term()) :: String.t() | nil
+  def href(_field, nil), do: nil
+
+  def href(field, value) when is_atom(field) do
+    with true <- known?(field),
+         module when is_atom(module) and not is_nil(module) <- Atelier.Config.correlation_links() do
+      module.href(field, value)
+    else
+      _ -> nil
+    end
+  end
+
   @doc "One field by name, or nil."
   @spec fetch(atom()) :: Field.t() | nil
   def fetch(name) when is_atom(name), do: Enum.find(fields(), &(&1.name == name))

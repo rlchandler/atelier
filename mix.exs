@@ -107,9 +107,13 @@ defmodule Atelier.MixProject do
           Atelier.Tools.Registry,
           Atelier.Middleware.Registry,
           Atelier.Context.Registry,
-          Atelier.Chains.Host
+          Atelier.Chains.Host,
+          Atelier.Correlation.Links
         ],
         "Names you write": [
+          Atelier.Correlation.Ambient,
+          Atelier.Traces.Capture,
+          Atelier.Middleware.Observability,
           Atelier.Definition,
           Atelier.Actor,
           Atelier.Subject,

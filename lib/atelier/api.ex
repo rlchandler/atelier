@@ -21,8 +21,15 @@ defmodule Atelier.API do
   alias would hide the compiler's "function required by behaviour X is not
   implemented" message — one of the most useful things a host gets:
   `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
-  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`, and
-  `Atelier.Chains.Host` — what a host adds around a chain run.
+  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`,
+  `Atelier.Chains.Host` — what a host adds around a chain run — and
+  `Atelier.Correlation.Links`, where a correlation value leads.
+
+  Two modules a host calls from where it sees things happen:
+  `Atelier.Correlation.Ambient`, for correlation the process carries, and
+  `Atelier.Traces.Capture`, for a host that captures traces on a framework
+  the library has no middleware for. And `Atelier.Middleware.Observability`,
+  the shipped capture middleware a host's registry names.
 
   Three structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition`, `Atelier.Actor`, and
@@ -54,6 +61,10 @@ defmodule Atelier.API do
     Atelier.Middleware.Registry,
     Atelier.Context.Registry,
     Atelier.Chains.Host,
+    Atelier.Correlation.Links,
+    Atelier.Correlation.Ambient,
+    Atelier.Traces.Capture,
+    Atelier.Middleware.Observability,
     Atelier.Definition,
     Atelier.Actor,
     Atelier.Subject,

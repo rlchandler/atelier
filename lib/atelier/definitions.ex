@@ -269,7 +269,10 @@ defmodule Atelier.Definitions do
   defp put_if(map, key, value), do: Map.put(map, key, value)
 
   defp blank_to_nil(nil), do: nil
-  defp blank_to_nil(value) when is_binary(value), do: if(String.trim(value) == "", do: nil, else: value)
+
+  defp blank_to_nil(value) when is_binary(value),
+    do: if(String.trim(value) == "", do: nil, else: value)
+
   defp blank_to_nil(value), do: value
 
   @doc """
@@ -289,7 +292,8 @@ defmodule Atelier.Definitions do
         {:error, :published}
 
       true ->
-        if agent.draft_version_id, do: repo().delete_all(from(v in Version, where: v.id == ^agent.draft_version_id))
+        if agent.draft_version_id,
+          do: repo().delete_all(from(v in Version, where: v.id == ^agent.draft_version_id))
 
         agent
         |> Agent.changeset(%{

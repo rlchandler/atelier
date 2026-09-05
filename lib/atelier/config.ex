@@ -36,7 +36,17 @@ defmodule Atelier.Config do
     quarantine_flips: 3,
     quarantine_max_age_days: 30,
     cassette_cadence: :weekly,
-    budget_cap: nil
+    budget_cap: nil,
+    # Observability. All off or permissive by default so shipping the library
+    # to production records nothing until somebody turns it on
+    # (`Atelier.Observability`).
+    capture: false,
+    sample_rate: 1.0,
+    redact: true,
+    retention_days: 7,
+    only_kinds: nil,
+    only_correlation: nil,
+    collector_high_water: 5_000
   ]
 
   @doc "The host's `Ecto.Repo`. Raises when unconfigured."
@@ -95,6 +105,10 @@ defmodule Atelier.Config do
   """
   @spec chain_host() :: module() | nil
   def chain_host, do: Application.get_env(:atelier, :chain_host)
+
+  @doc "The host's `Atelier.Correlation.Links` implementation, or nil."
+  @spec correlation_links() :: module() | nil
+  def correlation_links, do: Application.get_env(:atelier, :correlation_links)
 
   @doc "The host's `Phoenix.PubSub` server. Raises when unconfigured."
   @spec pubsub!() :: atom()

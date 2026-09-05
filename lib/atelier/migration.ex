@@ -30,7 +30,7 @@ defmodule Atelier.Migration do
   use Ecto.Migration
 
   @initial_version 1
-  @current_version 15
+  @current_version 16
 
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
@@ -56,6 +56,34 @@ defmodule Atelier.Migration do
     end
 
     :ok
+  end
+
+  @doc """
+  Declared correlation fields the traces table has no column for.
+
+  A host that adds a field to its declaration after version 16 ran needs a
+  migration of its own for the column; this is how it finds out which.
+  """
+  @spec correlation_diff(keyword()) :: [atom()]
+  def correlation_diff(opts \\ []) do
+    prefix = Keyword.get(opts, :prefix, "public")
+    repo = Keyword.get_lazy(opts, :repo, &migration_or_configured_repo/0)
+
+    query = """
+    SELECT column_name FROM information_schema.columns
+    WHERE table_schema = '#{prefix}' AND table_name = 'atelier_traces'
+    """
+
+    case repo.query(query, [], log: false) do
+      {:ok, %{rows: rows}} ->
+        present = Enum.map(rows, fn [name] -> name end)
+        Atelier.Correlation.names() |> Enum.reject(&(to_string(&1) in present))
+
+      _ ->
+        []
+    end
+  rescue
+    _ -> []
   end
 
   @doc "The newest schema version this build of the library knows about."
@@ -143,6 +171,7 @@ defmodule Atelier.Migration do
   defp module_for(13), do: Atelier.Migrations.V13
   defp module_for(14), do: Atelier.Migrations.V14
   defp module_for(15), do: Atelier.Migrations.V15
+  defp module_for(16), do: Atelier.Migrations.V16
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,

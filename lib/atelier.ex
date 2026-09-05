@@ -174,7 +174,6 @@ defmodule Atelier do
   alias Atelier.Activations
   alias Atelier.Actor
   alias Atelier.Actors
-  alias Atelier.CacheInvalidator
   alias Atelier.Chains
   alias Atelier.ChangeRequests
   alias Atelier.Config
@@ -196,6 +195,8 @@ defmodule Atelier do
   alias Atelier.Schema
   alias Atelier.Tests
   alias Atelier.Tools
+  alias Atelier.Traces
+  alias Atelier.Observability
   alias Atelier.Transfer
 
   # ── Setting up ─────────────────────────────────────────────────────────────
@@ -210,7 +211,7 @@ defmodule Atelier do
   the pubsub, both of which it needs.
   """
   @spec child_spec(keyword()) :: Supervisor.child_spec()
-  def child_spec(opts \\ []), do: CacheInvalidator.child_spec(opts)
+  def child_spec(opts \\ []), do: Atelier.Supervisor.child_spec(opts)
 
   @doc """
   Run the library's migrations, from a host migration file.
@@ -676,6 +677,79 @@ defmodule Atelier do
   check" is not "it passed".
   """
   defdelegate suite_publishable?(test_run), to: Schema.TestRun, as: :publishable?
+
+  # ── Traces ─────────────────────────────────────────────────────────────────
+
+  @doc """
+  Captured traces, newest first.
+
+  Options: `:agent_key`, `:kind`, `:status`, `:since`, `:limit`, and
+  `:filter`, a keyword over declared correlation fields.
+  """
+  defdelegate traces(opts \\ []), to: Traces, as: :list
+
+  @doc "One trace by id, or `nil`."
+  defdelegate trace(id), to: Traces, as: :get
+
+  @doc "A trace's events, in order."
+  defdelegate trace_events(trace_id), to: Traces, as: :events
+
+  @doc "One trace event by id, or `nil`."
+  defdelegate trace_event(id), to: Traces, as: :get_event
+
+  @doc "The distinct trace kinds present."
+  defdelegate trace_kinds(opts \\ []), to: Traces, as: :kinds
+
+  @doc "The traces a trace delegated to."
+  defdelegate child_traces(trace_id), to: Traces
+
+  @doc "A trace's token usage, its delegates' apart, and the total."
+  defdelegate trace_usage(trace), to: Traces, as: :usage_with_delegates
+
+  @doc "A trace and its events as a JSON-safe map."
+  defdelegate export_trace(trace_id), to: Traces, as: :export
+
+  @doc "Delete traces older than `days`. When this runs is the host's."
+  defdelegate prune_traces(days), to: Traces, as: :prune
+
+  @doc "A trace's events regrouped into model turns, causally ordered."
+  defdelegate trace_timeline(events), to: Traces.Timeline, as: :build
+
+  @doc "A trace's wall-clock duration in milliseconds, or `nil` while running."
+  defdelegate trace_duration_ms(trace), to: Schema.Trace, as: :duration_ms
+
+  @doc "A captured payload rendered for reading."
+  defdelegate format_payload(value), to: Traces.PayloadFormatter, as: :format
+
+  @doc "A captured payload as real JSON."
+  defdelegate raw_payload(value), to: Traces.PayloadFormatter, as: :raw
+
+  @doc "The observability middleware entry for an agent, or `[]` when capture is off."
+  defdelegate observability_middleware(opts \\ []), to: Observability, as: :middleware
+
+  @doc "Whether a trace with this correlation would be captured."
+  defdelegate capture_traces?(opts \\ []), to: Observability, as: :capture?
+
+  @doc "The observability switches a running node may change."
+  defdelegate observability_switches(), to: Observability, as: :mutable
+
+  @doc "One observability switch's current value."
+  defdelegate observability_setting(key), to: Observability, as: :setting
+
+  @doc "Every observability switch, with its value and where it came from."
+  defdelegate observability_settings(), to: Observability, as: :settings
+
+  @doc "Override an observability switch at runtime, cluster-wide."
+  defdelegate set_observability(key, value), to: Observability, as: :set
+
+  @doc "Drop every runtime observability override."
+  defdelegate reset_observability(), to: Observability, as: :reset_overrides
+
+  @doc "Declared correlation fields the traces table has no column for yet."
+  defdelegate correlation_diff(opts \\ []), to: Migration, as: :correlation_diff
+
+  @doc "Where a correlation value leads, per the host's `Atelier.Correlation.Links`."
+  defdelegate correlation_href(field, value), to: Correlation, as: :href
 
   # ── Tools ──────────────────────────────────────────────────────────────────
 

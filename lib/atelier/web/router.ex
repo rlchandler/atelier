@@ -52,6 +52,7 @@ defmodule Atelier.Web.Router do
         get("/api/tools", Atelier.Web.ToolCatalogController, :index)
         get("/api/tools/:name", Atelier.Web.ToolCatalogController, :show)
         post("/mcp", Atelier.Web.MCPController, :handle)
+        get("/traces/:id/export.json", Atelier.Web.TraceController, :export)
 
         live_session :atelier,
           session: {Atelier.Web.Router, :__session__, [path]},
@@ -65,6 +66,13 @@ defmodule Atelier.Web.Router do
           live("/tools/:tool_name", Atelier.Web.ToolCatalogLive, :show)
           live("/tools/:tool_name/edit", Atelier.Web.ToolCatalogLive, :edit)
           live("/environments", Atelier.Web.TransferLive, :index)
+
+          # Traces belong to an agent — `/:agent_key/traces` below is the
+          # canonical screen — but an incident starts from a conversation or a
+          # run rather than from an agent, so a cross-agent index stays here.
+          live("/traces", Atelier.Web.TraceIndexLive, :index)
+          live("/traces/:id", Atelier.Web.TraceShowLive, :show)
+
           live("/chains", Atelier.Web.ChainIndexLive, :index)
           live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
 
@@ -94,6 +102,8 @@ defmodule Atelier.Web.Router do
           live("/:agent_key/cases/new", Atelier.Web.TestingLive, :new_case)
           live("/:agent_key/cases/:id/edit", Atelier.Web.TestingLive, :edit_case)
           live("/:agent_key/runs", Atelier.Web.TestingLive, :runs)
+          live("/:agent_key/traces", Atelier.Web.TraceIndexLive, :agent)
+          live("/:agent_key/traces/:id", Atelier.Web.TraceShowLive, :agent)
 
           live("/:agent_key/changes", Atelier.Web.ChangeRequestLive, :index)
           live("/:agent_key/changes/:id", Atelier.Web.ChangeRequestLive, :show)

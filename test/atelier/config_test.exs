@@ -67,7 +67,14 @@ defmodule Atelier.ConfigTest do
                :quarantine_flips,
                :quarantine_max_age_days,
                :cassette_cadence,
-               :budget_cap
+               :budget_cap,
+               :capture,
+               :sample_rate,
+               :redact,
+               :retention_days,
+               :only_kinds,
+               :only_correlation,
+               :collector_high_water
              ]
     end
   end

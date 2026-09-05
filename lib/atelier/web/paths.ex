@@ -81,6 +81,26 @@ defmodule Atelier.Web.Paths do
   @spec draft(String.t(), String.t()) :: String.t()
   def draft(prefix, key), do: join(prefix, [encode(key), "draft"])
 
+  @doc "Every trace, across agents — the incident view."
+  @spec traces(String.t()) :: String.t()
+  def traces(prefix), do: join(prefix, ["traces"])
+
+  @doc "One trace, on the cross-agent screen."
+  @spec trace(String.t(), String.t()) :: String.t()
+  def trace(prefix, id), do: join(prefix, ["traces", encode(id)])
+
+  @doc "A trace's JSON export."
+  @spec trace_export(String.t(), String.t()) :: String.t()
+  def trace_export(prefix, id), do: join(prefix, ["traces", encode(id), "export.json"])
+
+  @doc "An agent's traces — the canonical trace screen."
+  @spec agent_traces(String.t(), String.t()) :: String.t()
+  def agent_traces(prefix, key), do: join(prefix, [encode(key), "traces"])
+
+  @doc "One of an agent's traces."
+  @spec agent_trace(String.t(), String.t(), String.t()) :: String.t()
+  def agent_trace(prefix, key, id), do: join(prefix, [encode(key), "traces", encode(id)])
+
   @doc "An agent's fixtures."
   @spec fixtures(String.t(), String.t()) :: String.t()
   def fixtures(prefix, key), do: testing(prefix, :agent, key, ["fixtures"])

@@ -144,7 +144,11 @@ defmodule Mix.Tasks.Atelier.Export do
             fetched_at: DateTime.utc_now()
           )
 
-        acc ++ write_or_check({Path.join(path, "tool_#{slug(contract.name)}.cases.json"), contents}, check?)
+        acc ++
+          write_or_check(
+            {Path.join(path, "tool_#{slug(contract.name)}.cases.json"), contents},
+            check?
+          )
     end
   end
 
@@ -165,7 +169,11 @@ defmodule Mix.Tasks.Atelier.Export do
             fetched_at: DateTime.utc_now()
           )
 
-        acc ++ write_or_check({Path.join(path, "chain_#{slug(chain.key)}.cases.json"), contents}, check?)
+        acc ++
+          write_or_check(
+            {Path.join(path, "chain_#{slug(chain.key)}.cases.json"), contents},
+            check?
+          )
     end
   end
 

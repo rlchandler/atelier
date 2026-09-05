@@ -181,6 +181,7 @@ defmodule Atelier.Web.Layouts do
             </div>
           </div>
 
+          <a href={Paths.traces(@prefix)} class={nav_class(@active, :traces)}>Traces</a>
           <a href={Paths.tools(@prefix)} class={nav_class(@active, :tools)}>Tools</a>
           <.subject_subnav :if={match?({:tool, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
           <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
@@ -300,7 +301,8 @@ defmodule Atelier.Web.Layouts do
        [
          {"Fixtures", Paths.fixtures(prefix, key), :fixtures},
          {"Test cases", Paths.cases(prefix, key), :cases},
-         {"Runs", Paths.runs(prefix, key), :runs}
+         {"Runs", Paths.runs(prefix, key), :runs},
+         {"Traces", Paths.agent_traces(prefix, key), :agent_traces}
        ]},
       {"history",
        [

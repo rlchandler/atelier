@@ -28,7 +28,11 @@ defmodule Atelier.Web.AgentIndexLive do
 
     {:ok,
      socket
-     |> assign(prefix: prefix, page_title: "Agents", may_draft?: Atelier.Actor.can?(actor, :draft))
+     |> assign(
+       prefix: prefix,
+       page_title: "Agents",
+       may_draft?: Atelier.Actor.can?(actor, :draft)
+     )
      |> assign_agents()}
   end
 

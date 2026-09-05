@@ -45,7 +45,15 @@ defmodule Atelier.Web.AgentNewLive do
   # Starting from a copy pre-fills the prompt and the model so the author sees
   # what they are copying; the key and the name are theirs to choose.
   defp form_for(nil) do
-    %{"key" => "", "name" => "", "description" => "", "from" => "", "provider" => "", "model" => "", "system_prompt" => ""}
+    %{
+      "key" => "",
+      "name" => "",
+      "description" => "",
+      "from" => "",
+      "provider" => "",
+      "model" => "",
+      "system_prompt" => ""
+    }
   end
 
   defp form_for(agent) do
@@ -99,7 +107,13 @@ defmodule Atelier.Web.AgentNewLive do
       case source && source_definition(source) do
         %Definition{} = definition ->
           # A copy, then the prompt and model as edited on this form.
-          [from: %{definition | system_prompt: form["system_prompt"], model: model(form, definition.model)}]
+          [
+            from: %{
+              definition
+              | system_prompt: form["system_prompt"],
+                model: model(form, definition.model)
+            }
+          ]
 
         _ ->
           []
@@ -118,7 +132,8 @@ defmodule Atelier.Web.AgentNewLive do
         {:noreply, push_navigate(socket, to: Paths.draft(socket.assigns.prefix, agent.key))}
 
       {:error, :forbidden} ->
-        {:noreply, assign(socket, form: form, flash_note: "Authoring an agent needs the draft permission.")}
+        {:noreply,
+         assign(socket, form: form, flash_note: "Authoring an agent needs the draft permission.")}
 
       {:error, {:invalid_key, key}} ->
         {:noreply,
@@ -129,10 +144,12 @@ defmodule Atelier.Web.AgentNewLive do
          )}
 
       {:error, {:exists, key}} ->
-        {:noreply, assign(socket, form: form, flash_note: "There is already an agent under #{key}.")}
+        {:noreply,
+         assign(socket, form: form, flash_note: "There is already an agent under #{key}.")}
 
       {:error, reason} ->
-        {:noreply, assign(socket, form: form, flash_note: "Could not create the agent: #{inspect(reason)}")}
+        {:noreply,
+         assign(socket, form: form, flash_note: "Could not create the agent: #{inspect(reason)}")}
     end
   end
 
@@ -143,7 +160,9 @@ defmodule Atelier.Web.AgentNewLive do
   end
 
   defp put_if(map, _key, nil), do: map
-  defp put_if(map, key, value), do: if(String.trim(value) == "", do: Map.delete(map, key), else: Map.put(map, key, value))
+
+  defp put_if(map, key, value),
+    do: if(String.trim(value) == "", do: Map.delete(map, key), else: Map.put(map, key, value))
 
   @impl true
   def render(assigns) do

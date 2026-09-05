@@ -79,6 +79,88 @@ defmodule Atelier.Test do
   end
 
   @doc """
+  Insert a trace row directly, for a test that needs one to exist.
+
+  Bypasses the Collector and its batching: `id`, `agent_id`, `kind`, and
+  `status` default sensibly, and any declared correlation field can be set.
+  """
+  @spec insert_trace(map()) :: Atelier.Schema.Trace.t()
+  def insert_trace(attrs \\ %{}) do
+    {:ok, trace} =
+      Atelier.Traces.insert_trace(
+        Map.merge(
+          %{
+            id: Ecto.UUID.generate(),
+            agent_id: "test-agent",
+            kind: "test",
+            status: "completed",
+            started_at: DateTime.utc_now(),
+            ended_at: DateTime.utc_now()
+          },
+          Map.new(attrs)
+        )
+      )
+
+    trace
+  end
+
+  @doc "Append one raw event to a trace."
+  @spec insert_trace_event(String.t(), integer(), String.t(), map()) ::
+          Atelier.Schema.TraceEvent.t()
+  def insert_trace_event(trace_id, seq, type, payload) do
+    {:ok, event} =
+      Atelier.Traces.insert_event(%{trace_id: trace_id, seq: seq, type: type, payload: payload})
+
+    event
+  end
+
+  @doc """
+  A trace with one `llm_interaction`, shaped like the real thing: returns
+  `{trace, event}`. `attrs` may carry `:trace` overrides and a `:payload`.
+  """
+  @spec captured_interaction(map()) :: {Atelier.Schema.Trace.t(), Atelier.Schema.TraceEvent.t()}
+  def captured_interaction(attrs \\ %{}) do
+    trace = insert_trace(Map.merge(%{kind: "onboarding:app_name"}, Map.get(attrs, :trace, %{})))
+
+    event =
+      insert_trace_event(
+        trace.id,
+        1,
+        "llm_interaction",
+        Map.get(attrs, :payload, interaction_payload())
+      )
+
+    {trace, event}
+  end
+
+  @doc "A minimal captured `llm_interaction` payload, shaped like the real thing."
+  @spec interaction_payload(map()) :: map()
+  def interaction_payload(overrides \\ %{}) do
+    Map.merge(
+      %{
+        "request" => %{
+          "provider" => "grok",
+          "model" => "grok-4.3",
+          "params" => %{"temperature" => 0.2},
+          "system" => "You are a helpful assistant.",
+          "messages" => [%{"role" => "user", "content" => "hello"}],
+          "tools" => []
+        },
+        "response" => %{
+          "content" => "hi there",
+          "message" => %{"role" => "assistant", "content" => "hi there"},
+          "tool_calls" => []
+        }
+      },
+      overrides
+    )
+  end
+
+  @doc "Write every buffered trace event now."
+  @spec flush_traces() :: :ok
+  def flush_traces, do: Atelier.Traces.Collector.flush()
+
+  @doc """
   Install a runtime that serves `:replay` and refuses everything else.
 
   For proving the builder *refuses* a mode rather than attempting one — the case

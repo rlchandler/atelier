@@ -195,7 +195,9 @@ defmodule Atelier.Chains.Runner do
   stay on the run too.
   """
   @spec retry(Run.t()) :: {:ok, Run.t()} | {:error, term()}
-  def retry(%Run{status: "error"} = chain_run), do: Runs.close(chain_run, %{status: "running", error: nil})
+  def retry(%Run{status: "error"} = chain_run),
+    do: Runs.close(chain_run, %{status: "running", error: nil})
+
   def retry(%Run{} = chain_run), do: {:ok, chain_run}
 
   @doc "The step runs of a chain run, in order, every attempt included."

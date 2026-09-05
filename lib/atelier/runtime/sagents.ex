@@ -316,12 +316,30 @@ if Code.ensure_loaded?(Sagents.Agent) do
         |> Enum.filter(&enabled?/1)
         |> Enum.map(&entry/1)
         |> Enum.reject(&is_nil/1)
+        |> Enum.map(&identify(&1, definition, opts))
 
       # Appended rather than merged: a call site's middleware carries runtime
       # values a stored definition cannot hold, so there is nothing to merge it
       # with — and order matters, so it goes where the caller put it.
       from_definition ++ Keyword.get(opts, :extra_middleware, [])
     end
+
+    # The capture middleware a definition names knows nothing about which
+    # definition that is; the runtime does, and the trace is what needs it.
+    # Skipped entirely when capture is off, so a run costs what it costs
+    # without the feature.
+    defp identify({Atelier.Middleware.Observability, config}, definition, opts) do
+      {Atelier.Middleware.Observability,
+       Keyword.merge(config,
+         agent_id: Keyword.get(opts, :agent_id),
+         agent_key: definition.agent_key,
+         agent_version_id: Keyword.get(opts, :version_id),
+         kind: Keyword.get(opts, :kind, "atelier:#{Keyword.get(opts, :mode, :replay)}"),
+         mode: :execute
+       )}
+    end
+
+    defp identify(entry, _definition, _opts), do: entry
 
     defp enabled?(%{"enabled" => false}), do: false
     defp enabled?(_entry), do: true
