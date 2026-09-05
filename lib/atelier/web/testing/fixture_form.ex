@@ -2,11 +2,17 @@ defmodule Atelier.Web.Testing.FixtureForm do
   @moduledoc """
   The fixture form: its state, its rendering, and what it saves.
 
-  An agent or chain fixture is a conversation plus context values; a tool
-  fixture is the arguments a tool is called with, one field per variable the
-  contract declares. Both are the same form module because both are "a saved
-  input for a subject", and the screens that list, run, and delete them do not
-  care which.
+  An agent or chain fixture is a conversation plus context values and, when
+  a middleware needs it, starting state; a tool fixture is the arguments a
+  tool is called with. Every part is a form — the conversation through
+  `Atelier.Web.Testing.Messages`, one field per declared context variable,
+  todos and metadata as rows, one field per declared tool argument. The one
+  JSON box left is for a tool argument the contract does not declare, which
+  is a deliberate way to write a case about a bad call and has no fields to
+  be generated from.
+
+  Both kinds are the same module because both are "a saved input for a
+  subject", and the screens that list, run, and delete them do not care which.
 
   Internal. The public API is `Atelier`.
   """
@@ -16,9 +22,10 @@ defmodule Atelier.Web.Testing.FixtureForm do
   alias Atelier.Schema.Fixture
   alias Atelier.Schema.ToolContract
   alias Atelier.Web.Paths
+  alias Atelier.Web.Testing.Messages
   alias Atelier.Web.Tools.Show, as: ToolsShow
 
-  @blank_messages [%{"role" => "user", "content" => ""}]
+  @todo_statuses ~w(pending in_progress completed cancelled)
 
   @type form :: %{String.t() => term()}
 
@@ -28,10 +35,10 @@ defmodule Atelier.Web.Testing.FixtureForm do
     %{
       "name" => "",
       "description" => "",
-      "messages" => @blank_messages,
+      "messages" => Messages.blank(),
       "context" => %{},
-      "todos" => "",
-      "metadata" => "",
+      "todos" => [],
+      "metadata" => [],
       "arguments" => %{},
       "arguments_json" => ""
     }
@@ -40,28 +47,46 @@ defmodule Atelier.Web.Testing.FixtureForm do
   @doc "The form for an existing fixture."
   @spec from_fixture(Fixture.t()) :: form()
   def from_fixture(%Fixture{input: input} = fixture) do
-    messages = input["messages"] || []
     arguments = input["arguments"] || %{}
 
     %{
       "name" => fixture.name || "",
       "description" => fixture.description || "",
-      "messages" => if(messages == [], do: @blank_messages, else: messages),
+      "messages" => Messages.from_input(input["messages"]),
       "context" => input["context"] || %{},
-      "todos" => encode_or_blank(input["todos"]),
-      "metadata" => encode_or_blank(input["metadata"]),
+      "todos" => todo_rows(input["todos"]),
+      "metadata" => metadata_rows(input["metadata"]),
       "arguments" => Map.new(arguments, fn {k, v} -> {k, scalar_to_string(v)} end),
       "arguments_json" =>
         if(arguments == %{}, do: "", else: Jason.encode!(arguments, pretty: true))
     }
   end
 
-  defp encode_or_blank(nil), do: ""
-  defp encode_or_blank(value), do: Jason.encode!(value)
+  defp todo_rows(todos) when is_list(todos) do
+    Enum.map(todos, fn
+      %{} = todo -> %{"content" => todo["content"] || "", "status" => todo["status"] || "pending"}
+      text when is_binary(text) -> %{"content" => text, "status" => "pending"}
+      _ -> %{"content" => "", "status" => "pending"}
+    end)
+  end
+
+  defp todo_rows(_), do: []
+
+  defp metadata_rows(%{} = metadata) do
+    Enum.map(metadata, fn {key, value} ->
+      %{"key" => to_string(key), "value" => scalar_to_string(value)}
+    end)
+  end
+
+  defp metadata_rows(_), do: []
 
   defp scalar_to_string(value) when is_binary(value), do: value
   defp scalar_to_string(value) when is_number(value) or is_boolean(value), do: to_string(value)
   defp scalar_to_string(value), do: Jason.encode!(value)
+
+  @doc "The statuses a todo can be in."
+  @spec todo_statuses() :: [String.t()]
+  def todo_statuses, do: @todo_statuses
 
   @doc "Fold a `phx-change` into the form."
   @spec apply_params(form(), map()) :: form()
@@ -69,55 +94,58 @@ defmodule Atelier.Web.Testing.FixtureForm do
     form
     |> Map.put("name", params["name"] || form["name"])
     |> Map.put("description", params["description"] || form["description"])
-    |> Map.put("messages", messages_from(params, form["messages"]))
+    |> Map.put("messages", Messages.from_params(params["messages"], form["messages"]))
     |> Map.put("context", params["context"] || form["context"])
-    |> Map.put("todos", params["todos"] || form["todos"])
-    |> Map.put("metadata", params["metadata"] || form["metadata"])
+    |> Map.put("todos", rows_from(params["todos"], form["todos"], ~w(content status)))
+    |> Map.put("metadata", rows_from(params["metadata"], form["metadata"], ~w(key value)))
     |> Map.put("arguments", params["arguments"] || form["arguments"])
     |> Map.put("arguments_json", params["arguments_json"] || form["arguments_json"])
   end
 
-  # Form params arrive as %{"0" => %{...}}; the index order is what the author
-  # sees, so it is restored rather than trusted to map ordering.
-  defp messages_from(%{"messages" => messages}, _current) when is_map(messages) do
-    messages
+  # Row params arrive as %{"0" => %{...}}; the index order is the author's.
+  defp rows_from(%{} = params, _current, keys) do
+    params
     |> Enum.sort_by(fn {index, _} -> String.to_integer(index) end)
-    |> Enum.map(fn {_, message} ->
-      %{"role" => message["role"] || "user", "content" => message["content"] || ""}
-    end)
+    |> Enum.map(fn {_, row} -> Map.new(keys, &{&1, row[&1] || ""}) end)
   end
 
-  defp messages_from(_params, current), do: current || @blank_messages
+  defp rows_from(_params, current, _keys), do: current || []
 
-  @doc "One more message."
-  @spec add_message(form()) :: form()
-  def add_message(form),
-    do:
-      Map.update(
-        form,
-        "messages",
-        @blank_messages,
-        &(&1 ++ [%{"role" => "user", "content" => ""}])
-      )
+  @doc """
+  One of the form's own events: the conversation's (`msg_*`), a todo row's
+  (`todo_add`, `todo_remove`), a metadata row's (`meta_add`, `meta_remove`).
+  """
+  @spec update(form(), String.t(), map(), [Messages.tool()]) :: form()
+  def update(form, "msg_" <> _ = event, params, tools),
+    do: Map.put(form, "messages", Messages.update(form["messages"], event, params, tools))
 
-  @doc "Drop the message at `index`, keeping at least one."
-  @spec remove_message(form(), integer()) :: form()
-  def remove_message(form, index) do
-    messages = List.delete_at(form["messages"] || [], index)
-    Map.put(form, "messages", if(messages == [], do: @blank_messages, else: messages))
-  end
+  def update(form, "todo_add", _params, _tools),
+    do: Map.update(form, "todos", [], &(&1 ++ [%{"content" => "", "status" => "pending"}]))
+
+  def update(form, "todo_remove", %{"index" => index}, _tools),
+    do: Map.update(form, "todos", [], &List.delete_at(&1, String.to_integer(index)))
+
+  def update(form, "meta_add", _params, _tools),
+    do: Map.update(form, "metadata", [], &(&1 ++ [%{"key" => "", "value" => ""}]))
+
+  def update(form, "meta_remove", %{"index" => index}, _tools),
+    do: Map.update(form, "metadata", [], &List.delete_at(&1, String.to_integer(index)))
+
+  def update(form, _event, _params, _tools), do: form
 
   @doc """
   The attributes to save, for a subject of `kind`.
 
-  Messages and context for an agent or a chain. Tools are not a fixture's
-  business: the agent's own selection decides those. Arguments for a tool,
-  typed by the contract's declared variables, with a raw JSON fallback that
-  wins when it is present.
+  Messages, context, and state for an agent or a chain; `tools` names the
+  tools the agent offers so a tool call's arguments are cast by their
+  contracts. Arguments for a tool, typed by the contract's declared
+  variables, with the raw JSON box winning when it is present.
   """
-  @spec to_attrs(form(), :agent | :tool | :chain, ToolContract.t() | nil) ::
+  @spec to_attrs(form(), :agent | :tool | :chain, ToolContract.t() | nil, [Messages.tool()]) ::
           {:ok, map()} | {:error, String.t()}
-  def to_attrs(form, :tool, contract) do
+  def to_attrs(form, kind, contract, tools \\ [])
+
+  def to_attrs(form, :tool, contract, _tools) do
     with {:ok, arguments} <- arguments_from(form, contract) do
       {:ok,
        %{
@@ -129,20 +157,16 @@ defmodule Atelier.Web.Testing.FixtureForm do
     end
   end
 
-  def to_attrs(form, _kind, _contract) do
-    messages =
-      (form["messages"] || [])
-      |> Enum.reject(&(String.trim(&1["content"] || "") == ""))
-
+  def to_attrs(form, _kind, _contract, tools) do
     context =
       (form["context"] || %{})
       |> Enum.reject(fn {_name, value} -> value in [nil, ""] end)
       |> Map.new()
 
     input =
-      %{"messages" => messages, "context" => context}
-      |> put_state("todos", form["todos"])
-      |> put_state("metadata", form["metadata"])
+      %{"messages" => Messages.to_input(form["messages"] || [], tools), "context" => context}
+      |> put_todos(form["todos"])
+      |> put_metadata(form["metadata"])
 
     {:ok,
      %{
@@ -151,6 +175,33 @@ defmodule Atelier.Web.Testing.FixtureForm do
        "source" => "manual",
        "input" => input
      }}
+  end
+
+  # `todos` and `metadata` matter once real middleware runs: TodoList reads the
+  # first, and an agent whose behaviour depends on metadata a middleware wrote
+  # cannot be reproduced without the second. Blank rows are left out, and an
+  # empty list is left off the input altogether.
+  defp put_todos(input, rows) do
+    todos =
+      rows
+      |> List.wrap()
+      |> Enum.reject(&(String.trim(&1["content"] || "") == ""))
+      |> Enum.map(&%{"content" => String.trim(&1["content"]), "status" => status(&1["status"])})
+
+    if todos == [], do: input, else: Map.put(input, "todos", todos)
+  end
+
+  defp status(status) when status in @todo_statuses, do: status
+  defp status(_), do: "pending"
+
+  defp put_metadata(input, rows) do
+    metadata =
+      rows
+      |> List.wrap()
+      |> Enum.reject(&(String.trim(&1["key"] || "") == ""))
+      |> Map.new(&{String.trim(&1["key"]), Messages.cast_argument(&1["value"] || "", nil)})
+
+    if metadata == %{}, do: input, else: Map.put(input, "metadata", metadata)
   end
 
   defp arguments_from(form, contract) do
@@ -179,36 +230,9 @@ defmodule Atelier.Web.Testing.FixtureForm do
 
     fields
     |> Enum.reject(fn {_name, value} -> value in [nil, ""] end)
-    |> Map.new(fn {name, value} -> {name, cast(value, Map.get(types, name))} end)
-  end
-
-  defp cast(value, "integer"),
-    do: with({n, ""} <- Integer.parse(value), do: n, else: (_ -> value))
-
-  defp cast(value, "number"), do: with({n, ""} <- Float.parse(value), do: n, else: (_ -> value))
-  defp cast("true", "boolean"), do: true
-  defp cast("false", "boolean"), do: false
-
-  defp cast(value, type) when type in ["object", "array"] do
-    case Jason.decode(value) do
-      {:ok, decoded} -> decoded
-      _ -> value
-    end
-  end
-
-  defp cast(value, _type), do: value
-
-  # `todos` and `metadata` matter once real middleware runs: TodoList reads the
-  # first, and an agent whose behaviour depends on metadata a middleware wrote
-  # cannot be reproduced without the second.
-  defp put_state(input, _key, nil), do: input
-  defp put_state(input, _key, ""), do: input
-
-  defp put_state(input, key, raw) do
-    case Jason.decode(raw) do
-      {:ok, value} -> Map.put(input, key, value)
-      {:error, _} -> input
-    end
+    |> Map.new(fn {name, value} ->
+      {name, Messages.cast_argument(value, Map.get(types, name))}
+    end)
   end
 
   defp blank_to_nil(nil), do: nil
@@ -221,6 +245,11 @@ defmodule Atelier.Web.Testing.FixtureForm do
     |> Enum.map(fn {field, {message, _}} -> "#{field} #{message}" end)
     |> Enum.join("; ")
   end
+
+  @doc "What the conversation editor offers for tool calls: the agent's tools, from the catalog."
+  @spec tools(map() | nil, [ToolContract.t()]) :: [Messages.tool()]
+  def tools(%{tools: names}, catalog), do: Messages.tools_for(names, catalog)
+  def tools(_definition, _catalog), do: []
 
   ## Rendering ------------------------------------------------------------------
 
@@ -239,6 +268,8 @@ defmodule Atelier.Web.Testing.FixtureForm do
   attr(:editing?, :boolean, default: false)
 
   def fixture_form(assigns) do
+    assigns = assign(assigns, :tools, tools(assigns.definition, assigns.catalog))
+
     ~H"""
     <form phx-change="fixture_change" phx-submit="fixture_save">
       <div class="ab-card">
@@ -250,7 +281,16 @@ defmodule Atelier.Web.Testing.FixtureForm do
       <%= if @kind == :tool do %>
         <.arguments_fields form={@form} contract={@contract} />
       <% else %>
-        <.message_fields form={@form} />
+        <div class="ab-card">
+          <h2>Messages</h2>
+          <p class="ab-desc">
+            The conversation this is run against — more than one turn, when what you
+            are testing only shows up after a few. An assistant turn can call tools,
+            and a tool turn answers them, so a conversation captured from a trace is
+            edited whole.
+          </p>
+          <Messages.rows rows={@form["messages"]} tools={@tools} />
+        </div>
         <.context_fields form={@form} definition={@definition} />
         <.state_fields form={@form} />
         <.tools_card definition={@definition} catalog={@catalog} prefix={@prefix} />
@@ -261,34 +301,6 @@ defmodule Atelier.Web.Testing.FixtureForm do
         <a href={@cancel_href}>Cancel</a>
       </div>
     </form>
-    """
-  end
-
-  defp message_fields(assigns) do
-    ~H"""
-    <div class="ab-card">
-      <h2>Messages</h2>
-      <p class="ab-desc">
-        The conversation this is run against — more than one turn, when what you
-        are testing only shows up after a few.
-      </p>
-
-      <div :for={{message, index} <- Enum.with_index(@form["messages"])} class="ab-var">
-        <div class="ab-item-head">
-          <select name={"messages[#{index}][role]"}>
-            <option :for={role <- ~w(user assistant system)} value={role} selected={message["role"] == role}>
-              {role}
-            </option>
-          </select>
-          <button type="button" phx-click="fixture_remove_message" phx-value-index={index} class="ab-danger">
-            Remove
-          </button>
-        </div>
-        <textarea name={"messages[#{index}][content]"} rows="3" placeholder="What is said">{message["content"]}</textarea>
-      </div>
-
-      <button type="button" phx-click="fixture_add_message">Add a Message</button>
-    </div>
     """
   end
 
@@ -336,16 +348,25 @@ defmodule Atelier.Web.Testing.FixtureForm do
         an agent whose behaviour turns on metadata another middleware wrote
         cannot be reproduced without it.
       </p>
-      <dl class="ab-kv">
-        <dt>Todos</dt>
-        <dd>
-          <textarea name="todos" rows="2" placeholder={~s([{"content": "…", "status": "pending"}])}>{@form["todos"]}</textarea>
-        </dd>
-        <dt>Metadata</dt>
-        <dd>
-          <textarea name="metadata" rows="2" placeholder={~s({"conversation_title": "…"})}>{@form["metadata"]}</textarea>
-        </dd>
-      </dl>
+
+      <h2>Todos</h2>
+      <div :for={{todo, index} <- Enum.with_index(@form["todos"])} class="ab-row" id={"todo-#{index}"}>
+        <input name={"todos[#{index}][content]"} value={todo["content"]} placeholder="What is to be done" />
+        <select name={"todos[#{index}][status]"}>
+          <option :for={status <- todo_statuses()} value={status} selected={todo["status"] == status}>{status}</option>
+        </select>
+        <button type="button" phx-click="todo_remove" phx-value-index={index} class="ab-danger">Remove</button>
+      </div>
+      <button type="button" phx-click="todo_add">Add a Todo</button>
+
+      <h2 style="margin-top:1rem">Metadata</h2>
+      <p class="ab-desc">A value that parses as JSON is kept as that value; anything else is text.</p>
+      <div :for={{entry, index} <- Enum.with_index(@form["metadata"])} class="ab-row" id={"meta-#{index}"}>
+        <input name={"metadata[#{index}][key]"} value={entry["key"]} placeholder="key" class="ab-mono" />
+        <input name={"metadata[#{index}][value]"} value={entry["value"]} placeholder="value" />
+        <button type="button" phx-click="meta_remove" phx-value-index={index} class="ab-danger">Remove</button>
+      </div>
+      <button type="button" phx-click="meta_add">Add Metadata</button>
     </div>
     """
   end
@@ -406,7 +427,11 @@ defmodule Atelier.Web.Testing.FixtureForm do
       </dl>
 
       <h2>Or as JSON</h2>
-      <p class="ab-desc">For an argument the contract does not declare, or a nested one. Wins over the fields when present.</p>
+      <p class="ab-desc">
+        The one place a fixture is written as JSON, on purpose: an argument the
+        contract does not declare has no field to be generated from, and a case
+        about a bad call needs exactly that. Wins over the fields when present.
+      </p>
       <textarea name="arguments_json" rows="3" placeholder={~s({"path": "/tmp/x"})}>{@form["arguments_json"]}</textarea>
     </div>
     """

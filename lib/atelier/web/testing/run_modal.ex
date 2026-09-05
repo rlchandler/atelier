@@ -30,6 +30,7 @@ defmodule Atelier.Web.Testing.RunModal do
   alias Atelier.Subject
   alias Atelier.Tests.Runner
   alias Atelier.Web.Testing.RunsView
+  alias Atelier.Web.Testing.Stubs
   alias Atelier.Web.Testing.Targets
 
   @doc """
@@ -51,7 +52,7 @@ defmodule Atelier.Web.Testing.RunModal do
         case_ids: Keyword.get(opts, :case_ids, []),
         fixture_id: Keyword.get(opts, :fixture_id),
         mode: default_mode(socket.assigns[:subject]),
-        stubs: "",
+        stubs: %{},
         result: nil,
         note: nil,
         after_run: Keyword.get(opts, :after_run)
@@ -101,7 +102,7 @@ defmodule Atelier.Web.Testing.RunModal do
     changes = %{
       fixture_id: blank_to_nil(params["fixture_id"] || rt.fixture_id),
       mode: (params["mode"] && String.to_existing_atom(params["mode"])) || rt.mode,
-      stubs: params["stubs"] || rt.stubs,
+      stubs: Stubs.from_params(params["stubs"], rt.stubs),
       target: (params["target"] && String.to_integer(params["target"])) || rt.target
     }
 
@@ -157,13 +158,22 @@ defmodule Atelier.Web.Testing.RunModal do
     subject = socket.assigns.subject
     fixture = Atelier.Fixtures.get(rt.fixture_id)
 
-    with {:ok, stubs} <- decode_stubs(rt.stubs),
-         {:ok, run} <-
-           run_fixture(subject, target, fixture, rt.mode, stubs, socket.assigns[:actor]) do
-      {:noreply, ran(socket, {:run, run}, "Run #{run.seq} recorded — #{run.status}.")}
-    else
-      {:error, reason} when is_binary(reason) -> {:noreply, put(socket, %{note: reason})}
-      {:error, reason} -> {:noreply, put(socket, %{note: "Could not run: #{inspect(reason)}"})}
+    case run_fixture(
+           subject,
+           target,
+           fixture,
+           rt.mode,
+           Stubs.decode(rt.stubs),
+           socket.assigns[:actor]
+         ) do
+      {:ok, run} ->
+        {:noreply, ran(socket, {:run, run}, "Run #{run.seq} recorded — #{run.status}.")}
+
+      {:error, reason} when is_binary(reason) ->
+        {:noreply, put(socket, %{note: reason})}
+
+      {:error, reason} ->
+        {:noreply, put(socket, %{note: "Could not run: #{inspect(reason)}"})}
     end
   end
 
@@ -202,21 +212,31 @@ defmodule Atelier.Web.Testing.RunModal do
   defp put(socket, changes),
     do: Phoenix.Component.assign(socket, rt: Map.merge(socket.assigns.rt, changes))
 
-  defp decode_stubs(raw) do
-    case String.trim(raw || "") do
-      "" ->
-        {:ok, %{}}
-
-      text ->
-        case Jason.decode(text) do
-          {:ok, %{} = stubs} -> {:ok, stubs}
-          _ -> {:error, "tool stubs must be a JSON object keyed by tool name"}
-        end
-    end
-  end
-
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(value), do: value
+
+  # The tools a stubbed run may call: the target definition's, from the
+  # catalog. A chain's are every step's, since any step may call its own.
+  defp stub_tools(nil, _subject), do: []
+
+  defp stub_tools(%{definition: %Atelier.Definition{} = definition}, _subject),
+    do: Atelier.Web.Testing.Messages.tools_for(definition.tools, Atelier.Tools.list())
+
+  defp stub_tools(%{definition: %Atelier.Schema.ChainVersion{steps: steps} = version}, _subject) do
+    names =
+      steps
+      |> Enum.flat_map(fn step ->
+        case Atelier.Chains.resolve_step(version, step) do
+          {:ok, %Atelier.Definition{tools: tools}} -> List.wrap(tools)
+          _ -> []
+        end
+      end)
+      |> Enum.uniq()
+
+    Atelier.Web.Testing.Messages.tools_for(names, Atelier.Tools.list())
+  end
+
+  defp stub_tools(_target, _subject), do: []
 
   ## Modes --------------------------------------------------------------------
 
@@ -357,7 +377,7 @@ defmodule Atelier.Web.Testing.RunModal do
 
           <div :if={@rt.mode == :stubbed}>
             <span class="ab-facet-label">Tool stubs</span>
-            <textarea name="stubs" rows="3" placeholder={~s({"run_infracost": {"result": {"monthly": 400}}})}>{@rt.stubs}</textarea>
+            <Stubs.stub_fields tools={stub_tools(@target, @subject)} boxes={@rt.stubs} />
           </div>
         <% end %>
 

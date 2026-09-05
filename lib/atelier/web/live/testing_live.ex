@@ -34,6 +34,7 @@ defmodule Atelier.Web.TestingLive do
   alias Atelier.Web.Testing.FixtureForm
   alias Atelier.Web.Testing.RunModal
   alias Atelier.Web.Testing.RunsView
+  alias Atelier.Web.Testing.Stubs
   alias Atelier.Web.Testing.Targets
 
   @page 20
@@ -230,13 +231,10 @@ defmodule Atelier.Web.TestingLive do
      assign(socket, fixture_form: FixtureForm.apply_params(socket.assigns.fixture_form, params))}
   end
 
-  def handle_event("fixture_add_message", _params, socket),
-    do:
-      {:noreply,
-       assign(socket, fixture_form: FixtureForm.add_message(socket.assigns.fixture_form))}
-
-  def handle_event("fixture_remove_message", %{"index" => index}, socket) do
-    form = FixtureForm.remove_message(socket.assigns.fixture_form, String.to_integer(index))
+  # The conversation editor's and the state rows' own events.
+  def handle_event(event, params, socket)
+      when binary_part(event, 0, 4) in ["msg_", "todo", "meta"] do
+    form = FixtureForm.update(socket.assigns.fixture_form, event, params, fixture_tools(socket))
     {:noreply, assign(socket, fixture_form: form)}
   end
 
@@ -244,7 +242,8 @@ defmodule Atelier.Web.TestingLive do
     form = FixtureForm.apply_params(socket.assigns.fixture_form, params)
     contract = if socket.assigns.kind == :tool, do: socket.assigns.owner, else: nil
 
-    with {:ok, attrs} <- FixtureForm.to_attrs(form, socket.assigns.kind, contract),
+    with {:ok, attrs} <-
+           FixtureForm.to_attrs(form, socket.assigns.kind, contract, fixture_tools(socket)),
          {:ok, _fixture} <- save_fixture(socket, attrs) do
       {:noreply, push_navigate(socket, to: path(socket.assigns, ["fixtures"]))}
     else
@@ -496,6 +495,9 @@ defmodule Atelier.Web.TestingLive do
 
   def handle_event("rt_" <> _ = event, params, socket),
     do: RunModal.handle_event(event, params, socket)
+
+  defp fixture_tools(socket),
+    do: FixtureForm.tools(socket.assigns[:definition], socket.assigns[:catalog] || [])
 
   defp save_fixture(%{assigns: %{editing: %Atelier.Schema.Fixture{} = fixture}}, attrs),
     do: Fixtures.update(fixture, attrs)
@@ -759,13 +761,8 @@ defmodule Atelier.Web.TestingLive do
 
         <div :if={@case_form["test_class"] == "stubbed" and stub_tools(assigns) != []}>
           <h2>Tool stubs</h2>
-          <p class="ab-desc">What each tool returns when the agent calls it. JSON; leave blank for a tool this case does not stub.</p>
-          <dl class="ab-kv">
-            <%= for tool <- stub_tools(assigns) do %>
-              <dt class="ab-mono">{tool}</dt>
-              <dd><textarea name={"stubs[#{tool}]"} rows="2" placeholder={~s({"result": …})}>{Map.get(@case_form["stubs"], tool, "")}</textarea></dd>
-            <% end %>
-          </dl>
+          <p class="ab-desc">What each tool returns when the agent calls it. Leave a tool blank and a run that calls it says so.</p>
+          <Stubs.stub_fields tools={FixtureForm.tools(@definition, @catalog)} boxes={@case_form["stubs"]} />
         </div>
       </div>
 

@@ -91,7 +91,7 @@ defmodule Atelier.Web.Testing.CaseForm do
       "expectations" =>
         if(rows == [], do: [%{"kind" => default_kind(kind), "value" => ""}], else: rows),
       "advanced" => if(leftovers == [], do: "", else: Jason.encode!(leftovers, pretty: true)),
-      "stubs" => Map.new(test_case.tool_stubs || %{}, fn {k, v} -> {k, Jason.encode!(v)} end),
+      "stubs" => Atelier.Web.Testing.Stubs.to_boxes(test_case.tool_stubs),
       "samples" => to_string(test_case.samples || 1),
       "pass_threshold" => to_string(test_case.pass_threshold || 1),
       "required" => test_case.required || false
@@ -258,20 +258,9 @@ defmodule Atelier.Web.Testing.CaseForm do
     end
   end
 
-  defp decode_stubs(stubs) do
-    Enum.reduce_while(stubs, {:ok, %{}}, fn {tool, raw}, {:ok, acc} ->
-      case String.trim(raw || "") do
-        "" ->
-          {:cont, {:ok, acc}}
-
-        text ->
-          case Jason.decode(text) do
-            {:ok, value} -> {:cont, {:ok, Map.put(acc, tool, value)}}
-            {:error, _} -> {:halt, {:error, "the stub for #{tool} is not valid JSON"}}
-          end
-      end
-    end)
-  end
+  # Text that parses as JSON is that value; anything else is the string the
+  # tool is said to have returned. A blank box is a tool this case does not stub.
+  defp decode_stubs(stubs), do: {:ok, Atelier.Web.Testing.Stubs.decode(stubs)}
 
   defp to_integer(raw, default) do
     case Integer.parse(to_string(raw || "")) do

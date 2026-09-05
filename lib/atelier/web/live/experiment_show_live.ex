@@ -27,6 +27,7 @@ defmodule Atelier.Web.ExperimentShowLive do
   alias Atelier.Schema.Run
   alias Atelier.Web.Paths
   alias Atelier.Web.Router
+  alias Atelier.Web.Testing.Messages
   alias Atelier.Web.Testing.RunsView
 
   @impl true
@@ -49,7 +50,7 @@ defmodule Atelier.Web.ExperimentShowLive do
         agent = Experiments.agent(experiment)
 
         cond do
-          is_binary(agent_key) and agent && agent.key != agent_key ->
+          (is_binary(agent_key) and agent) && agent.key != agent_key ->
             {:ok, push_navigate(socket, to: Paths.agent_experiment(prefix, agent.key, id))}
 
           true ->
@@ -99,21 +100,50 @@ defmodule Atelier.Web.ExperimentShowLive do
   # asked for, so an in-progress edit can be invalid without the form fighting.
   defp seed_editor(socket) do
     request = Experiments.request_of(socket.assigns.experiment, socket.assigns.selected)
-    assign(socket, draft: draft_from(request))
+    assign(socket, draft: draft_from(request, socket))
   end
 
-  defp draft_from(request) do
+  # Messages are the shared conversation rows. Tools are the schemas the
+  # model is offered: the captured ones and the agent's from the catalog, each
+  # on or off, because a tool's description is prompt surface and taking one
+  # away is an experiment worth running.
+  defp draft_from(request, socket) do
     params = request["params"] || %{}
+    offered = request["tools"] || []
 
     %{
       "provider" => request["provider"] || "",
       "model" => request["model"] || "",
       "temperature" => to_string(params["temperature"] || ""),
       "system" => request["system"] || "",
-      "messages" => encode(request["messages"] || []),
-      "tools" => encode(request["tools"] || []),
+      "messages" => Messages.from_input(request["messages"]),
+      "tools" => tool_pool(offered, socket.assigns.agent),
+      "offered" => Enum.map(offered, & &1["name"]),
       "params" => params
     }
+  end
+
+  defp tool_pool(captured, agent) do
+    from_catalog =
+      case agent && Atelier.Drafts.definition(agent) do
+        {:ok, definition} ->
+          definition.tools
+          |> List.wrap()
+          |> Enum.map(&Atelier.Tools.get/1)
+          |> Enum.reject(&is_nil/1)
+          |> Enum.map(
+            &%{
+              "name" => &1.name,
+              "description" => &1.description || "",
+              "parameters_schema" => &1.input_schema
+            }
+          )
+
+        _ ->
+          []
+      end
+
+    Enum.uniq_by(captured ++ from_catalog, & &1["name"])
   end
 
   defp request_from_draft(draft) do
@@ -127,10 +157,33 @@ defmodule Atelier.Web.ExperimentShowLive do
       "model" => draft["model"],
       "params" => params,
       "system" => draft["system"],
-      "messages" => decode_list(draft["messages"]),
-      "tools" => decode_list(draft["tools"])
+      "messages" => Messages.to_input(draft["messages"], editor_tools(draft)),
+      "tools" => Enum.filter(draft["tools"], &(&1["name"] in draft["offered"]))
     }
   end
+
+  # The offered tools, in the shape the conversation editor wants for calls.
+  defp editor_tools(draft) do
+    draft["tools"]
+    |> Enum.filter(&(&1["name"] in draft["offered"]))
+    |> Enum.map(fn tool ->
+      %{
+        name: tool["name"],
+        description: tool["description"],
+        variables: Atelier.Tools.Variable.from_schema(tool["parameters_schema"] || %{})
+      }
+    end)
+  end
+
+  # Checkboxes only post when ticked; the hidden "seen" marker says the
+  # form was submitted at all, so an unticked list means none rather than
+  # "keep what was there".
+  defp put_offered(draft, %{"tools_seen" => _} = params) do
+    offered = params["offered"] |> List.wrap() |> Enum.filter(&is_binary/1)
+    Map.put(draft, "offered", offered)
+  end
+
+  defp put_offered(draft, _params), do: draft
 
   defp put_temperature(params, value) when value in [nil, ""], do: params
 
@@ -140,22 +193,6 @@ defmodule Atelier.Web.ExperimentShowLive do
       :error -> params
     end
   end
-
-  defp encode(data) do
-    case Jason.encode(data, pretty: true) do
-      {:ok, json} -> json
-      _ -> "[]"
-    end
-  end
-
-  defp decode_list(text) when is_binary(text) do
-    case Jason.decode(text) do
-      {:ok, list} when is_list(list) -> list
-      _ -> []
-    end
-  end
-
-  defp decode_list(_), do: []
 
   ## Events -------------------------------------------------------------------
 
@@ -173,8 +210,22 @@ defmodule Atelier.Web.ExperimentShowLive do
   end
 
   def handle_event("edit", params, socket) do
-    editable = Map.take(params, ~w(provider model temperature system messages tools))
-    {:noreply, assign(socket, draft: Map.merge(socket.assigns.draft, editable))}
+    draft = socket.assigns.draft
+
+    draft =
+      draft
+      |> Map.merge(Map.take(params, ~w(provider model temperature system)))
+      |> Map.put("messages", Messages.from_params(params["messages"], draft["messages"]))
+      |> put_offered(params)
+
+    {:noreply, assign(socket, draft: draft)}
+  end
+
+  # The conversation editor's own events.
+  def handle_event("msg_" <> _ = event, params, socket) do
+    draft = socket.assigns.draft
+    rows = Messages.update(draft["messages"], event, params, editor_tools(draft))
+    {:noreply, assign(socket, draft: Map.put(draft, "messages", rows))}
   end
 
   def handle_event("run", params, socket) do
@@ -204,7 +255,10 @@ defmodule Atelier.Web.ExperimentShowLive do
          {:ok, sample} <-
            Experiments.sample(socket.assigns.experiment, run, actor: socket.assigns.actor) do
       {:noreply,
-       socket |> assign(selected_id: sample.id, flash_note: note_for(sample)) |> load() |> seed_editor()}
+       socket
+       |> assign(selected_id: sample.id, flash_note: note_for(sample))
+       |> load()
+       |> seed_editor()}
     else
       _ -> {:noreply, assign(socket, flash_note: "Could not sample that run.")}
     end
@@ -218,8 +272,11 @@ defmodule Atelier.Web.ExperimentShowLive do
 
   def handle_event("choose", %{"id" => id}, socket) do
     case Experiments.choose(socket.assigns.experiment, id) do
-      {:ok, _} -> {:noreply, load(socket)}
-      {:error, reason} -> {:noreply, assign(socket, flash_note: "Could not choose: #{inspect(reason)}")}
+      {:ok, _} ->
+        {:noreply, load(socket)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, flash_note: "Could not choose: #{inspect(reason)}")}
     end
   end
 
@@ -257,10 +314,14 @@ defmodule Atelier.Web.ExperimentShowLive do
        push_navigate(socket, to: Paths.draft(socket.assigns.prefix, socket.assigns.agent.key))}
     else
       {:error, {:held_by, who}} ->
-        {:noreply, assign(socket, flash_note: "The draft is held by #{who}; take it over from the draft editor first.")}
+        {:noreply,
+         assign(socket,
+           flash_note: "The draft is held by #{who}; take it over from the draft editor first."
+         )}
 
       {:error, :forbidden} ->
-        {:noreply, assign(socket, flash_note: "Putting this on the draft needs the draft permission.")}
+        {:noreply,
+         assign(socket, flash_note: "Putting this on the draft needs the draft permission.")}
 
       {:error, reason} ->
         {:noreply, assign(socket, flash_note: "Could not update the draft: #{inspect(reason)}")}
@@ -284,7 +345,9 @@ defmodule Atelier.Web.ExperimentShowLive do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp note_for(%Run{status: "completed", seq: seq}), do: "Run #{seq} recorded."
-  defp note_for(%Run{status: status, seq: seq, error: error}), do: "Run #{seq} #{status}: #{error}"
+
+  defp note_for(%Run{status: status, seq: seq, error: error}),
+    do: "Run #{seq} #{status}: #{error}"
 
   defp to_integer(value) when is_integer(value), do: value
 
@@ -303,7 +366,8 @@ defmodule Atelier.Web.ExperimentShowLive do
   # Against the picked run when one is picked, else against the baseline —
   # "is this better than what we started with" is the common question.
   defp comparison(assigns) do
-    base = assigns.compare || Enum.find(assigns.runs, &(&1.id == assigns.experiment.baseline_run_id))
+    base =
+      assigns.compare || Enum.find(assigns.runs, &(&1.id == assigns.experiment.baseline_run_id))
 
     if base && assigns.selected && base.id != assigns.selected.id,
       do: Runs.compare(base, assigns.selected),
@@ -475,13 +539,21 @@ defmodule Atelier.Web.ExperimentShowLive do
         </label>
 
         <details>
-          <summary>Messages (JSON)</summary>
-          <textarea name="messages" rows="8" class="ab-mono">{@draft["messages"]}</textarea>
+          <summary>Messages ({length(@draft["messages"])})</summary>
+          <Messages.rows rows={@draft["messages"]} tools={editor_tools(@draft)} />
         </details>
 
         <details>
-          <summary>Tools offered (JSON) — descriptions are prompt surface</summary>
-          <textarea name="tools" rows="8" class="ab-mono">{@draft["tools"]}</textarea>
+          <summary>Tools offered ({length(@draft["offered"])} of {length(@draft["tools"])}) — descriptions are prompt surface</summary>
+          <input type="hidden" name="tools_seen" value="1" />
+          <p :if={@draft["tools"] == []} class="ab-empty">Nothing was offered, and the agent names no tools.</p>
+          <label :for={tool <- @draft["tools"]} class="ab-check" style="display:flex;margin:.3rem 0">
+            <input type="checkbox" name="offered[]" value={tool["name"]} checked={tool["name"] in @draft["offered"]} />
+            <span>
+              <span class="ab-mono">{tool["name"]}</span>
+              <span class="ab-desc">{tool["description"]}</span>
+            </span>
+          </label>
         </details>
 
         <div class="ab-row" style="margin-top:.6rem">
