@@ -93,6 +93,8 @@ defmodule Atelier.Web.AgentShowLive do
       agent_key={@agent && @key}
       active={if @live_action == :versions, do: :versions, else: :agents}
     >
+      <:title_suffix :if={@live_action == :show && @agent}>{@key}</:title_suffix>
+
       <:breadcrumb>
         <a href={Paths.index(@prefix)}>Agents</a> /
         <a :if={@live_action == :versions} href={Paths.agent(@prefix, @key)}>

@@ -124,6 +124,7 @@ defmodule Atelier.Web.Layouts do
 
   slot(:breadcrumb)
   slot(:actions)
+  slot(:title_suffix, doc: "trails the title in the same line, e.g. a key beside a name")
   slot(:title_meta, doc: "inline beside the page title, e.g. a version pill")
   slot(:inner_block, required: true)
 
@@ -215,6 +216,7 @@ defmodule Atelier.Web.Layouts do
             <h1 class="ab-title">{@title}</h1>
             <span :if={@title_meta != []} class="ab-title-meta">{render_slot(@title_meta)}</span>
           </div>
+          <div :if={@title_suffix != []} class="ab-title-key">{render_slot(@title_suffix)}</div>
           <p :if={@subtitle} class="ab-sub">{@subtitle}</p>
 
           {render_slot(@inner_block)}
@@ -508,6 +510,10 @@ defmodule Atelier.Web.Layouts do
     /* The title and whatever sits beside it (a version pill) share a baseline;
        the meta is pushed to the right edge. */
     .ab-title-row { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+    /* The key under the name: the secondary identifier, in mono light grey, at
+       the title's size. */
+    .ab-title-key { margin-top: .1rem; font-family: var(--ab-mono); font-size: 1.6rem;
+      color: var(--ab-ink-2); }
     .ab-title-meta { margin-left: auto; padding-right: 1rem; }
     .ab-title-meta .ab-held { font-size: 1.6rem; }
     .ab-sub { color: var(--ab-ink-2); margin: 0 0 1.2rem; }
@@ -733,7 +739,7 @@ defmodule Atelier.Web.Layouts do
 
     @media (max-width: 40rem) {
       .ab-panel { padding: 1rem .85rem 4rem; }
-      .ab-title { font-size: 1.3rem; }
+      .ab-title, .ab-title-key { font-size: 1.3rem; }
 
       /* Fixed widths are set inline per field, so this has to outrank them. */
       input, select, textarea { width: 100% !important; max-width: 100%; }
