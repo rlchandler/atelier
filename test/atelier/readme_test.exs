@@ -22,7 +22,9 @@ defmodule Atelier.ReadmeTest do
       ~w(repo pubsub llm runtime tool_registry middleware_registry context_registry
          correlation endpoint live_socket_js environment_label req_options
          quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
-         transfer_key transfer_read_only secret_key chain_host)
+         transfer_key transfer_read_only secret_key chain_host
+         correlation_links capture sample_rate redact retention_days only_kinds
+         only_correlation collector_high_water)
 
     named =
       ~r/^\s{2}(\w+):/m
