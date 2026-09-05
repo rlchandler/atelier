@@ -54,7 +54,7 @@ defmodule Atelier.Web.Tools.Show do
       <%!-- Only alongside the heading — a page that shows the contract under its
             own "Takes and returns" section already prints the description above
             (heading={false}), and repeating it here reads as a duplicate. --%>
-      <p :if={@heading && @contract.description} class="ab-desc">{@contract.description}</p>
+      <p :if={@heading && @contract.description}>{@contract.description}</p>
 
       <%!-- Takes/returns read like a function's args in the docs: a caption, then
             each parameter as a mono name with its type and a description under

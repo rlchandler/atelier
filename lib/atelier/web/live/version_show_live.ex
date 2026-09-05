@@ -102,7 +102,7 @@ defmodule Atelier.Web.VersionShowLive do
       </:breadcrumb>
 
       <:actions>
-        <button :if={@record && @subject} phx-click="open_run_tests">Run tests</button>
+        <button :if={@record && @subject} phx-click="open_run_tests">Run Tests</button>
       </:actions>
 
       <RunModal.run_modal
@@ -120,7 +120,7 @@ defmodule Atelier.Web.VersionShowLive do
       </div>
 
       <div :if={@record}>
-        <Show.summary definition={@definition}>
+        <Show.summary definition={@definition} prefix={@prefix}>
           <:meta>
             <h2>Provenance</h2>
             <dl class="ab-kv">
@@ -142,7 +142,7 @@ defmodule Atelier.Web.VersionShowLive do
           </:meta>
         </Show.summary>
 
-        <Show.definition :if={@definition} definition={@definition} except={[:model, :tools]} />
+        <Show.definition :if={@definition} definition={@definition} prefix={@prefix} except={[:model, :tools]} />
       </div>
     </.shell>
     """

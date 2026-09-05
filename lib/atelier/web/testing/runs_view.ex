@@ -175,7 +175,7 @@ defmodule Atelier.Web.Testing.RunsView do
               <span class="ab-row">
                 <button phx-click="show_run" phx-value-run_id={run.id}>Transcript</button>
                 <button phx-click="fork" phx-value-run_id={run.id}>Fork</button>
-                <button :if={@promotable?} phx-click="promote" phx-value-run_id={run.id}>Make a case</button>
+                <button :if={@promotable?} phx-click="promote" phx-value-run_id={run.id}>Make a Case</button>
                 <button phx-click="toggle_compare" phx-value-run_id={run.id}>
                   {if run.id in @compare_ids, do: "Selected", else: "Compare"}
                 </button>

@@ -257,7 +257,7 @@ defmodule Atelier.Web.Testing.FixtureForm do
       <% end %>
 
       <div class="ab-row">
-        <button type="submit" class="ab-primary">{if @editing?, do: "Save changes", else: "Save fixture"}</button>
+        <button type="submit" class="ab-primary">{if @editing?, do: "Save Changes", else: "Save Fixture"}</button>
         <a href={@cancel_href}>Cancel</a>
       </div>
     </form>
@@ -287,7 +287,7 @@ defmodule Atelier.Web.Testing.FixtureForm do
         <textarea name={"messages[#{index}][content]"} rows="3" placeholder="What is said">{message["content"]}</textarea>
       </div>
 
-      <button type="button" phx-click="fixture_add_message">Add a message</button>
+      <button type="button" phx-click="fixture_add_message">Add a Message</button>
     </div>
     """
   end

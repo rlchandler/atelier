@@ -103,7 +103,7 @@ defmodule Atelier.Web.AgentShowLive do
       </:breadcrumb>
 
       <:actions>
-        <button :if={@agent && @active && @live_action == :show} phx-click="open_run_tests">Run tests</button>
+        <button :if={@agent && @active && @live_action == :show} phx-click="open_run_tests">Run Tests</button>
       </:actions>
 
       <.runtime_prompt_notice :if={@live_action == :show} definition={@definition} />
@@ -117,7 +117,7 @@ defmodule Atelier.Web.AgentShowLive do
       </div>
 
       <div :if={@definition && @live_action == :show}>
-        <Show.summary definition={@definition}>
+        <Show.summary definition={@definition} prefix={@prefix}>
           <:meta>
             <h2>Live version</h2>
             <dl class="ab-kv">
@@ -136,7 +136,7 @@ defmodule Atelier.Web.AgentShowLive do
           </:meta>
         </Show.summary>
 
-        <Show.definition definition={@definition} except={[:model, :tools]} />
+        <Show.definition definition={@definition} prefix={@prefix} except={[:model, :tools]} />
       </div>
 
       <RunModal.run_modal

@@ -522,7 +522,7 @@ defmodule Atelier.Web.DraftEditLive do
         </span>
 
         <button :if={is_nil(@draft) && @may_draft?} phx-click="open_draft" class="ab-primary">
-          Open a draft
+          Open a Draft
         </button>
 
         <button
@@ -530,17 +530,17 @@ defmodule Atelier.Web.DraftEditLive do
           phx-click="open_draft"
           phx-value-take_over="true"
         >
-          Take over
+          Take Over
         </button>
 
         <button :if={@draft && @may_draft? && holding?(assigns)} phx-click="save" class="ab-primary">
-          Save draft
+          Save Draft
         </button>
 
-        <button :if={@draft} phx-click="open_run_tests">Run tests</button>
+        <button :if={@draft} phx-click="open_run_tests">Run Tests</button>
 
         <button :if={@draft && @may_draft? && holding?(assigns)} phx-click="toggle_propose">
-          Open a change request
+          Open a Change Request
         </button>
 
         <button :if={@draft && @may_draft? && holding?(assigns)} phx-click="discard" class="ab-danger">
@@ -560,7 +560,7 @@ defmodule Atelier.Web.DraftEditLive do
         </p>
         <form phx-submit="propose" class="ab-row">
           <input name="title" placeholder="What this change does" required />
-          <button type="submit" class="ab-primary">Open it</button>
+          <button type="submit" class="ab-primary">Open It</button>
         </form>
       </div>
 
@@ -605,8 +605,15 @@ defmodule Atelier.Web.DraftEditLive do
       <div class="ab-facet">
         <span class="ab-facet-label">Model</span>
         <span class="ab-mono">{model_line(@working.model)}</span>
-        <button :if={@may_draft? && @draft} phx-click="open_modal" phx-value-which="model">
-          Change
+        <button
+          :if={@may_draft? && @draft}
+          phx-click="open_modal"
+          phx-value-which="model"
+          class="ab-facet-edit"
+          title="Change"
+          aria-label="Change"
+        >
+          ✎
         </button>
       </div>
 
@@ -618,8 +625,15 @@ defmodule Atelier.Web.DraftEditLive do
           <span :if={tool in @unimplemented} class="ab-pill err">no implementation</span>
           <span :if={tool in @unfulfilled} class="ab-pill err">code does not match</span>
         </span>
-        <button :if={@may_draft? && @draft} phx-click="open_modal" phx-value-which="tools">
-          Change
+        <button
+          :if={@may_draft? && @draft}
+          phx-click="open_modal"
+          phx-value-which="tools"
+          class="ab-facet-edit"
+          title="Change"
+          aria-label="Change"
+        >
+          ✎
         </button>
       </div>
 
@@ -632,8 +646,15 @@ defmodule Atelier.Web.DraftEditLive do
             not implemented
           </span>
         </span>
-        <button :if={@may_draft? && @draft} phx-click="open_modal" phx-value-which="middleware">
-          Change
+        <button
+          :if={@may_draft? && @draft}
+          phx-click="open_modal"
+          phx-value-which="middleware"
+          class="ab-facet-edit"
+          title="Change"
+          aria-label="Change"
+        >
+          ✎
         </button>
       </div>
 
@@ -737,7 +758,7 @@ defmodule Atelier.Web.DraftEditLive do
 
       <form :if={@draft && @may_draft?} phx-submit="add_context_var" class="ab-row">
         <input name="name" placeholder="Variable name" required />
-        <button type="submit">Declare a variable</button>
+        <button type="submit">Declare a Variable</button>
       </form>
     </div>
     """

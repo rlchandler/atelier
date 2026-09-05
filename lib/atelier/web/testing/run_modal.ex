@@ -365,7 +365,7 @@ defmodule Atelier.Web.Testing.RunModal do
 
         <div class="ab-row" style="margin-top:.6rem">
           <button type="submit" class="ab-primary">Run</button>
-          <a :if={@runs_href} href={@runs_href}>See all runs</a>
+          <a :if={@runs_href} href={@runs_href}>See All Runs</a>
         </div>
       </form>
 

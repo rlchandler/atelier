@@ -281,7 +281,7 @@ defmodule Atelier.Web.ChangeRequestLive do
               Approve
             </button>
             <button phx-click="publish" phx-value-id={@selected.id}>Publish</button>
-            <button phx-click="toggle_break_glass" class="ab-danger">Break glass</button>
+            <button phx-click="toggle_break_glass" class="ab-danger">Break Glass</button>
           </div>
 
           <form :if={@break_glass_open} phx-submit="break_glass" style="margin-top:.9rem">
@@ -291,7 +291,7 @@ defmodule Atelier.Web.ChangeRequestLive do
             </p>
             <span class="ab-row">
               <input name="reason" placeholder="Why this cannot wait" required style="width:26rem" />
-              <button type="submit" class="ab-danger">Publish without approval</button>
+              <button type="submit" class="ab-danger">Publish Without Approval</button>
             </span>
           </form>
         </div>

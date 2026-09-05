@@ -163,11 +163,11 @@ defmodule Atelier.Web.TestingLive do
   defp definition(_assigns), do: nil
 
   defp heading(:fixtures), do: "Fixtures"
-  defp heading(:new_fixture), do: "New fixture"
-  defp heading(:edit_fixture), do: "Edit fixture"
-  defp heading(:cases), do: "Test cases"
-  defp heading(:new_case), do: "New test case"
-  defp heading(:edit_case), do: "Edit test case"
+  defp heading(:new_fixture), do: "New Fixture"
+  defp heading(:edit_fixture), do: "Edit Fixture"
+  defp heading(:cases), do: "Test Cases"
+  defp heading(:new_case), do: "New Test Case"
+  defp heading(:edit_case), do: "Edit Test Case"
   defp heading(:runs), do: "Runs"
 
   defp screen_of(action) when action in [:fixtures, :new_fixture, :edit_fixture], do: :fixtures
@@ -548,12 +548,12 @@ defmodule Atelier.Web.TestingLive do
       </:breadcrumb>
 
       <:actions>
-        <a :if={@live_action == :fixtures} href={path(assigns, ["fixtures", "new"])} class="ab-button ab-primary">New fixture</a>
-        <a :if={@live_action == :cases} href={path(assigns, ["cases", "new"])} class="ab-button ab-primary">New test case</a>
+        <a :if={@live_action == :fixtures} href={path(assigns, ["fixtures", "new"])} class="ab-button ab-primary">New Fixture</a>
+        <a :if={@live_action == :cases} href={path(assigns, ["cases", "new"])} class="ab-button ab-primary">New Test Case</a>
         <button :if={@live_action == :cases and @cases != []} phx-click="run_selected" disabled={MapSet.size(@selected) == 0}>
-          Run selected ({MapSet.size(@selected)})
+          Run Selected ({MapSet.size(@selected)})
         </button>
-        <button :if={@live_action == :cases and @cases != []} phx-click="run_all">Run all</button>
+        <button :if={@live_action == :cases and @cases != []} phx-click="run_all">Run All</button>
       </:actions>
 
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
@@ -631,8 +631,8 @@ defmodule Atelier.Web.TestingLive do
         <li :for={test_case <- @deleting.cases}><strong>{test_case.name}</strong></li>
       </ul>
       <div class="ab-row">
-        <button phx-click="confirm_delete_fixture" class="ab-danger">Retire the cases and delete</button>
-        <button phx-click="cancel_delete">Keep it</button>
+        <button phx-click="confirm_delete_fixture" class="ab-danger">Retire the Cases and Delete</button>
+        <button phx-click="cancel_delete">Keep It</button>
       </div>
     </div>
     """
@@ -669,8 +669,8 @@ defmodule Atelier.Web.TestingLive do
       </p>
 
       <div :if={@cases != []} class="ab-row" style="margin-bottom:.5rem">
-        <button phx-click="select_all_cases">Select all</button>
-        <button phx-click="select_no_cases">Select none</button>
+        <button phx-click="select_all_cases">Select All</button>
+        <button phx-click="select_no_cases">Select None</button>
       </div>
 
       <ul :if={@cases != []} class="ab-items ab-divided">
@@ -789,7 +789,7 @@ defmodule Atelier.Web.TestingLive do
           <button type="button" phx-click="case_remove_expectation" phx-value-index={index} class="ab-danger">Remove</button>
         </div>
 
-        <button type="button" phx-click="case_add_expectation">Add another</button>
+        <button type="button" phx-click="case_add_expectation">Add Another</button>
 
         <details style="margin-top:.8rem">
           <summary>Advanced: assertions as JSON</summary>
@@ -825,7 +825,7 @@ defmodule Atelier.Web.TestingLive do
       </div>
 
       <div class="ab-row">
-        <button type="submit" class="ab-primary">{if @editing, do: "Save changes", else: "Save test case"}</button>
+        <button type="submit" class="ab-primary">{if @editing, do: "Save Changes", else: "Save Test Case"}</button>
         <a href={path(assigns, ["cases"])}>Cancel</a>
       </div>
     </form>
@@ -872,7 +872,7 @@ defmodule Atelier.Web.TestingLive do
 
       <RunsView.runs_table :if={@runs != []} runs={@runs} compare_ids={@compare_ids} fixtures={@fixtures} />
 
-      <button :if={length(@runs) >= 20} phx-click="more_runs" style="margin-top:.6rem">Show more</button>
+      <button :if={length(@runs) >= 20} phx-click="more_runs" style="margin-top:.6rem">Show More</button>
     </div>
     """
   end

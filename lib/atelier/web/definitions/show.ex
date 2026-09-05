@@ -13,6 +13,7 @@ defmodule Atelier.Web.Definitions.Show do
 
   alias Atelier.Definition
   alias Atelier.Middleware
+  alias Atelier.Web.Paths
 
   @doc """
   The compact top card every definition screen opens with: whatever metadata the
@@ -25,6 +26,7 @@ defmodule Atelier.Web.Definitions.Show do
   repeated below.
   """
   attr(:definition, :any, default: nil)
+  attr(:prefix, :string, default: nil, doc: "when set, tools link to their catalog pages")
   slot(:meta, required: true)
 
   def summary(assigns) do
@@ -37,12 +39,13 @@ defmodule Atelier.Web.Definitions.Show do
 
       <div :if={is_nil(@definition)}>{render_slot(@meta)}</div>
 
-      <.tools_section :if={@definition} definition={@definition} />
+      <.tools_section :if={@definition} definition={@definition} prefix={@prefix} />
     </div>
     """
   end
 
   attr(:definition, Definition, required: true)
+  attr(:prefix, :string, default: nil, doc: "when set, tools link to their catalog pages")
 
   attr(:except, :list,
     default: [],
@@ -66,7 +69,7 @@ defmodule Atelier.Web.Definitions.Show do
     </div>
 
     <div :if={:tools not in @except} class="ab-card">
-      <.tools_section definition={@definition} />
+      <.tools_section definition={@definition} prefix={@prefix} />
     </div>
 
     <div :if={@definition.context_variables != []} class="ab-card ab-scroll">
@@ -149,13 +152,17 @@ defmodule Atelier.Web.Definitions.Show do
 
   @doc "The tools heading and list, without a card wrapper so a caller can compose it."
   attr(:definition, Definition, required: true)
+  attr(:prefix, :string, default: nil, doc: "when set, each tool links to its catalog page")
 
   def tools_section(assigns) do
     ~H"""
     <h2>Tools</h2>
     <p :if={@definition.tools == []} class="ab-empty">No tools.</p>
     <ul :if={@definition.tools != []} class="ab-mono">
-      <li :for={tool <- @definition.tools}>{tool}</li>
+      <li :for={tool <- @definition.tools}>
+        <a :if={@prefix} href={Paths.tool(@prefix, tool)}>{tool}</a>
+        <span :if={is_nil(@prefix)}>{tool}</span>
+      </li>
     </ul>
     """
   end

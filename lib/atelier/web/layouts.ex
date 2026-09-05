@@ -235,7 +235,9 @@ defmodule Atelier.Web.Layouts do
 
     ~H"""
     <div class="ab-subnav">
-      <a href={Paths.subject(@prefix, @kind, @key)} class="ab-subnav-head">{@key}</a>
+      <a href={Paths.subject(@prefix, @kind, @key)} class="ab-subnav-head">
+        {subject_name(@kind, @key)}
+      </a>
       <div class="ab-subnav-body">
         <div class="ab-subnav-group">
           <span class="ab-subnav-head">testing</span>
@@ -253,10 +255,19 @@ defmodule Atelier.Web.Layouts do
   defp testing_nav do
     [
       {"Fixtures", "fixtures", :fixtures},
-      {"Test cases", "cases", :cases},
+      {"Test Cases", "cases", :cases},
       {"Runs", "runs", :runs}
     ]
   end
+
+  # A subject's display name for the nav heading: an agent's or a chain's stored
+  # name, falling back to the key. A tool's name is its key, so it is shown as-is.
+  defp subject_name(:agent, key), do: named(Atelier.Definitions.get_agent_by_key(key), key)
+  defp subject_name(:chain, key), do: named(Atelier.Chains.get(key), key)
+  defp subject_name(_kind, key), do: key
+
+  defp named(%{name: name}, _key) when is_binary(name) and name != "", do: name
+  defp named(_record, key), do: key
 
   # Below the nav rather than in the scrolling panel: watching what you are
   # changing while you change it is the whole value, and it had none at the
@@ -657,6 +668,15 @@ defmodule Atelier.Web.Layouts do
       text-transform: uppercase; letter-spacing: .08em; color: var(--ab-ink-2);
       min-width: 4rem; }
     .ab-facet-tool { display: inline-flex; gap: .35rem; align-items: baseline; }
+    /* The pencil that edits a facet — an icon button, so subtle until hovered
+       rather than a bordered "Change" competing with the value beside it. */
+    /* `transform: scaleX(-1)` mirrors the pencil so it tilts to the right — tip
+       at lower-right — while staying the same monochrome glyph. */
+    .ab-facet-edit { margin-left: -.35rem; padding: .05rem .35rem; font-size: 1rem;
+      line-height: 1; border-color: transparent; background: transparent;
+      color: var(--ab-ink-2); display: inline-block; transform: scaleX(-1); }
+    .ab-facet-edit:hover:not(:disabled) { color: var(--ab-accent);
+      border-color: var(--ab-accent); }
     /* Several contracts stacked in one card want a rule between them, or the
        last argument of one reads as the first of the next. */
     .ab-tool-contract + .ab-tool-contract { border-top: 1px solid var(--ab-line);
@@ -673,8 +693,11 @@ defmodule Atelier.Web.Layouts do
       border-left: 1px solid var(--ab-line); }
     .ab-param { display: flex; flex-direction: column; gap: .15rem; }
     .ab-param-head { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
-    .ab-param-name { font-family: var(--ab-mono); font-weight: 600; color: var(--ab-ink);
-      font-size: .9rem; }
+    /* Dark grey rather than the near-black ink — the arg name stays prominent
+       without shouting. Mixed from the theme tokens so it softens in dark mode
+       too. */
+    .ab-param-name { font-family: var(--ab-mono); font-weight: 600; font-size: .9rem;
+      color: color-mix(in srgb, var(--ab-ink) 65%, var(--ab-ink-2)); }
     .ab-param-type { font-family: var(--ab-mono); font-size: .82rem; color: var(--ab-ink-2); }
     .ab-param-desc { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ab-ink-2); }
     .ab-check { display: inline-flex; gap: .45rem; align-items: baseline; cursor: pointer; }

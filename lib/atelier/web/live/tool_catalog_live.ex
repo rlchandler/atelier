@@ -80,7 +80,7 @@ defmodule Atelier.Web.ToolCatalogLive do
   defp depth(:edit), do: 3
 
   defp title(:index, _name), do: "Tools"
-  defp title(:new, _name), do: "New tool"
+  defp title(:new, _name), do: "New Tool"
   defp title(:show, name), do: name
   defp title(:edit, name), do: "Edit · #{name}"
 
@@ -343,8 +343,8 @@ defmodule Atelier.Web.ToolCatalogLive do
       active={:tools}
     >
       <:actions>
-        <a class="ab-button ab-primary" href={Paths.new_tool(@prefix)}>New tool</a>
-        <button phx-click="reconcile">Recheck the registry</button>
+        <a class="ab-button ab-primary" href={Paths.new_tool(@prefix)}>New Tool</a>
+        <button phx-click="reconcile">Recheck the Registry</button>
       </:actions>
 
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
@@ -422,7 +422,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
       <:actions>
         <a class="ab-button ab-primary" href={Paths.edit_tool(@prefix, @contract.name)}>
-          Edit contract
+          Edit Contract
         </a>
       </:actions>
 
@@ -521,7 +521,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
   def render(assigns) do
     ~H"""
-    <.shell title={if @contract, do: "Edit · #{@contract.name}", else: "New tool"} prefix={@prefix} active={:tools}>
+    <.shell title={if @contract, do: "Edit · #{@contract.name}", else: "New Tool"} prefix={@prefix} active={:tools}>
       <:breadcrumb>
         <a href={Paths.tools(@prefix)}>Tools</a> /
         <span :if={@contract}>{@contract.name} / edit</span>
@@ -633,7 +633,7 @@ defmodule Atelier.Web.ToolCatalogLive do
             />
           </div>
 
-          <button type="button" phx-click="add_input">Add an argument</button>
+          <button type="button" phx-click="add_input">Add an Argument</button>
         </div>
 
         <div class="ab-card">
@@ -693,7 +693,7 @@ defmodule Atelier.Web.ToolCatalogLive do
               />
             </div>
 
-            <button type="button" phx-click="add_output_field">Add a field</button>
+            <button type="button" phx-click="add_output_field">Add a Field</button>
           </div>
         </div>
 

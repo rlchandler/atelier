@@ -171,11 +171,11 @@ defmodule Atelier.Web.ChainShowLive do
       subject={@chain && {:chain, @key}}
     >
       <:breadcrumb>
-        <a href={Paths.chains(@prefix)}>Chains</a> / {@key}
+        <a href={Paths.chains(@prefix)}>Chains</a> / {(@chain && (@chain.name || @chain.key)) || @key}
       </:breadcrumb>
 
       <:actions>
-        <button :if={@version} phx-click="open_run_tests">Run tests</button>
+        <button :if={@version} phx-click="open_run_tests">Run Tests</button>
       </:actions>
 
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
