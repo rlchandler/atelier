@@ -75,7 +75,7 @@ defmodule Atelier.Web.TraceIndexLive do
     {:noreply, patch_with(socket, Map.take(params, keys))}
   end
 
-  def handle_event("add_filter", %{"key" => key, "value" => value}, socket) do
+  def handle_event("add_filter", %{"key" => key, "val" => value}, socket) do
     if key in filter_keys(socket.assigns.filterable),
       do: {:noreply, patch_with(socket, Map.put(socket.assigns.filters, key, value))},
       else: {:noreply, socket}
@@ -162,7 +162,7 @@ defmodule Atelier.Web.TraceIndexLive do
         Traces
       </:breadcrumb>
 
-      <div class="ab-card">
+      <div class="ab-card ab-wide">
         <div class="ab-row ab-desc">
           <span :for={key <- [:capture, :redact]}>
             <span class={"ab-pill #{if @switches[key].value, do: "ok", else: "mute"}"}>{key}</span>
@@ -192,7 +192,7 @@ defmodule Atelier.Web.TraceIndexLive do
         </div>
       </div>
 
-      <div class="ab-card ab-scroll">
+      <div class="ab-card ab-scroll ab-wide">
         <p :if={@count == 0} class="ab-empty">
           No traces match.
           <span :if={not @switches.capture.value}>Capture is currently <strong>off</strong> — nothing is being recorded.</span>

@@ -127,7 +127,7 @@ defmodule Atelier.Traces do
     |> repo().all()
   end
 
-  @doc "One event, or nil. The seed for a fixture or an experiment."
+  @doc "One event, or nil. The seed for a fixture."
   @spec get_event(String.t()) :: TraceEvent.t() | nil
   def get_event(id) do
     case Ecto.UUID.cast(id) do

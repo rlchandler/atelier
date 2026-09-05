@@ -12,8 +12,9 @@ defmodule Atelier.Schema.Run do
   from has been superseded or retired.
 
   A run is about a **subject** — an agent, a tool, or a chain — and records its
-  **target**: the draft, the version, the unsaved working copy, or the tool
-  contract it ran against. "What did this run" is the first thing a reader
+  **target**: the draft, the version, the unsaved working copy, the tool
+  contract it ran against — or `captured`, for what production did, recorded
+  from a trace so later runs have something to be read against. "What did this run" is the first thing a reader
   asks, and a content hash alone does not answer it.
 
   Ratings and notes are the only mutable fields, and they are review, not result.
@@ -33,7 +34,7 @@ defmodule Atelier.Schema.Run do
   # `gated` is a chain run parked at its approval step.
   @statuses ~w(pending running completed error interrupted gated)
 
-  @target_kinds ~w(draft version working contract chain_version experiment)
+  @target_kinds ~w(draft version working contract chain_version captured)
 
   schema "atelier_runs" do
     field(:subject, :string, default: "agent")
@@ -51,7 +52,6 @@ defmodule Atelier.Schema.Run do
     field(:seq, :integer)
     field(:label, :string)
     field(:parent_run_id, :binary_id)
-    field(:experiment_id, :binary_id)
 
     field(:request, :map, default: %{})
     field(:response, :map)
@@ -84,7 +84,6 @@ defmodule Atelier.Schema.Run do
     :seq,
     :label,
     :parent_run_id,
-    :experiment_id,
     :request,
     :response,
     :execution,

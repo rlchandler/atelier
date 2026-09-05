@@ -101,30 +101,18 @@ defmodule Atelier.Web.Paths do
   @spec agent_trace(String.t(), String.t(), String.t()) :: String.t()
   def agent_trace(prefix, key, id), do: join(prefix, [encode(key), "traces", encode(id)])
 
-  @doc "Every experiment, across agents."
-  @spec experiments(String.t()) :: String.t()
-  def experiments(prefix), do: join(prefix, ["experiments"])
+  @doc """
+  The draft editor with the run dialog open on one fixture — where a turn
+  captured from a trace lands, ready to be run against the working copy.
+  """
+  @spec draft_with_fixture(String.t(), String.t(), String.t()) :: String.t()
+  def draft_with_fixture(prefix, key, fixture_id),
+    do: draft(prefix, key) <> "?fixture=" <> encode(fixture_id)
 
-  @doc "One experiment, on the cross-agent screen."
-  @spec experiment(String.t(), String.t()) :: String.t()
-  def experiment(prefix, id), do: join(prefix, ["experiments", encode(id)])
-
-  @doc "An experiment's JSON export."
-  @spec experiment_export(String.t(), String.t()) :: String.t()
-  def experiment_export(prefix, id), do: join(prefix, ["experiments", encode(id), "export.json"])
-
-  @doc "An experiment's comparison, as markdown."
-  @spec experiment_compare(String.t(), String.t()) :: String.t()
-  def experiment_compare(prefix, id), do: join(prefix, ["experiments", encode(id), "compare.md"])
-
-  @doc "An agent's experiments — the canonical experiment screen."
-  @spec agent_experiments(String.t(), String.t()) :: String.t()
-  def agent_experiments(prefix, key), do: join(prefix, [encode(key), "experiments"])
-
-  @doc "One of an agent's experiments."
-  @spec agent_experiment(String.t(), String.t(), String.t()) :: String.t()
-  def agent_experiment(prefix, key, id),
-    do: join(prefix, [encode(key), "experiments", encode(id)])
+  @doc "Two of an agent's runs compared, as markdown."
+  @spec runs_compare(String.t(), String.t(), String.t(), String.t()) :: String.t()
+  def runs_compare(prefix, key, a, b),
+    do: testing(prefix, :agent, key, ["runs", "compare.md"]) <> "?a=#{encode(a)}&b=#{encode(b)}"
 
   @doc "An agent's fixtures."
   @spec fixtures(String.t(), String.t()) :: String.t()

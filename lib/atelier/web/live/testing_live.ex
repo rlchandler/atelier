@@ -101,6 +101,17 @@ defmodule Atelier.Web.TestingLive do
               assign(socket, editing: test_case, case_form: CaseForm.from_case(test_case))
           end
 
+        # `?fixture=` and `?target=` are how a link arrives at one input's
+        # runs — from the editor, from a trace — so they are read on entry,
+        # not only from the filter form.
+        {:runs, params} when is_map_key(params, "fixture") or is_map_key(params, "target") ->
+          socket
+          |> assign(
+            filter_target: params["target"] || "",
+            filter_fixture: params["fixture"] || ""
+          )
+          |> load_runs()
+
         {:new_case, %{"from_run" => run_id}} ->
           case Runs.get(run_id) do
             nil ->
@@ -193,8 +204,18 @@ defmodule Atelier.Web.TestingLive do
   end
 
   defp load_runs(socket) do
-    assign(socket, runs: Runs.list(socket.assigns.subject, run_filters(socket.assigns, [])))
+    runs = Runs.list(socket.assigns.subject, run_filters(socket.assigns, []))
+    assign(socket, runs: baseline_first(runs, socket.assigns.filter_fixture))
   end
+
+  # Reading one input's runs, what production did comes first; everything
+  # after it is read against it.
+  defp baseline_first(runs, fixture_id) when is_binary(fixture_id) and fixture_id != "" do
+    {captured, rest} = Enum.split_with(runs, &(&1.target_kind == "captured"))
+    captured ++ rest
+  end
+
+  defp baseline_first(runs, _), do: runs
 
   defp run_filters(assigns, extra) do
     filters = [limit: @page] ++ extra
@@ -468,6 +489,22 @@ defmodule Atelier.Web.TestingLive do
 
             fixture ->
               Invocation.run_fixture(fixture, target, mode: String.to_existing_atom(run.mode))
+          end
+
+        # A captured run forks as itself — the request production sent, once
+        # more — so the fork reads as a sample of the baseline rather than as
+        # the draft's run.
+        {:agent, _target} when run.target_kind == "captured" ->
+          case Runs.captured_definition(socket.assigns.owner.key, run.request) do
+            {:ok, definition} ->
+              Runs.fork(run, definition,
+                target: {:captured, run.target_ref},
+                mode: :replay,
+                actor: socket.assigns.actor
+              )
+
+            {:error, reason} ->
+              {:error, inspect(reason)}
           end
 
         {_, target} ->
@@ -845,6 +882,29 @@ defmodule Atelier.Web.TestingLive do
     <div :if={RunsView.compare(@runs, @compare_ids)} class="ab-card">
       <h2>Comparing</h2>
       <RunsView.comparison comparison={RunsView.compare(@runs, @compare_ids)} />
+      <p :if={@kind == :agent}>
+        <a href={compare_href(assigns)} class="ab-button">Download as markdown</a>
+      </p>
+    </div>
+
+    <%!-- One input's history: what it is for, where it came from, and the
+          baseline first when it has one, so the rest read against it. --%>
+    <div :if={filtered_fixture(assigns)} class="ab-card">
+      <% fixture = filtered_fixture(assigns) %>
+      <h2>Input</h2>
+      <dl class="ab-kv">
+        <dt>Fixture</dt>
+        <dd>
+          {fixture.name}
+          <a :if={@kind == :agent} href={path(assigns, ["fixtures", fixture.id, "edit"])} class="ab-desc">edit</a>
+        </dd>
+        <dt :if={fixture.description}>About</dt>
+        <dd :if={fixture.description} style="white-space: pre-wrap">{fixture.description}</dd>
+        <dt :if={fixture.source_ref["trace_id"]}>Captured from</dt>
+        <dd :if={fixture.source_ref["trace_id"]}>
+          <a href={Paths.trace(@prefix, fixture.source_ref["trace_id"])} class="ab-mono">trace {String.slice(fixture.source_ref["trace_id"], 0, 8)}</a>
+        </dd>
+      </dl>
     </div>
 
     <div class="ab-card">
@@ -875,6 +935,19 @@ defmodule Atelier.Web.TestingLive do
   end
 
   defp target_value(%{target: {kind, ref}}), do: "#{kind}:#{ref}"
+
+  defp filtered_fixture(%{filter_fixture: id, fixtures: fixtures})
+       when is_binary(id) and id != "",
+       do: Enum.find(fixtures, &(&1.id == id))
+
+  defp filtered_fixture(_assigns), do: nil
+
+  defp compare_href(%{compare_ids: ids, runs: runs, prefix: prefix, owner: owner}) do
+    case runs |> Enum.filter(&(&1.id in ids)) |> Enum.sort_by(& &1.seq) do
+      [base, candidate] -> Paths.runs_compare(prefix, owner.key, base.id, candidate.id)
+      _ -> "#"
+    end
+  end
 
   defp message_count(%{input: %{"messages" => messages}}) when is_list(messages),
     do: length(messages)

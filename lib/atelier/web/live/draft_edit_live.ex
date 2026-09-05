@@ -102,6 +102,27 @@ defmodule Atelier.Web.DraftEditLive do
     end
   end
 
+  # `?fixture=<id>` is how a turn saved from a trace arrives: the run dialog
+  # opens on that fixture, against the working copy, so the first thing on
+  # the page is the input and the second is the prompt to change.
+  @impl true
+  def handle_params(%{"fixture" => fixture_id}, _uri, %{assigns: %{agent: %{}}} = socket)
+      when is_binary(fixture_id) and fixture_id != "" do
+    if Enum.any?(socket.assigns.fixtures, &(&1.id == fixture_id)) do
+      {:noreply,
+       RunModal.open(socket,
+         tab: :fixture,
+         fixture_id: fixture_id,
+         targets: [Targets.working(socket.assigns.working, socket.assigns.draft)],
+         after_run: &remember_suite/2
+       )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
   # `/:agent_key/draft` is two segments past the mount point.
   defp depth(_action), do: 2
 

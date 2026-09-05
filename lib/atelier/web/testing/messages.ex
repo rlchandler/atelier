@@ -3,8 +3,7 @@ defmodule Atelier.Web.Testing.Messages do
   A conversation as a form: one row per message, and on the rows that carry
   them, the tool calls the model made and the results the tools gave back.
 
-  This is the one way a conversation is edited in the builder — a fixture's
-  messages and an experiment's request use the same rows — so a message
+  This is the one way a conversation is edited in the builder, so a message
   written by hand and a message captured from a trace look the same on the
   screen and round-trip into the same shape the runtime reads back
   (`Sagents.Persistence.StateSerializer`).

@@ -53,8 +53,7 @@ defmodule Atelier.Web.Router do
         get("/api/tools/:name", Atelier.Web.ToolCatalogController, :show)
         post("/mcp", Atelier.Web.MCPController, :handle)
         get("/traces/:id/export.json", Atelier.Web.TraceController, :export)
-        get("/experiments/:id/export.json", Atelier.Web.ExperimentController, :export)
-        get("/experiments/:id/compare.md", Atelier.Web.ExperimentController, :compare)
+        get("/:agent_key/runs/compare.md", Atelier.Web.RunsController, :compare)
 
         live_session :atelier,
           session: {Atelier.Web.Router, :__session__, [path]},
@@ -74,11 +73,6 @@ defmodule Atelier.Web.Router do
           # run rather than from an agent, so a cross-agent index stays here.
           live("/traces", Atelier.Web.TraceIndexLive, :index)
           live("/traces/:id", Atelier.Web.TraceShowLive, :show)
-
-          # Experiments likewise: an agent's under its key, and every agent's
-          # here, because "what am I iterating on" spans agents too.
-          live("/experiments", Atelier.Web.ExperimentIndexLive, :index)
-          live("/experiments/:id", Atelier.Web.ExperimentShowLive, :show)
 
           live("/chains", Atelier.Web.ChainIndexLive, :index)
           live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
@@ -111,8 +105,6 @@ defmodule Atelier.Web.Router do
           live("/:agent_key/runs", Atelier.Web.TestingLive, :runs)
           live("/:agent_key/traces", Atelier.Web.TraceIndexLive, :agent)
           live("/:agent_key/traces/:id", Atelier.Web.TraceShowLive, :agent)
-          live("/:agent_key/experiments", Atelier.Web.ExperimentIndexLive, :agent)
-          live("/:agent_key/experiments/:id", Atelier.Web.ExperimentShowLive, :agent)
 
           live("/:agent_key/changes", Atelier.Web.ChangeRequestLive, :index)
           live("/:agent_key/changes/:id", Atelier.Web.ChangeRequestLive, :show)

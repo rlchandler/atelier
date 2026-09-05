@@ -66,9 +66,6 @@ defmodule Atelier.Runs do
             where: r.target_kind == ^to_string(kind) and r.target_ref == ^to_string(ref)
           )
 
-        {:experiment_id, id}, q ->
-          from(r in q, where: r.experiment_id == ^id)
-
         _other, q ->
           q
       end)
@@ -79,12 +76,6 @@ defmodule Atelier.Runs do
   @doc "One run by id, or nil."
   @spec get(String.t()) :: Run.t() | nil
   def get(id), do: repo().get(Run, id)
-
-  @doc "An experiment's runs, oldest first — the order they were tried in."
-  @spec for_experiment(String.t()) :: [Run.t()]
-  def for_experiment(experiment_id) do
-    repo().all(from(r in Run, where: r.experiment_id == ^experiment_id, order_by: [asc: r.seq]))
-  end
 
   @doc """
   Run `definition` against `fixture` for a subject, and record the result.
@@ -105,7 +96,6 @@ defmodule Atelier.Runs do
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
     * `:step_position` — for a chain's step runs, which step this was
-    * `:experiment_id` — the experiment this run is part of, when it is
     * `:trusted` — a host's own production run, which no refusal applies to
 
   A failure to build the request is recorded as an errored run rather than
@@ -130,7 +120,6 @@ defmodule Atelier.Runs do
         seq: next_seq(subject),
         label: Keyword.get(opts, :label) || label_for(subject, definition, fixture_id),
         parent_run_id: Keyword.get(opts, :parent_run_id),
-        experiment_id: Keyword.get(opts, :experiment_id),
         step_position: Keyword.get(opts, :step_position),
         mode: to_string(Keyword.get(opts, :mode, :replay))
       })
@@ -142,6 +131,90 @@ defmodule Atelier.Runs do
       {:error, reason} ->
         insert(Map.merge(base, %{request: %{}, status: "error", error: describe(reason)}))
     end
+  end
+
+  @doc """
+  Record what production did as a run.
+
+  `payload` is a captured `llm_interaction`: its `request` and `response`,
+  and `token_usage` and `latency_ms` when the capture had them. The run is
+  completed, labelled `baseline`, against `fixture`, with target `captured`
+  and the trace as its ref, under the definition hash of the request's own
+  prompt and model (`captured_definition/2`). Nothing is sent anywhere; this
+  is the answer production already gave, kept so the next run has something
+  to be read against.
+
+  Options: `:trace_id`, `:label`.
+  """
+  @spec record_captured(Atelier.Schema.Agent.t(), Fixture.t(), map(), keyword()) ::
+          {:ok, Run.t()} | {:error, term()}
+  def record_captured(%Atelier.Schema.Agent{} = agent, %Fixture{} = fixture, payload, opts \\ []) do
+    request = payload["request"] || %{}
+    response = payload["response"] || %{}
+    content = response["content"] || ""
+
+    with {:ok, definition} <- captured_definition(agent.key, request) do
+      subject = Subject.agent(agent)
+
+      insert(
+        subject
+        |> Subject.columns()
+        |> Map.merge(%{
+          seq: next_seq(subject),
+          label: Keyword.get(opts, :label, "baseline"),
+          fixture_id: fixture.id,
+          definition_hash: Definition.content_hash(definition),
+          target_kind: "captured",
+          target_ref: Keyword.get(opts, :trace_id),
+          mode: "replay",
+          status: "completed",
+          request: request,
+          response: %{"content" => content},
+          execution: %{
+            "mode" => "replay",
+            "interactions" => [
+              %{
+                "request" => request,
+                "response" => %{"content" => content},
+                "tool_calls" => response["tool_calls"] || [],
+                "tool_results" => [],
+                "token_usage" => payload["token_usage"] || %{},
+                "latency_ms" => payload["latency_ms"]
+              }
+            ],
+            "middleware" => [],
+            "stubbed_tools" => []
+          },
+          token_usage: payload["token_usage"] || %{},
+          latency_ms: payload["latency_ms"]
+        })
+      )
+    end
+  end
+
+  @doc """
+  The working copy a captured request implies: its prompt as sent — rendered,
+  so no context variables — and its provider, model, and parameters, over
+  `agent_key`. Re-running it unchanged hashes the same as the baseline, so the
+  re-run reads as a sample rather than a change.
+  """
+  @spec captured_definition(String.t(), map()) :: {:ok, Definition.t()} | {:error, term()}
+  def captured_definition(agent_key, request) when is_map(request) do
+    params = request["params"] || %{}
+
+    Definition.new(%{
+      agent_key: agent_key,
+      system_prompt: request["system"] || "",
+      model:
+        %{
+          "provider" => request["provider"],
+          "model" => request["model"],
+          "temperature" => params["temperature"],
+          "max_tokens" => params["max_tokens"]
+        }
+        |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+        |> Map.new()
+    })
   end
 
   @doc """

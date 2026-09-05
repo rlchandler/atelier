@@ -8,9 +8,10 @@ defmodule Atelier.Web.TraceShowLive do
 
   Reached under the trace's agent (`/:agent_key/traces/:id`) or from the
   cross-agent index; a trace opened under the wrong agent is sent to its own.
-  From here a captured interaction becomes a fixture on the trace's agent —
+  From here a captured turn becomes a fixture on the trace's agent, with what
+  production answered as a baseline run, and the draft editor opens on it —
   the shortest path there is from "this went wrong in production" to "here is
-  an input that reproduces it".
+  an input that reproduces it, now change the prompt".
 
   Internal. The public API is `Atelier`.
   """
@@ -21,7 +22,6 @@ defmodule Atelier.Web.TraceShowLive do
 
   alias Atelier.Correlation
   alias Atelier.Definitions
-  alias Atelier.Experiments
   alias Atelier.Fixtures
   alias Atelier.Schema.Trace
   alias Atelier.Traces
@@ -103,22 +103,20 @@ defmodule Atelier.Web.TraceShowLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # A captured interaction becomes a fixture on the trace's agent: the messages
-  # and the tools that were actually offered, kept.
+  # A captured turn becomes a fixture on the trace's agent — its messages and
+  # the tools it was offered — with what production answered recorded as a
+  # baseline run, and lands in the draft editor ready to run against it.
   @impl true
   def handle_event("make_fixture", %{"event_id" => event_id}, socket) do
     trace = socket.assigns.trace
 
     with %{} = agent <- socket.assigns.agent,
-         %{payload: payload} = event <- Traces.get_event(event_id),
-         {:ok, _fixture} <-
-           Fixtures.from_interaction(payload["request"] || %{},
-             agent_id: agent.id,
-             name: "from trace #{String.slice(trace.id, 0, 8)} · turn #{event.seq}",
-             description: "Captured from trace #{trace.id}",
-             source_ref: %{"trace_id" => trace.id, "event_id" => event.id}
-           ) do
-      {:noreply, push_navigate(socket, to: Paths.fixtures(socket.assigns.prefix, agent.key))}
+         %{} = event <- Traces.get_event(event_id),
+         {:ok, fixture} <- Fixtures.from_trace(trace, event) do
+      {:noreply,
+       push_navigate(socket,
+         to: Paths.draft_with_fixture(socket.assigns.prefix, agent.key, fixture.id)
+       )}
     else
       nil ->
         {:noreply,
@@ -127,36 +125,12 @@ defmodule Atelier.Web.TraceShowLive do
              "This trace is not from an agent the builder has adopted, so there is nowhere to put a fixture."
          )}
 
-      {:error, changeset} ->
+      {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply,
          assign(socket, flash_note: "Could not make a fixture: #{inspect(changeset.errors)}")}
-    end
-  end
-
-  # The same interaction as the seed of an experiment: its input a fixture, its
-  # request and response the baseline every variant is compared to.
-  def handle_event("start_experiment", %{"event_id" => event_id}, socket) do
-    trace = socket.assigns.trace
-
-    with %{} = agent <- socket.assigns.agent,
-         %{} = event <- Traces.get_event(event_id),
-         {:ok, experiment} <-
-           Experiments.create_from_trace(trace, event, created_by: socket.assigns.actor.id) do
-      {:noreply,
-       push_navigate(socket,
-         to: Paths.agent_experiment(socket.assigns.prefix, agent.key, experiment.id)
-       )}
-    else
-      nil ->
-        {:noreply,
-         assign(socket,
-           flash_note:
-             "This trace is not from an agent the builder has adopted, so there is nowhere to put an experiment."
-         )}
 
       {:error, reason} ->
-        {:noreply,
-         assign(socket, flash_note: "Could not start an experiment: #{inspect(reason)}")}
+        {:noreply, assign(socket, flash_note: "Could not make a fixture: #{inspect(reason)}")}
     end
   end
 

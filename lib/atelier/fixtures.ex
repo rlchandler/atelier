@@ -92,6 +92,51 @@ defmodule Atelier.Fixtures do
     })
   end
 
+  @doc """
+  A fixture from a captured turn, with what production answered recorded as
+  a run against it.
+
+  The input is the turn's messages and the tools it was offered
+  (`from_interaction/2`); the baseline is `Atelier.Runs.record_captured/4`.
+  Both or neither. Refused with `{:error, :no_agent}` for a trace from
+  nothing the builder has adopted: a fixture is an agent's, and a trace
+  without one has nowhere to go.
+  """
+  @spec from_trace(map(), map(), keyword()) :: {:ok, Fixture.t()} | {:error, term()}
+  def from_trace(trace, event, opts \\ [])
+
+  def from_trace(trace, %{type: "llm_interaction"} = event, opts) do
+    case trace.agent_key && Atelier.Definitions.get_agent_by_key(trace.agent_key) do
+      nil ->
+        {:error, :no_agent}
+
+      agent ->
+        payload = event.payload || %{}
+        short = String.slice(trace.id, 0, 8)
+        stamp = Calendar.strftime(DateTime.utc_now(), "%H:%M:%S")
+
+        repo().transaction(fn ->
+          with {:ok, fixture} <-
+                 from_interaction(payload["request"] || %{},
+                   agent_id: agent.id,
+                   name:
+                     Keyword.get(opts, :name) || "trace #{short} · turn #{event.seq} · #{stamp}",
+                   description:
+                     Keyword.get(opts, :description) || "Captured from trace #{trace.id}",
+                   source_ref: %{"trace_id" => trace.id, "event_id" => event.id}
+                 ),
+               {:ok, _baseline} <-
+                 Atelier.Runs.record_captured(agent, fixture, payload, trace_id: trace.id) do
+            fixture
+          else
+            {:error, reason} -> repo().rollback(reason)
+          end
+        end)
+    end
+  end
+
+  def from_trace(_trace, _event, _opts), do: {:error, :not_an_interaction}
+
   @doc "Update a fixture's name, description, or input."
   @spec update(Fixture.t(), map()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
   def update(%Fixture{} = fixture, attrs) do

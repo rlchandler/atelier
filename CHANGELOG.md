@@ -53,17 +53,13 @@ on it.
   (`capture`, `sample_rate`, `redact`, `retention_days`, allowlists) are
   runtime overrides broadcast cluster-wide. An agent's traces sit beside its
   fixtures, cases, and runs; a cross-agent index serves incidents; a captured
-  turn becomes a fixture or an experiment in one click. Two host behaviours:
+  turn becomes a fixture in one click, with what production answered
+  recorded as a baseline run, and the draft editor opens on it. Two host behaviours:
   `Atelier.Correlation.Links` for where a value leads, and
   `Atelier.Correlation.Ambient` for what only the process knows.
-- **Experiments are a grouping over runs.** The captured interaction becomes
-  a fixture and a baseline run; each edit is a replay run forked from the one
-  it was edited from; an unchanged re-run is a sample; the chosen run goes
-  onto the agent's draft. Exports carry the fixture and every run, and an
-  import runs on the importing node's keys.
 - **A new agent can be authored** — blank, or as a copy of another — and
   starts as a draft, so its first publish goes through a change request like
-  every later one. An experiment can author one on the spot.
+  every later one.
 - **`mix atelier.test` runs everything.** Agents' cases against their live
   definitions, tools' against their contracts, chains' through the runner;
   `--agent`, `--tool`, and `--chain` narrow it. Exported case files carry the

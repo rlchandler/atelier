@@ -189,9 +189,9 @@ defmodule Atelier.Web.Testing.RunsView do
   end
 
   @doc """
-  The whole run, in order. "Why did it do that" is the question an experiment
-  exists to answer, and the answer is in the turns rather than in the last
-  message — which is all the runs table has room to show.
+  The whole run, in order. "Why did it do that" is the question a run exists
+  to answer, and the answer is in the turns rather than in the last message —
+  which is all the runs table has room to show.
   """
   attr(:run, :map, required: true)
   attr(:steps, :list, default: [], doc: "a chain run's step runs, when it has them")
@@ -314,7 +314,7 @@ defmodule Atelier.Web.Testing.RunsView do
   def target_label(%{target_kind: "working"}), do: "unsaved draft"
   def target_label(%{target_kind: "contract", target_ref: ref}), do: "contract v#{ref}"
   def target_label(%{target_kind: "chain_version", target_ref: ref}), do: "chain v#{ref}"
-  def target_label(%{target_kind: "experiment"}), do: "experiment"
+  def target_label(%{target_kind: "captured"}), do: "as captured"
   def target_label(%{target_kind: kind}), do: kind
 
   def case_name(cases, id) do

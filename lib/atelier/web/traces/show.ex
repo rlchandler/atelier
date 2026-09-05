@@ -47,7 +47,7 @@ defmodule Atelier.Web.Traces.Show do
         type="button"
         phx-click="add_filter"
         phx-value-key={@field}
-        phx-value-value={@value}
+        phx-value-val={@value}
         class="ab-star"
         title="Only traces with this value"
       >
@@ -91,11 +91,8 @@ defmodule Atelier.Web.Traces.Show do
         </span>
         <span :if={turn.usage} class="ab-pill mute">{format_usage(turn.usage.payload)}</span>
         <span class="ab-row">
-          <button :if={@fixture?} phx-click="make_fixture" phx-value-event_id={turn.interaction.id}>
+          <button :if={@fixture?} phx-click="make_fixture" phx-value-event_id={turn.interaction.id} title="Saves the turn as a fixture with what production answered, and opens the draft editor to run against it">
             Save as a fixture
-          </button>
-          <button :if={@fixture?} phx-click="start_experiment" phx-value-event_id={turn.interaction.id}>
-            Experiment on this
           </button>
         </span>
       </div>
