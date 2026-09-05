@@ -155,7 +155,8 @@ defmodule Atelier.Web.TraceShowLive do
          )}
 
       {:error, reason} ->
-        {:noreply, assign(socket, flash_note: "Could not start an experiment: #{inspect(reason)}")}
+        {:noreply,
+         assign(socket, flash_note: "Could not start an experiment: #{inspect(reason)}")}
     end
   end
 

@@ -46,7 +46,8 @@ defmodule Atelier.Experiments do
 
   @doc "Subscribe the calling process to an experiment's changes."
   @spec subscribe(String.t()) :: :ok | {:error, term()}
-  def subscribe(experiment_id), do: Phoenix.PubSub.subscribe(Config.pubsub!(), topic(experiment_id))
+  def subscribe(experiment_id),
+    do: Phoenix.PubSub.subscribe(Config.pubsub!(), topic(experiment_id))
 
   defp broadcast(experiment_id, event) do
     Phoenix.PubSub.broadcast(Config.pubsub!(), topic(experiment_id), {:atelier_experiment, event})
@@ -235,7 +236,8 @@ defmodule Atelier.Experiments do
 
   # An existing agent by key, else one authored now with the prompt as its
   # first draft. Authoring needs the draft permission, which create_agent checks.
-  defp agent_for_blank(%{"agent_key" => key} = _attrs, _actor) when is_binary(key) and key != "" do
+  defp agent_for_blank(%{"agent_key" => key} = _attrs, _actor)
+       when is_binary(key) and key != "" do
     case Definitions.get_agent_by_key(key) do
       nil -> {:error, {:unknown_agent, key}}
       agent -> {:ok, agent}
@@ -505,7 +507,11 @@ defmodule Atelier.Experiments do
          {:ok, draft} <- Drafts.open(agent, actor),
          {:ok, current} <- Drafts.definition(agent),
          {:ok, working} <- definition_for(agent, run.request) do
-      Drafts.update(draft, %{current | system_prompt: working.system_prompt, model: working.model}, actor)
+      Drafts.update(
+        draft,
+        %{current | system_prompt: working.system_prompt, model: working.model},
+        actor
+      )
     end
   end
 
@@ -759,7 +765,10 @@ defmodule Atelier.Experiments do
   end
 
   defp blank_to_nil(nil), do: nil
-  defp blank_to_nil(value) when is_binary(value), do: if(String.trim(value) == "", do: nil, else: value)
+
+  defp blank_to_nil(value) when is_binary(value),
+    do: if(String.trim(value) == "", do: nil, else: value)
+
   defp blank_to_nil(value), do: value
 
   defp sanitize_string(value) when is_binary(value), do: value

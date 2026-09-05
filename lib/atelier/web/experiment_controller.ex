@@ -27,7 +27,10 @@ defmodule Atelier.Web.ExperimentController do
       experiment ->
         conn
         |> put_resp_content_type("application/json")
-        |> put_resp_header("content-disposition", ~s(attachment; filename="experiment-#{id}.json"))
+        |> put_resp_header(
+          "content-disposition",
+          ~s(attachment; filename="experiment-#{id}.json")
+        )
         |> send_resp(200, Jason.encode!(Experiments.export(experiment), pretty: true))
     end
   end
@@ -42,7 +45,10 @@ defmodule Atelier.Web.ExperimentController do
          {%Run{} = base, %Run{} = candidate} <- pair(experiment, params) do
       conn
       |> put_resp_content_type("text/markdown")
-      |> put_resp_header("content-disposition", ~s(attachment; filename="experiment-#{id}-compare.md"))
+      |> put_resp_header(
+        "content-disposition",
+        ~s(attachment; filename="experiment-#{id}-compare.md")
+      )
       |> send_resp(200, markdown(experiment, base, candidate))
     else
       _ -> send_resp(conn, 404, "Not Found")

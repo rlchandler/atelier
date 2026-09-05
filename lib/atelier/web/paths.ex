@@ -123,7 +123,8 @@ defmodule Atelier.Web.Paths do
 
   @doc "One of an agent's experiments."
   @spec agent_experiment(String.t(), String.t(), String.t()) :: String.t()
-  def agent_experiment(prefix, key, id), do: join(prefix, [encode(key), "experiments", encode(id)])
+  def agent_experiment(prefix, key, id),
+    do: join(prefix, [encode(key), "experiments", encode(id)])
 
   @doc "An agent's fixtures."
   @spec fixtures(String.t(), String.t()) :: String.t()

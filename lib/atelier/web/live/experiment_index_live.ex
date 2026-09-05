@@ -73,11 +73,15 @@ defmodule Atelier.Web.ExperimentIndexLive do
   def handle_event("close_new", _params, socket), do: {:noreply, assign(socket, new: nil)}
 
   def handle_event("new_change", params, socket) do
-    {:noreply, assign(socket, new: Map.merge(socket.assigns.new, Map.take(params, Map.keys(socket.assigns.new))))}
+    {:noreply,
+     assign(socket,
+       new: Map.merge(socket.assigns.new, Map.take(params, Map.keys(socket.assigns.new)))
+     )}
   end
 
   def handle_event("new_submit", params, socket) do
-    form = Map.merge(socket.assigns.new || %{}, Map.take(params, Map.keys(socket.assigns.new || %{})))
+    form =
+      Map.merge(socket.assigns.new || %{}, Map.take(params, Map.keys(socket.assigns.new || %{})))
 
     attrs =
       %{
