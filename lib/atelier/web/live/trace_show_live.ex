@@ -207,10 +207,12 @@ defmodule Atelier.Web.TraceShowLive do
           </dd>
           <dt>Counts</dt>
           <dd class="ab-mono">{@trace.event_count} events · {@trace.interaction_count} turns · {@tool_total} tool calls</dd>
-          <dt :for={field <- Correlation.fields()} :if={Map.get(@trace, field.name)}>{field.label}</dt>
-          <dd :for={field <- Correlation.fields()} :if={Map.get(@trace, field.name)}>
-            <Show.correlation field={field.name} value={Map.get(@trace, field.name)} />
-          </dd>
+          <%!-- Label and value together, so a one-column layout keeps each
+                pair adjacent rather than listing all labels then all values. --%>
+          <%= for field <- Correlation.fields(), value = Map.get(@trace, field.name), value do %>
+            <dt>{field.label}</dt>
+            <dd><Show.correlation field={field.name} value={value} /></dd>
+          <% end %>
           <dt :if={@parent}>Delegated to by</dt>
           <dd :if={@parent}><a href={Paths.trace(@prefix, @parent.id)}>{@parent.kind}</a></dd>
           <dt :if={@children != []}>Delegated work</dt>

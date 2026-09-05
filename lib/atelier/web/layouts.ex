@@ -149,7 +149,14 @@ defmodule Atelier.Web.Layouts do
     ~H"""
     <div class="ab-shell">
       <aside class="ab-side">
-        <a class="ab-brand" href={Paths.index(@prefix)}>Atelier</a>
+        <%!-- On a phone the nav folds behind this; on a desk it is never shown.
+              A checkbox rather than a script, so it works before the socket
+              connects and a page navigation resets it. --%>
+        <input type="checkbox" id="ab-menu-toggle" class="ab-menu-toggle" />
+        <div class="ab-side-head">
+          <a class="ab-brand" href={Paths.index(@prefix)}>Atelier</a>
+          <label for="ab-menu-toggle" class="ab-menu-button">Menu</label>
+        </div>
 
         <nav class="ab-nav">
           <a href={Paths.index(@prefix)} class={nav_class(@active, :agents)}>Agents</a>
@@ -465,6 +472,8 @@ defmodule Atelier.Web.Layouts do
 
     .ab-brand { font-weight: 700; letter-spacing: -.01em; color: var(--ab-ink);
       text-decoration: none; display: block; }
+    .ab-side-head { display: flex; align-items: center; justify-content: space-between; }
+    .ab-menu-toggle, .ab-menu-button { display: none; }
 
     .ab-nav { display: flex; flex-direction: column; gap: .1rem; overflow-y: auto; }
     .ab-nav-item { display: block; padding: .32rem .5rem; border-radius: 8px;
@@ -739,19 +748,26 @@ defmodule Atelier.Web.Layouts do
        `.ab-scroll`, and a table that scrolls in its own box is more readable
        than one restacked into a list of unlabelled cells. */
     @media (max-width: 60rem) {
-      /* Two fixed columns do not fit; the page becomes one scroll again, with the
-         nav above it. Keeping the bar sticky is what preserves the property that
-         matters — Save is reachable without scrolling back up. */
+      /* Two fixed columns do not fit; the page becomes one scroll again. The
+         nav folds behind a Menu button at the top — unrolled, an agent's
+         sub-navigation alone filled half a phone screen before the page began.
+         Keeping the bar sticky is what preserves the property that matters:
+         Save is reachable without scrolling back up. */
       .ab-shell { flex-direction: column; height: auto; overflow: visible; }
-      .ab-side { width: auto; flex: none; border-right: none;
-        border-bottom: 1px solid var(--ab-line); }
-      .ab-nav { flex-direction: row; flex-wrap: wrap; gap: .25rem; }
-      .ab-subnav { flex-basis: 100%; flex-direction: row; flex-wrap: wrap;
-        margin: 0; padding: .25rem 0 0; border-left: none; border-top: 1px solid var(--ab-line); }
-      /* No room to indent a wrapped row on a phone — flatten back into it. */
-      .ab-subnav-body { flex-basis: 100%; flex-direction: row; flex-wrap: wrap;
-        gap: .25rem; padding-left: 0; }
-      .ab-subnav-group { display: contents; }
+      .ab-side { width: auto; flex: none; border-right: none; padding: .55rem .85rem;
+        gap: .6rem; border-bottom: 1px solid var(--ab-line); }
+      .ab-menu-button { display: inline-flex; align-items: center; gap: .35rem;
+        padding: .3rem .65rem; border: 1px solid var(--ab-line); border-radius: 8px;
+        font-size: .85rem; font-weight: 600; cursor: pointer; user-select: none; }
+      .ab-menu-button::before { content: "☰"; font-size: .95rem; }
+      .ab-menu-toggle:checked ~ .ab-side-head .ab-menu-button {
+        background: var(--ab-bg); color: var(--ab-accent); border-color: var(--ab-accent); }
+      .ab-menu-toggle:not(:checked) ~ .ab-nav,
+      .ab-menu-toggle:not(:checked) ~ .ab-changed { display: none; }
+      /* Open, it is the same column a desk shows — indented, grouped — because
+         a wrapped row of eleven links is not a menu, it is a word search. */
+      .ab-nav { padding: .2rem 0 .4rem; }
+      .ab-nav-item { padding: .45rem .5rem; font-size: .95rem; }
       .ab-changed { margin-top: 0; max-height: none; }
       .ab-main { overflow: visible; }
       .ab-bar { position: sticky; top: 0; z-index: 2; }
@@ -760,10 +776,23 @@ defmodule Atelier.Web.Layouts do
 
     @media (max-width: 40rem) {
       .ab-panel { padding: 1rem .85rem 4rem; }
+      .ab-bar { padding: .5rem .85rem; }
       .ab-title, .ab-title-key { font-size: 1.3rem; }
 
+      /* A six-column table cannot be read at 390px however it is squeezed —
+         `table-layout: fixed` gave every column a sliver and wrapped names one
+         syllable to a line. On a phone the table keeps its natural column
+         widths and its box scrolls sideways instead: the one place in the
+         builder that does, because the alternative hid more than it showed. */
+      .ab-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      table { table-layout: auto; width: max-content; min-width: 100%; }
+      th, td { overflow-wrap: normal; word-break: normal; }
+      td { max-width: 18rem; }
+      td .ab-truncate { max-width: 18rem; }
+
       /* Fixed widths are set inline per field, so this has to outrank them. */
-      input, select, textarea { width: 100% !important; max-width: 100%; }
+      input:not([type="radio"]):not([type="checkbox"]), select, textarea {
+        width: 100% !important; max-width: 100%; }
 
       /* Short forms are rows on a desk and a stack on a phone; a submit button
          that lines up under its fields is easier to hit than one beside them. */
@@ -780,6 +809,14 @@ defmodule Atelier.Web.Layouts do
 
       .ab-desc { padding-left: 0; }
       pre, .ab-diff { font-size: .72rem; }
+
+      /* The run dialog: its tabs stay side by side, and each mode sits on its
+         own line with the refusal, if any, wrapping under it instead of
+         squeezing the label to one word per line. */
+      .ab-modal .ab-row { flex-direction: row; flex-wrap: wrap; }
+      .ab-modal .ab-row button { width: auto; }
+      .ab-facet > .ab-check { flex-basis: 100%; flex-wrap: wrap; }
+      .ab-check .ab-pill { white-space: normal; flex-basis: 100%; margin-left: 1.5rem; }
     }
 
     /* The holder row is the one place a stacked `.ab-row` reads worse than it
