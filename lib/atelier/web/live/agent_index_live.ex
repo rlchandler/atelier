@@ -2,9 +2,9 @@ defmodule Atelier.Web.AgentIndexLive do
   @moduledoc """
   Every agent the application can build, in one place.
 
-  Read-only on purpose. Before anything can be edited it has to be *seen*, and
-  right now there is no single view of what an application's agents are made of
-  — the prompts live in four different places and the models in a fifth.
+  Before anything can be edited it has to be *seen*, and this is the one view
+  of what an application's agents are made of. It is also where a new one
+  starts — **New agent** opens the authoring form.
 
   Agents that exist in code but have never been adopted show as **unmanaged**,
   because a list that quietly omits them would be worse than no list: it would
@@ -24,10 +24,11 @@ defmodule Atelier.Web.AgentIndexLive do
   @impl true
   def mount(_params, session, socket) do
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), 0)
+    actor = Atelier.Web.Router.actor_from_session(session)
 
     {:ok,
      socket
-     |> assign(prefix: prefix, page_title: "Agents")
+     |> assign(prefix: prefix, page_title: "Agents", may_draft?: Atelier.Actor.can?(actor, :draft))
      |> assign_agents()}
   end
 
@@ -42,6 +43,7 @@ defmodule Atelier.Web.AgentIndexLive do
           key: agent.key,
           name: agent.name || agent.key,
           construction_path: agent.construction_path,
+          authored?: agent.construction_path == "authored",
           version: active && active.version,
           version_count: length(versions),
           model: active && model_label(active),
@@ -57,6 +59,10 @@ defmodule Atelier.Web.AgentIndexLive do
   def render(assigns) do
     ~H"""
     <.shell title="Agents" prefix={@prefix} active={:agents} subtitle="Everything this application can build.">
+      <:actions>
+        <a :if={@may_draft?} href={Paths.new_agent(@prefix)} class="ab-button ab-primary">New agent</a>
+      </:actions>
+
       <div :if={@agents == []} class="ab-card">
         <p class="ab-empty">
           No agents adopted yet. Adopting records each code-defined agent as version 1,
@@ -85,7 +91,8 @@ defmodule Atelier.Web.AgentIndexLive do
               <td class="ab-mono">{agent.construction_path || "—"}</td>
               <td>
                 <span :if={agent.version} class="ab-pill ok">v{agent.version}</span>
-                <span :if={is_nil(agent.version)} class="ab-pill warn">unmanaged</span>
+                <span :if={is_nil(agent.version) and agent.authored?} class="ab-pill warn">unpublished</span>
+                <span :if={is_nil(agent.version) and not agent.authored?} class="ab-pill warn">unmanaged</span>
               </td>
               <td class="ab-mono">{agent.model || "—"}</td>
               <td class="ab-mono">{agent.tool_count || 0}</td>

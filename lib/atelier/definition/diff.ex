@@ -31,6 +31,12 @@ defmodule Atelier.Definition.Diff do
   `changed` is the summary line; the rest is the detail behind it.
   """
   @spec compare(Definition.t(), Definition.t()) :: map()
+  # A candidate with nothing before it — an authored agent's first publish —
+  # diffs against an empty definition, so the review reads the whole prompt as
+  # added rather than "nothing to compare".
+  def compare(nil, %Definition{} = candidate),
+    do: compare(%Definition{agent_key: candidate.agent_key}, candidate)
+
   def compare(%Definition{} = base, %Definition{} = candidate) do
     sections = [
       {"system_prompt", diff_text(base.system_prompt, candidate.system_prompt)},

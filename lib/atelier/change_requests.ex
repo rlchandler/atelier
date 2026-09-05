@@ -504,7 +504,8 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  defp base_definition(%ChangeRequest{base_version_id: nil}), do: {:error, :no_base}
+  # No base is an authored agent's first publish: everything is new.
+  defp base_definition(%ChangeRequest{base_version_id: nil}), do: {:ok, nil}
 
   defp base_definition(%ChangeRequest{base_version_id: id}) do
     case repo().get(Version, id) do

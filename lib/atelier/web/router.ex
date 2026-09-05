@@ -58,6 +58,8 @@ defmodule Atelier.Web.Router do
           root_layout: {Atelier.Web.Layouts, :root},
           on_mount: Keyword.get(opts, :on_mount, []) do
           live("/", Atelier.Web.AgentIndexLive, :index)
+          # Before `/:agent_key`, which would otherwise claim it.
+          live("/new", Atelier.Web.AgentNewLive, :new)
           live("/tools", Atelier.Web.ToolCatalogLive, :index)
           live("/tools/new", Atelier.Web.ToolCatalogLive, :new)
           live("/tools/:tool_name", Atelier.Web.ToolCatalogLive, :show)

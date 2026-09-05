@@ -39,8 +39,31 @@ defmodule Atelier.Transfer.Landing do
           {:ok, %{version: term(), findings: [map()], clobbered?: boolean()}} | {:error, term()}
   def land(%Definition{} = definition, provenance, opts \\ []) do
     case Definitions.get_agent_by_key(definition.agent_key) do
-      nil -> {:error, {:unknown_agent, definition.agent_key}}
-      agent -> do_land(agent, definition, provenance, opts)
+      nil ->
+        # An agent this environment has never seen arrives as an authored one
+        # with the transfer as its first draft — the strongest thing a transfer
+        # can do is still create a draft.
+        with {:ok, agent} <- create_for_transfer(definition) do
+          do_land(agent, definition, provenance, opts)
+        end
+
+      agent ->
+        do_land(agent, definition, provenance, opts)
+    end
+  end
+
+  defp create_for_transfer(definition) do
+    if Definitions.valid_key?(definition.agent_key) do
+      %Atelier.Schema.Agent{}
+      |> Atelier.Schema.Agent.changeset(%{
+        key: definition.agent_key,
+        name: definition.name || definition.agent_key,
+        description: definition.description,
+        construction_path: "authored"
+      })
+      |> repo().insert()
+    else
+      {:error, {:unknown_agent, definition.agent_key}}
     end
   end
 

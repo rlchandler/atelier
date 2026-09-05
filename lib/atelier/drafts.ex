@@ -124,8 +124,22 @@ defmodule Atelier.Drafts do
   @spec definition(Agent.t()) :: {:ok, Definition.t()} | {:error, term()}
   def definition(%Agent{} = agent) do
     case get(agent) do
-      nil -> Definitions.active_definition(agent.key) |> drop_version()
-      draft -> Definition.from_map(draft.definition)
+      nil ->
+        case Definitions.active_definition(agent.key) do
+          {:ok, definition, _version} ->
+            {:ok, definition}
+
+          # An authored agent whose only draft was discarded has nothing live
+          # to copy; a new draft starts from nothing rather than refusing.
+          {:error, :not_found} when is_nil(agent.active_version_id) ->
+            {:ok, %Definition{agent_key: agent.key, name: agent.name}}
+
+          other ->
+            other
+        end
+
+      draft ->
+        Definition.from_map(draft.definition)
     end
   end
 
@@ -185,9 +199,6 @@ defmodule Atelier.Drafts do
     |> Agent.changeset(attrs)
     |> repo().update()
   end
-
-  defp drop_version({:ok, definition, _version}), do: {:ok, definition}
-  defp drop_version(other), do: other
 
   defp repo, do: Config.repo!()
 end

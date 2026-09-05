@@ -106,6 +106,13 @@ defmodule Atelier.Web.AgentShowLive do
 
       <:actions>
         <button :if={@agent && @active && @live_action == :show} phx-click="open_run_tests">Run Tests</button>
+        <a
+          :if={@agent && @live_action == :show && (@active || @agent.draft_version_id)}
+          href={Paths.new_agent(@prefix, @key)}
+          class="ab-button"
+        >
+          Duplicate
+        </a>
       </:actions>
 
       <.runtime_prompt_notice :if={@live_action == :show} definition={@definition} />
@@ -115,6 +122,19 @@ defmodule Atelier.Web.AgentShowLive do
           <span class="ab-mono">{@key}</span>
           has not been adopted. It still builds from code — adopting records that
           code definition as version 1 so the two can be compared.
+        </p>
+      </div>
+
+      <div :if={@agent && is_nil(@active) && @live_action == :show} class="ab-card">
+        <h2>Not yet published</h2>
+        <p class="ab-empty">
+          <span class="ab-mono">{@key}</span>
+          was authored in the builder and has no live version. Its draft can be edited
+          and run; publishing it goes through a change request. Production runs it only
+          where this application resolves its key.
+        </p>
+        <p :if={@agent.draft_version_id}>
+          <a href={Paths.draft(@prefix, @key)} class="ab-button ab-primary">Open the draft</a>
         </p>
       </div>
 

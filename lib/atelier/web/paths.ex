@@ -34,6 +34,12 @@ defmodule Atelier.Web.Paths do
   @spec index(String.t()) :: String.t()
   def index(prefix), do: normalise(prefix)
 
+  @doc "The form for authoring a new agent, optionally starting from another."
+  @spec new_agent(String.t(), String.t() | nil) :: String.t()
+  def new_agent(prefix, from \\ nil)
+  def new_agent(prefix, nil), do: join(prefix, ["new"])
+  def new_agent(prefix, from), do: join(prefix, ["new"]) <> "?from=" <> encode(from)
+
   @doc "One agent's detail page."
   @spec agent(String.t(), String.t()) :: String.t()
   def agent(prefix, key), do: join(prefix, [encode(key)])

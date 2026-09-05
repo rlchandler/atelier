@@ -786,6 +786,18 @@ defmodule Atelier do
   @doc "One chain by key, or `nil`."
   defdelegate chain(key), to: Chains, as: :get
 
+  @doc """
+  Author a new agent: an agent with no live version and a version 1 draft
+  held by `actor`. Pass `from: definition` to start from a copy of another.
+  """
+  defdelegate create_agent(attrs, actor, opts \\ []), to: Definitions
+
+  @doc "Archive an agent nothing was ever published for."
+  defdelegate archive_agent(agent, actor), to: Definitions
+
+  @doc "Whether a string is a key a host could ask for."
+  defdelegate valid_agent_key?(key), to: Definitions, as: :valid_key?
+
   @doc "Every version of a chain."
   defdelegate chain_versions(chain), to: Chains, as: :versions
 

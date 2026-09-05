@@ -110,7 +110,14 @@ defmodule Atelier.Web.DraftEditLive do
   defp nav_id(:prompt), do: :draft
 
   defp load(socket, agent) do
-    {:ok, live} = Definitions.active_definition(agent.key) |> unwrap()
+    # An authored agent has no live version until its first publish; the diff
+    # panel then reads everything as new, which is what it is.
+    live =
+      case Definitions.active_definition(agent.key) do
+        {:ok, live, _version} -> live
+        _ -> %Definition{agent_key: agent.key, name: agent.name}
+      end
+
     draft = Drafts.get(agent)
 
     {:ok, working} =
@@ -139,9 +146,6 @@ defmodule Atelier.Web.DraftEditLive do
     |> assign(diff: Diff.compare(live, working))
     |> assign_tool_state()
   end
-
-  defp unwrap({:ok, definition, _version}), do: {:ok, definition}
-  defp unwrap(other), do: other
 
   # Recomputed wherever `working` changes, because "can this be published" has to
   # be visible while editing rather than discovered at the gate.

@@ -227,7 +227,7 @@ defmodule Atelier.Web.ChangeRequestLive do
       <div :if={@selected}>
         <div class="ab-card">
           <h2>What changes</h2>
-          <p :if={is_nil(@diff)} class="ab-empty">No base version to compare against.</p>
+          <p :if={is_nil(@diff)} class="ab-empty">The candidate could not be read.</p>
           <p :if={@diff && @diff["identical"]} class="ab-empty">
             Nothing changes. This request would publish the definition already live.
           </p>
