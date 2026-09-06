@@ -210,9 +210,14 @@ defmodule Atelier.Web.Assistant do
       </div>
 
       <form phx-submit="ai_send" phx-change="ai_change" class="ab-assistant-form">
-        <textarea name="text" rows="3" placeholder="What would you like changed, or explained?" disabled={@ai.session && @ai.session.busy?}>{@ai.input}</textarea>
+        <textarea id="ab-assistant-text" name="text" rows="3" placeholder="What would you like changed, or explained? Or press Talk and say it." phx-debounce="200" disabled={@ai.session && @ai.session.busy?}>{@ai.input}</textarea>
         <div class="ab-row">
           <button type="submit" class="ab-primary" disabled={@ai.session && @ai.session.busy?}>Send</button>
+          <%!-- Speech goes into the box above, to edit or send as it is; the
+                script in the root layout does the listening. --%>
+          <button type="button" class="ab-dictate" data-atelier-dictate="ab-assistant-text" aria-pressed="false" title="Say it instead of typing; what you say lands in the box to edit or send" disabled={@ai.session && @ai.session.busy?}>
+            🎤 Talk
+          </button>
           <span :if={@ai.session && @ai.session.usage != %{}} class="ab-desc ab-mono">
             {@ai.session.usage["input"] || 0}→{@ai.session.usage["output"] || 0} tokens
           </span>

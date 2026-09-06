@@ -83,6 +83,7 @@ defmodule Atelier.Web.Layouts do
         {raw("<style>" <> styles() <> "</style>")}
         <script defer phx-track-static type="text/javascript" src={live_socket_js()}>
         </script>
+        {raw("<script>" <> dictation_js() <> "</script>")}
       </head>
       <body>
         {@inner_content}
@@ -431,6 +432,62 @@ defmodule Atelier.Web.Layouts do
     end
   end
 
+  @doc false
+  # Talking instead of typing, in the Ask panel. The browser's own speech
+  # recognition, when it has one; what it hears goes into the textarea, where
+  # the person edits it or sends it as it is. Plain DOM rather than a hook,
+  # because the library rides on the host's LiveView bundle and cannot
+  # register hooks in it; delegation on the document survives every patch.
+  # Sending an `input` event is what tells LiveView the box changed.
+  def dictation_js do
+    """
+    (function () {
+      var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) { document.documentElement.classList.add("ab-no-speech"); return; }
+      var active = null;
+      function tell(box) { box.dispatchEvent(new Event("input", { bubbles: true })); }
+      function stop() {
+        if (!active) return;
+        var a = active; active = null;
+        try { a.rec.stop(); } catch (e) {}
+        a.button.classList.remove("is-listening");
+        a.button.setAttribute("aria-pressed", "false");
+        a.button.textContent = a.label;
+        tell(a.box);
+      }
+      document.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-atelier-dictate]");
+        if (!button) return;
+        event.preventDefault();
+        if (active) { var same = active.button === button; stop(); if (same) return; }
+        var box = document.getElementById(button.getAttribute("data-atelier-dictate"));
+        if (!box || box.disabled) return;
+        var rec = new Recognition();
+        rec.continuous = true; rec.interimResults = true; rec.lang = document.documentElement.lang || "en-US";
+        var base = box.value.trim(); var heard = "";
+        rec.onresult = function (e) {
+          var finals = "", interim = "";
+          for (var i = 0; i < e.results.length; i++) {
+            var t = e.results[i][0].transcript;
+            if (e.results[i].isFinal) finals += t; else interim += t;
+          }
+          heard = finals;
+          box.value = [base, (finals + interim).trim()].filter(Boolean).join(" ");
+          box.scrollTop = box.scrollHeight;
+        };
+        rec.onerror = function () { stop(); };
+        rec.onend = function () { if (active && active.rec === rec) stop(); };
+        active = { rec: rec, button: button, box: box, label: button.textContent };
+        button.classList.add("is-listening");
+        button.setAttribute("aria-pressed", "true");
+        button.textContent = "■ Stop";
+        box.focus();
+        try { rec.start(); } catch (e) { stop(); }
+      });
+    })();
+    """
+  end
+
   # `static_path/1` exists on every Phoenix endpoint, but a misconfigured module
   # should cost a cache-busting suffix rather than the whole page.
   defp static_path(endpoint, path) do
@@ -548,6 +605,8 @@ defmodule Atelier.Web.Layouts do
     .ab-assistant-form { padding: .7rem .9rem; border-top: 1px solid var(--ab-line);
       display: flex; flex-direction: column; gap: .4rem; }
     .ab-assistant-form textarea { width: 100%; }
+    .ab-dictate.is-listening { color: var(--ab-err); border-color: var(--ab-err); }
+    .ab-no-speech .ab-dictate { display: none; }
     @media (max-width: 60rem) {
       .ab-assistant { position: fixed; inset: auto 0 0 0; height: 70vh; width: auto; flex: none;
         z-index: 5; border-left: none; border-top: 1px solid var(--ab-line);
