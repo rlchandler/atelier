@@ -122,6 +122,12 @@ defmodule Atelier.Web.Layouts do
     doc: "the page carries its own open/manage-draft controls, so the header CTA is redundant"
   )
 
+  attr(:ai, :any,
+    default: nil,
+    doc:
+      "the assistant's state (`Atelier.Web.Assistant`) for a screen with a surface; nil for one without"
+  )
+
   slot(:breadcrumb)
   slot(:actions)
   slot(:title_suffix, doc: "trails the title in the same line, e.g. a key beside a name")
@@ -207,7 +213,7 @@ defmodule Atelier.Web.Layouts do
             <span :if={@breadcrumb == []}>{@title}</span>
             {render_slot(@breadcrumb)}
           </div>
-          <div :if={@actions != [] or @draft_cta?} class="ab-bar-actions">
+          <div :if={@actions != [] or @draft_cta? or @ai} class="ab-bar-actions">
             <a
               :if={@draft_cta?}
               href={Paths.draft(@prefix, @agent_key)}
@@ -216,6 +222,9 @@ defmodule Atelier.Web.Layouts do
               Open Draft
             </a>
             {render_slot(@actions)}
+            <button :if={@ai && not @ai.open?} type="button" phx-click="ai_open" class="ab-ask" title="Ask the assistant about this page, or for a change">
+              ✦ Ask
+            </button>
           </div>
         </header>
 
@@ -230,6 +239,8 @@ defmodule Atelier.Web.Layouts do
           {render_slot(@inner_block)}
         </div>
       </main>
+
+      <Atelier.Web.Assistant.panel :if={@ai && @ai.open?} ai={@ai} />
     </div>
     """
   end
@@ -518,6 +529,30 @@ defmodule Atelier.Web.Layouts do
     .ab-items.ab-divided > li:first-child { border-top: none; padding-top: 0; }
     /* A row of five is a rating, not five buttons. */
     .ab-star { border: none; background: none; padding: 0 .05rem; font-size: .95rem; }
+
+    /* The assistant: a third column beside the page on a desk, a sheet over
+       it on a phone. */
+    .ab-ask { font-weight: 600; }
+    .ab-assistant { width: 22rem; flex: 0 0 22rem; border-left: 1px solid var(--ab-line);
+      background: var(--ab-surface); display: flex; flex-direction: column; overflow: hidden; }
+    .ab-assistant-head { display: flex; gap: .5rem; align-items: center; padding: .7rem .9rem;
+      border-bottom: 1px solid var(--ab-line); }
+    .ab-assistant-body { flex: 1; overflow-y: auto; padding: .8rem .9rem; display: flex;
+      flex-direction: column; gap: .6rem; }
+    .ab-assistant-line.is-user { display: flex; justify-content: flex-end; }
+    .ab-assistant-bubble { background: var(--ab-accent); color: var(--ab-on-accent);
+      border-radius: 12px 12px 2px 12px; padding: .45rem .7rem; max-width: 90%;
+      white-space: pre-wrap; font-size: .92rem; }
+    .ab-assistant-answer { white-space: pre-wrap; font-size: .92rem; line-height: 1.5; }
+    .ab-assistant-cursor { color: var(--ab-accent); }
+    .ab-assistant-form { padding: .7rem .9rem; border-top: 1px solid var(--ab-line);
+      display: flex; flex-direction: column; gap: .4rem; }
+    .ab-assistant-form textarea { width: 100%; }
+    @media (max-width: 60rem) {
+      .ab-assistant { position: fixed; inset: auto 0 0 0; height: 70vh; width: auto; flex: none;
+        z-index: 5; border-left: none; border-top: 1px solid var(--ab-line);
+        box-shadow: 0 -8px 30px rgba(0,0,0,.25); border-radius: 14px 14px 0 0; }
+    }
 
     /* A labelled field: the label above, the control full width. */
     .ab-field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; flex: 1; }

@@ -110,6 +110,25 @@ defmodule Atelier.Web.Testing.CaseForm do
     })
   end
 
+  @doc """
+  Put assertions on the form: the ones the friendly rows can say become
+  rows, the rest go to the advanced editor. What the assistant's edits use.
+  """
+  @spec put_assertions(form(), [map()], :agent | :tool | :chain) :: form()
+  def put_assertions(form, assertions, kind) do
+    {rows, leftovers} = split_assertions(assertions, kind)
+
+    form
+    |> Map.put(
+      "expectations",
+      if(rows == [], do: [%{"kind" => default_kind(kind), "value" => ""}], else: rows)
+    )
+    |> Map.put(
+      "advanced",
+      if(leftovers == [], do: "", else: Jason.encode!(leftovers, pretty: true))
+    )
+  end
+
   @doc "Fold a `phx-change` into the form."
   @spec apply_params(form(), map()) :: form()
   def apply_params(form, params) do

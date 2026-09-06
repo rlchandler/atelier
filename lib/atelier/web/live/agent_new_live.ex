@@ -31,7 +31,9 @@ defmodule Atelier.Web.AgentNewLive do
     from = params["from"] && Enum.find(agents, &(&1.key == params["from"]))
 
     {:ok,
-     assign(socket,
+     socket
+     |> Atelier.Web.Assistant.attach(Atelier.Assistant.Surfaces.NewAgent, actor)
+     |> assign(
        prefix: prefix,
        actor: actor,
        may_draft?: Atelier.Actor.can?(actor, :draft),
@@ -153,6 +155,9 @@ defmodule Atelier.Web.AgentNewLive do
     end
   end
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
   defp model(form, base) do
     base
     |> put_if("provider", form["provider"])
@@ -165,9 +170,30 @@ defmodule Atelier.Web.AgentNewLive do
     do: if(String.trim(value) == "", do: Map.delete(map, key), else: Map.put(map, key, value))
 
   @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  @doc false
+  def assistant_apply(socket, {:set_form, %{} = fields}) do
+    form =
+      Map.merge(
+        socket.assigns.form,
+        Map.new(fields, fn {k, v} -> {to_string(k), to_string(v || "")} end)
+      )
+
+    {:ok, assign(socket, form: form), "the form: #{Enum.join(Map.keys(fields), ", ")}"}
+  end
+
+  def assistant_apply(_socket, edit),
+    do: {:error, "the new agent form cannot apply #{inspect(edit)}"}
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <.shell title="New agent" prefix={@prefix} active={:agents}>
+    <.shell ai={assigns[:ai]} title="New agent" prefix={@prefix} active={:agents}>
       <:breadcrumb>
         <a href={Paths.index(@prefix)}>Agents</a> / New agent
       </:breadcrumb>

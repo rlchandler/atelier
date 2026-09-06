@@ -25,6 +25,10 @@ defmodule Atelier.API do
   `Atelier.Chains.Host` — what a host adds around a chain run — and
   `Atelier.Correlation.Links`, where a correlation value leads.
 
+  One behaviour a host implements to put the assistant on a screen of its
+  own: `Atelier.Assistant.Surface` — what the assistant reads there and what
+  it may do.
+
   Two modules a host calls from where it sees things happen:
   `Atelier.Correlation.Ambient`, for correlation the process carries, and
   `Atelier.Traces.Capture`, for a host that captures traces on a framework
@@ -65,6 +69,7 @@ defmodule Atelier.API do
     Atelier.Correlation.Ambient,
     Atelier.Traces.Capture,
     Atelier.Middleware.Observability,
+    Atelier.Assistant.Surface,
     Atelier.Definition,
     Atelier.Actor,
     Atelier.Subject,

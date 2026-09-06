@@ -128,8 +128,21 @@ defmodule Atelier.Web.TestingLive do
           socket
       end
 
-    {:noreply, socket}
+    {:noreply,
+     Atelier.Web.Assistant.attach(
+       socket,
+       assistant_surface(socket.assigns.live_action),
+       socket.assigns[:actor]
+     )}
   end
+
+  defp assistant_surface(action) when action in [:fixtures, :new_fixture, :edit_fixture],
+    do: Atelier.Assistant.Surfaces.Fixture
+
+  defp assistant_surface(action) when action in [:cases, :new_case, :edit_case],
+    do: Atelier.Assistant.Surfaces.Case
+
+  defp assistant_surface(_action), do: Atelier.Assistant.Surfaces.Runs
 
   ## Subjects -----------------------------------------------------------------
 
@@ -533,6 +546,91 @@ defmodule Atelier.Web.TestingLive do
   def handle_event("rt_" <> _ = event, params, socket),
     do: RunModal.handle_event(event, params, socket)
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  # The assistant's edits land on whichever form is open, unsaved — through
+  # the same form modules the person's own edits go through.
+  @doc false
+  def assistant_apply(socket, {:set_messages, messages}) do
+    rows =
+      Atelier.Web.Testing.Messages.from_input(
+        Atelier.Assistant.Surfaces.Fixture.pair_results(messages)
+      )
+
+    form = Map.put(socket.assigns.fixture_form, "messages", rows)
+    {:ok, assign(socket, fixture_form: form), "the conversation: #{length(rows)} messages"}
+  end
+
+  def assistant_apply(socket, {:set_context, values}) when is_map(values) do
+    form =
+      Map.put(
+        socket.assigns.fixture_form,
+        "context",
+        Map.new(values, fn {k, v} -> {to_string(k), to_string(v)} end)
+      )
+
+    {:ok, assign(socket, fixture_form: form), "the context values"}
+  end
+
+  def assistant_apply(socket, {:set_fixture_name, args}) do
+    form =
+      socket.assigns.fixture_form
+      |> Map.put("name", args["name"] || socket.assigns.fixture_form["name"])
+      |> Map.put("description", args["description"] || socket.assigns.fixture_form["description"])
+
+    {:ok, assign(socket, fixture_form: form), "the name and description"}
+  end
+
+  def assistant_apply(socket, {:set_assertions, assertions}) do
+    case Atelier.Assistant.Surfaces.Case.validate(assertions) do
+      {:ok, valid} ->
+        form = CaseForm.put_assertions(socket.assigns.case_form, valid, socket.assigns.kind)
+        {:ok, assign(socket, case_form: form), "#{length(valid)} assertions"}
+
+      {:error, why} ->
+        {:error, why}
+    end
+  end
+
+  def assistant_apply(socket, {:set_stubs, stubs}) when is_map(stubs) do
+    form = Map.put(socket.assigns.case_form, "stubs", Stubs.to_boxes(stubs))
+    {:ok, assign(socket, case_form: form), "stubs for #{Enum.join(Map.keys(stubs), ", ")}"}
+  end
+
+  def assistant_apply(socket, {:pick_fixture, name}) do
+    case Enum.find(socket.assigns.fixtures, &(&1.name == name)) do
+      nil ->
+        {:error, "no fixture named #{inspect(name)}"}
+
+      fixture ->
+        {:ok,
+         assign(socket, case_form: Map.put(socket.assigns.case_form, "fixture_id", fixture.id)),
+         "the fixture: #{fixture.name}"}
+    end
+  end
+
+  def assistant_apply(socket, {:set_case_name, args}) do
+    form =
+      Enum.reduce(["name", "description", "test_class"], socket.assigns.case_form, fn key, form ->
+        if args[key], do: Map.put(form, key, args[key]), else: form
+      end)
+
+    {:ok, assign(socket, case_form: form), "the case's name and class"}
+  end
+
+  def assistant_apply(_socket, edit), do: {:error, "this screen cannot apply #{inspect(edit)}"}
+
+  @doc false
+  def assistant_reload(socket), do: load(socket)
+
   defp fixture_tools(socket),
     do: FixtureForm.tools(socket.assigns[:definition], socket.assigns[:catalog] || [])
 
@@ -564,7 +662,7 @@ defmodule Atelier.Web.TestingLive do
   @impl true
   def render(%{owner: nil} = assigns) do
     ~H"""
-    <.shell title={@key} prefix={@prefix} active={nav_root(@kind)}>
+    <.shell ai={assigns[:ai]} title={@key} prefix={@prefix} active={nav_root(@kind)}>
       <div class="ab-card">
         <p class="ab-empty">Nothing under <span class="ab-mono">{@key}</span> to test.</p>
       </div>
@@ -574,7 +672,7 @@ defmodule Atelier.Web.TestingLive do
 
   def render(assigns) do
     ~H"""
-    <.shell
+    <.shell ai={assigns[:ai]}
       title={heading(@live_action)}
       prefix={@prefix}
       agent_key={@kind == :agent && @key}

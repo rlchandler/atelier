@@ -274,6 +274,30 @@ through a change request like any other edit.
 [baseline] = Atelier.runs(agent.id, fixture_id: fixture.id)   # target "captured"
 ```
 
+## The assistant
+
+Every screen has an **Ask** button. Behind it is an agent that reads what is
+on the page and edits it on the person's behalf: a terser prompt on the
+working copy, a fixture written from a sentence, assertions from "it must
+mention the rollback command", a prompt fix proposed from a bad run. Its
+edits land where the person's would — in the form, unsaved — and it acts as
+the signed-in person with their permissions. It cannot approve, publish, or
+delete, and it is itself an Atelier agent (`atelier:assistant`): adopt the
+baseline and its prompt is yours to edit, test, and publish like any other.
+
+```elixir
+config :atelier, assistant: [provider: "anthropic", model: "claude-sonnet-5"]
+
+Atelier.adopt(Atelier.assistant_baseline())   # at boot, beside your own agents
+```
+
+A screen of your own gets the assistant by implementing
+`Atelier.Assistant.Surface` — what it can read there, what it may do — and
+attaching it in the LiveView; the panel, the streaming, and the spend gate
+are the library's. Each turn runs through your `Atelier.Runtime`, so the
+switch that gates every builder run gates this one, and with capture on the
+turn is a trace under `atelier:assistant`.
+
 ## What this package will not do
 
 **Run tools you author in a web form.** Contracts — name, description, input
@@ -312,6 +336,7 @@ publish gate that then depends on a third party being up.
 | `retention_days` | `7` | how long `Atelier.prune_traces/1` keeps a trace |
 | `only_kinds`, `only_correlation` | `nil` | capture allowlists, for debugging one thing in production |
 | `collector_high_water` | `5000` | buffered events before the collector sheds, counting what it dropped |
+| `assistant` | `[]` | the assistant's model, `[provider:, model:]`; unset means the Ask panel cannot run |
 | `quarantine_flips` | `3` | flip-flops before a flaky case is demoted |
 | `quarantine_max_age_days` | `30` | how long a case may sit quarantined |
 | `cassette_cadence` | `:weekly` | how often recordings refresh |

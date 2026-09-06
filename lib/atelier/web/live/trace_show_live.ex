@@ -59,7 +59,11 @@ defmodule Atelier.Web.TraceShowLive do
            flash_note: nil,
            page_title: "Trace · #{trace.kind}"
          )
-         |> load()}
+         |> load()
+         |> Atelier.Web.Assistant.attach(
+           Atelier.Assistant.Surfaces.Trace,
+           Atelier.Web.Router.actor_from_session(session)
+         )}
     end
   end
 
@@ -101,6 +105,12 @@ defmodule Atelier.Web.TraceShowLive do
     end
   end
 
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # A captured turn becomes a fixture on the trace's agent — its messages and
@@ -134,10 +144,13 @@ defmodule Atelier.Web.TraceShowLive do
     end
   end
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
   @impl true
   def render(%{trace: nil} = assigns) do
     ~H"""
-    <.shell title="Trace" prefix={@prefix} active={:traces}>
+    <.shell ai={assigns[:ai]} title="Trace" prefix={@prefix} active={:traces}>
       <div class="ab-card"><p class="ab-empty">No such trace. It may have been pruned.</p></div>
     </.shell>
     """
@@ -145,7 +158,7 @@ defmodule Atelier.Web.TraceShowLive do
 
   def render(assigns) do
     ~H"""
-    <.shell
+    <.shell ai={assigns[:ai]}
       title={@trace.kind}
       prefix={@prefix}
       agent_key={@agent && @agent.key}

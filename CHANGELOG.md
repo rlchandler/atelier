@@ -57,6 +57,15 @@ on it.
   recorded as a baseline run, and the draft editor opens on it. Two host behaviours:
   `Atelier.Correlation.Links` for where a value leads, and
   `Atelier.Correlation.Ambient` for what only the process knows.
+- **An assistant on every screen.** Ask opens a chat with an agent that
+  reads the page and edits it on the person's behalf — the working copy on
+  the draft editor, the fixture and case forms, a new fixture or case, a
+  prompt fix from a run, a fixture from a trace turn, a comment on a change
+  request. Edits land unsaved where the person's would; it acts with the
+  person's permissions and can never approve, publish, or delete. It is an
+  Atelier agent itself, with a shipped baseline a host adopts, and a surface
+  behaviour (`Atelier.Assistant.Surface`) a host implements for screens of
+  its own.
 - **A new agent can be authored** — blank, or as a copy of another — and
   starts as a draft, so its first publish goes through a change request like
   every later one.

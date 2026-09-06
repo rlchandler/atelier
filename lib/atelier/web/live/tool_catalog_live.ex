@@ -69,7 +69,18 @@ defmodule Atelier.Web.ToolCatalogLive do
       )
       |> load()
 
-    {:ok, load_action(socket, action, params)}
+    socket = load_action(socket, action, params)
+
+    {:ok,
+     if(action in [:new, :edit],
+       do:
+         Atelier.Web.Assistant.attach(
+           socket,
+           Atelier.Assistant.Surfaces.Contract,
+           Atelier.Web.Router.actor_from_session(session)
+         ),
+       else: socket
+     )}
   end
 
   # `/tools` is one segment past the mount point, `/tools/:name` two, and
@@ -252,6 +263,55 @@ defmodule Atelier.Web.ToolCatalogLive do
     end
   end
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  @doc false
+  def assistant_apply(socket, {:set_description, text}) when is_binary(text) do
+    {:ok, assign(socket, fields: Map.put(socket.assigns.fields, "description", text)),
+     "the description"}
+  end
+
+  def assistant_apply(socket, {:set_inputs, inputs}) when is_list(inputs) do
+    rows =
+      inputs
+      |> Enum.map(fn input ->
+        input = Map.new(input, fn {k, v} -> {to_string(k), v} end)
+
+        %{
+          "name" => to_string(input["name"] || ""),
+          "type" => to_string(input["type"] || "string"),
+          "description" => to_string(input["description"] || ""),
+          "required" => input["required"] in [true, "true"]
+        }
+      end)
+      |> Enum.reject(&(&1["name"] == ""))
+
+    {:ok, assign(socket, draft_inputs: rows), "#{length(rows)} inputs"}
+  end
+
+  def assistant_apply(socket, {:set_output, args}) do
+    output =
+      socket.assigns.draft_output
+      |> Map.put(
+        "type",
+        to_string(args["type"] || socket.assigns.draft_output["type"] || "string")
+      )
+      |> Map.put("description", to_string(args["description"] || ""))
+
+    {:ok, assign(socket, draft_output: output), "the output"}
+  end
+
+  def assistant_apply(_socket, edit),
+    do: {:error, "the contract form cannot apply #{inspect(edit)}"}
+
   ## Helpers ------------------------------------------------------------------
 
   defp decode_json(nil), do: {:ok, %{}}
@@ -336,7 +396,7 @@ defmodule Atelier.Web.ToolCatalogLive do
   @impl true
   def render(%{live_action: :index} = assigns) do
     ~H"""
-    <.shell
+    <.shell ai={assigns[:ai]}
       title="Tools"
       subtitle="What the model is offered, and what backs it."
       prefix={@prefix}
@@ -400,7 +460,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
   def render(%{live_action: :show, contract: nil} = assigns) do
     ~H"""
-    <.shell title="Tools" prefix={@prefix} active={:tools}>
+    <.shell ai={assigns[:ai]} title="Tools" prefix={@prefix} active={:tools}>
       <div class="ab-card">
         <p class="ab-empty">No contract by that name.</p>
         <p><a href={Paths.tools(@prefix)}>Back to the catalog &rarr;</a></p>
@@ -411,7 +471,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
   def render(%{live_action: :show} = assigns) do
     ~H"""
-    <.shell title={@contract.name} prefix={@prefix} active={:tools} subject={{:tool, @contract.name}}>
+    <.shell ai={assigns[:ai]} title={@contract.name} prefix={@prefix} active={:tools} subject={{:tool, @contract.name}}>
       <:breadcrumb>
         <a href={Paths.tools(@prefix)}>Tools</a> / {@contract.name}
       </:breadcrumb>
@@ -521,7 +581,7 @@ defmodule Atelier.Web.ToolCatalogLive do
 
   def render(assigns) do
     ~H"""
-    <.shell title={if @contract, do: "Edit · #{@contract.name}", else: "New Tool"} prefix={@prefix} active={:tools}>
+    <.shell ai={assigns[:ai]} title={if @contract, do: "Edit · #{@contract.name}", else: "New Tool"} prefix={@prefix} active={:tools}>
       <:breadcrumb>
         <a href={Paths.tools(@prefix)}>Tools</a> /
         <span :if={@contract}>{@contract.name} / edit</span>

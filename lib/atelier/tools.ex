@@ -183,7 +183,8 @@ defmodule Atelier.Tools do
     |> Enum.sort()
   end
 
-  defp declaration(name) do
+  @doc false
+  def declaration(name) do
     registry = registry()
 
     if function_exported?(registry, :declaration, 1) do

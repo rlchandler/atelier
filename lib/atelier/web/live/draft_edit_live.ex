@@ -46,6 +46,7 @@ defmodule Atelier.Web.DraftEditLive do
   alias Atelier.Subject
   alias Atelier.Tests
   alias Atelier.Tools
+  alias Atelier.Web.Assistant
   alias Atelier.Web.Testing.RunModal
   alias Atelier.Web.Testing.Targets
   alias Atelier.Web.Paths
@@ -79,7 +80,8 @@ defmodule Atelier.Web.DraftEditLive do
            page_title: "#{heading(action)} · #{key}"
          )
          |> load(agent)
-         |> maybe_auto_open_draft()}
+         |> maybe_auto_open_draft()
+         |> Assistant.attach(Atelier.Assistant.Surfaces.Draft, actor)}
     end
   end
 
@@ -181,6 +183,78 @@ defmodule Atelier.Web.DraftEditLive do
       uncatalogued: working.tools -- catalogued
     )
   end
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Assistant.handle_info(message, socket)
+
+  # The assistant's edits land on the working copy, unsaved, exactly as the
+  # person's own do — through the same put_working, into the same diff.
+  @doc false
+  def assistant_apply(socket, {:put_prompt, prompt}) when is_binary(prompt) do
+    working = %{socket.assigns.working | system_prompt: prompt}
+    {:ok, put_working(socket, working), "the system prompt on the working copy"}
+  end
+
+  def assistant_apply(socket, {:put_model, %{} = args}) do
+    model =
+      %{"provider" => args["provider"], "model" => args["model"]}
+      |> then(fn m ->
+        if args["temperature"], do: Map.put(m, "temperature", args["temperature"]), else: m
+      end)
+
+    working = %{socket.assigns.working | model: model}
+    {:ok, put_working(socket, working), "the model: #{model["provider"]}/#{model["model"]}"}
+  end
+
+  def assistant_apply(socket, {:set_tools, names}) when is_list(names) do
+    known = Enum.map(socket.assigns.catalog || [], & &1.name)
+    unknown = names -- known
+
+    if unknown == [] do
+      working = %{socket.assigns.working | tools: names}
+      {:ok, put_working(socket, working), "the tools: #{Enum.join(names, ", ")}"}
+    else
+      {:error, "not in the catalog: #{Enum.join(unknown, ", ")}"}
+    end
+  end
+
+  def assistant_apply(socket, {:declare_context_variable, %{"name" => name} = args}) do
+    working = socket.assigns.working
+    name = String.trim(name || "")
+
+    cond do
+      name == "" ->
+        {:error, "a variable needs a name"}
+
+      Enum.any?(working.context_variables, &(&1.name == name)) ->
+        {:error, "#{name} is already declared"}
+
+      true ->
+        variable =
+          ContextVariable.normalise(%{
+            "name" => name,
+            "description" => args["description"],
+            "required" => args["required"] in ["true", true]
+          })
+
+        working = %{working | context_variables: working.context_variables ++ [variable]}
+        {:ok, put_working(socket, working), "declared {{#{name}}}"}
+    end
+  end
+
+  def assistant_apply(socket, {:draft_change_request, title}) when is_binary(title) do
+    {:ok, assign(socket, proposing?: true, proposal_title: title),
+     "the change request title: #{title}"}
+  end
+
+  def assistant_apply(_socket, edit),
+    do: {:error, "the draft editor cannot apply #{inspect(edit)}"}
+
+  ## Proposing ----------------------------------------------------------------
 
   defp put_working(socket, working) do
     socket
@@ -360,7 +434,8 @@ defmodule Atelier.Web.DraftEditLive do
   def handle_event("rt_" <> _ = event, params, socket),
     do: RunModal.handle_event(event, params, socket)
 
-  ## Proposing ----------------------------------------------------------------
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Assistant.handle_event(event, params, socket)
 
   def handle_event("toggle_propose", _params, socket) do
     {:noreply, assign(socket, proposing?: not socket.assigns.proposing?, flash_note: nil)}
@@ -528,6 +603,7 @@ defmodule Atelier.Web.DraftEditLive do
   def render(assigns) do
     ~H"""
     <.shell
+      ai={assigns[:ai]}
       title={heading(@live_action)}
       prefix={@prefix}
       agent_key={@key}
@@ -584,7 +660,7 @@ defmodule Atelier.Web.DraftEditLive do
           to approve it. There is no direct publish, deliberately.
         </p>
         <form phx-submit="propose" class="ab-row">
-          <input name="title" placeholder="What this change does" required />
+          <input name="title" placeholder="What this change does" value={assigns[:proposal_title]} required />
           <button type="submit" class="ab-primary">Open It</button>
         </form>
       </div>

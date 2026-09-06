@@ -157,6 +157,35 @@ defmodule Atelier.Test do
   end
 
   @doc """
+  Call one of the tools a stubbed run was handed, by name, the way the model
+  would. For scripting an assistant turn: the stub's three-argument
+  `content:` function receives the run's options, and this finds the tool in
+  them and runs it.
+
+      install_stub_runtime(content: fn _definition, _input, opts ->
+        Atelier.Test.call_tool(opts, "put_prompt", %{"prompt" => "Be terse."})
+        "Done — I put a terser prompt on the draft."
+      end)
+  """
+  @spec call_tool(keyword(), String.t(), map()) :: term()
+  def call_tool(opts, name, args) do
+    case Enum.find(Keyword.get(opts, :tools, []), &(&1.name == name)) do
+      nil ->
+        {:error,
+         "no tool named #{name}; the run was handed: " <>
+           Enum.map_join(Keyword.get(opts, :tools, []), ", ", & &1.name)}
+
+      tool ->
+        # What the model would see: the tool's text, not the function's tuple.
+        case tool.function.(args, Keyword.get(opts, :tool_context, %{})) do
+          {:ok, text} -> text
+          {:error, text} -> "error: #{inspect(text)}"
+          other -> other
+        end
+    end
+  end
+
+  @doc """
   The LangChain messages and tool definitions a captured request rebuilds
   into, exactly as a replay would send them. The tools carry stub functions
   that are never reached.

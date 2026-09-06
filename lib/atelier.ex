@@ -526,6 +526,58 @@ defmodule Atelier do
     to: Request,
     as: :render_system_leniently
 
+  # ── The assistant ──────────────────────────────────────────────────────────
+
+  @doc """
+  A chat session on a screen: `surface` is an `Atelier.Assistant.Surface`,
+  `actor` who is asking. The panel holds it; `assistant_turn/3` runs a message.
+  """
+  defdelegate assistant_session(surface, actor), to: Atelier.Assistant, as: :new
+
+  @doc """
+  One message from the person. The reply and everything on the way to it
+  arrive on the session's topic — subscribe with `assistant_subscribe/1`.
+  `env` carries `assigns` and `live`, what the surface's tools need.
+  """
+  defdelegate assistant_turn(session, text, env), to: Atelier.Assistant, as: :turn
+
+  @doc "Subscribe the caller to a session's events."
+  defdelegate assistant_subscribe(session), to: Atelier.Assistant, as: :subscribe
+
+  @doc "The assistant's definition: the adopted `atelier:assistant`, else the baseline."
+  defdelegate assistant_definition(), to: Atelier.Assistant, as: :definition
+
+  @doc "The definition the library ships for the assistant, for a host to adopt."
+  defdelegate assistant_baseline(), to: Atelier.Assistant.Baseline, as: :definition
+
+  @doc "The assistant's agent key."
+  defdelegate assistant_key(), to: Atelier.Assistant.Baseline, as: :key
+
+  @doc "A session with the assistant's reply on its transcript — what a panel does on `:message`."
+  defdelegate assistant_reply(session, text, usage), to: Atelier.Assistant, as: :reply
+
+  @doc """
+  The surfaces the library ships, by the screen they are for:
+  `:draft`, `:fixture`, `:case`, `:runs`, `:trace`, `:agent`, `:index`,
+  `:contract`, `:chain`, `:change_request`, `:new_agent`.
+  """
+  @spec assistant_surfaces() :: %{atom() => module()}
+  def assistant_surfaces do
+    %{
+      draft: Atelier.Assistant.Surfaces.Draft,
+      fixture: Atelier.Assistant.Surfaces.Fixture,
+      case: Atelier.Assistant.Surfaces.Case,
+      runs: Atelier.Assistant.Surfaces.Runs,
+      trace: Atelier.Assistant.Surfaces.Trace,
+      agent: Atelier.Assistant.Surfaces.Agent,
+      index: Atelier.Assistant.Surfaces.Index,
+      contract: Atelier.Assistant.Surfaces.Contract,
+      chain: Atelier.Assistant.Surfaces.Chain,
+      change_request: Atelier.Assistant.Surfaces.ChangeRequest,
+      new_agent: Atelier.Assistant.Surfaces.NewAgent
+    }
+  end
+
   # ── Fixtures and tests ─────────────────────────────────────────────────────
 
   @doc "The fixtures for a subject — an `Atelier.Subject`, or an agent id — or every fixture when given `nil`."

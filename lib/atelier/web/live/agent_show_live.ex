@@ -32,6 +32,7 @@ defmodule Atelier.Web.AgentShowLive do
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth)
     actor = Atelier.Web.Router.actor_from_session(session)
     socket = assign(socket, actor: actor, rt: nil, cases: [], fixtures: [], subject: nil)
+    socket = Atelier.Web.Assistant.attach(socket, Atelier.Assistant.Surfaces.Agent, actor)
 
     case Definitions.get_agent_by_key(key) do
       nil ->
@@ -83,10 +84,20 @@ defmodule Atelier.Web.AgentShowLive do
   def handle_event("rt_" <> _ = event, params, socket),
     do: RunModal.handle_event(event, params, socket)
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
   @impl true
   def render(assigns) do
     ~H"""
-    <.shell
+    <.shell ai={assigns[:ai]}
       title={title(assigns)}
       subtitle={@live_action == :show && @agent && @agent.description}
       prefix={@prefix}

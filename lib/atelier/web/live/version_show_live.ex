@@ -66,7 +66,12 @@ defmodule Atelier.Web.VersionShowLive do
   # What the run dialog needs: who is asking, and this agent's cases and
   # fixtures. A version page is read-only in every other respect.
   defp testing_assigns(socket, session, agent) do
-    assign(socket,
+    socket
+    |> Atelier.Web.Assistant.attach(
+      Atelier.Assistant.Surfaces.Agent,
+      Atelier.Web.Router.actor_from_session(session)
+    )
+    |> assign(
       actor: Atelier.Web.Router.actor_from_session(session),
       rt: nil,
       subject: agent && Subject.agent(agent),
@@ -92,10 +97,20 @@ defmodule Atelier.Web.VersionShowLive do
   def handle_event("rt_" <> _ = event, params, socket),
     do: RunModal.handle_event(event, params, socket)
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
   @impl true
   def render(assigns) do
     ~H"""
-    <.shell title={"v#{@version}"} prefix={@prefix} agent_key={@key} active={:versions}>
+    <.shell ai={assigns[:ai]} title={"v#{@version}"} prefix={@prefix} agent_key={@key} active={:versions}>
       <:breadcrumb>
         <a href={Paths.index(@prefix)}>Agents</a> /
         <a href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a> / v{@version}

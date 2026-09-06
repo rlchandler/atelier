@@ -15,7 +15,13 @@ defmodule Atelier.Supervisor do
 
   @impl true
   def init(_opts) do
-    children = [Atelier.CacheInvalidator, Atelier.Traces.Collector]
+    children = [
+      Atelier.CacheInvalidator,
+      Atelier.Traces.Collector,
+      # Assistant turns run here: a provider call with tools, one per message.
+      {Task.Supervisor, name: Atelier.Assistant.Tasks}
+    ]
+
     Supervisor.init(children, strategy: :one_for_one)
   end
 end

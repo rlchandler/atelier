@@ -110,6 +110,10 @@ defmodule Atelier.Config do
   @spec correlation_links() :: module() | nil
   def correlation_links, do: Application.get_env(:atelier, :correlation_links)
 
+  @doc "The assistant's model: `[provider:, model:, temperature:]`. Unset means no assistant."
+  @spec assistant() :: keyword()
+  def assistant, do: Application.get_env(:atelier, :assistant, [])
+
   @doc "The host's `Phoenix.PubSub` server. Raises when unconfigured."
   @spec pubsub!() :: atom()
   def pubsub!, do: fetch!(:pubsub)

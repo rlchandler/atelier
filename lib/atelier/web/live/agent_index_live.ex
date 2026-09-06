@@ -33,7 +33,8 @@ defmodule Atelier.Web.AgentIndexLive do
        page_title: "Agents",
        may_draft?: Atelier.Actor.can?(actor, :draft)
      )
-     |> assign_agents()}
+     |> assign_agents()
+     |> Atelier.Web.Assistant.attach(Atelier.Assistant.Surfaces.Index, actor)}
   end
 
   defp assign_agents(socket) do
@@ -60,9 +61,20 @@ defmodule Atelier.Web.AgentIndexLive do
   end
 
   @impl true
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
+  @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <.shell title="Agents" prefix={@prefix} active={:agents} subtitle="Everything this application can build.">
+    <.shell ai={assigns[:ai]} title="Agents" prefix={@prefix} active={:agents} subtitle="Everything this application can build.">
       <:actions>
         <a :if={@may_draft?} href={Paths.new_agent(@prefix)} class="ab-button ab-primary">New agent</a>
       </:actions>

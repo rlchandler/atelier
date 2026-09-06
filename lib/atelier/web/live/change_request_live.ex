@@ -40,7 +40,11 @@ defmodule Atelier.Web.ChangeRequestLive do
        break_glass_open: false,
        page_title: "Change Requests · #{key}"
      )
-     |> load(params)}
+     |> load(params)
+     |> Atelier.Web.Assistant.attach(
+       Atelier.Assistant.Surfaces.ChangeRequest,
+       BuilderRouter.actor_from_session(session)
+     )}
   end
 
   # /:agent_key/changes is two deep; /:agent_key/changes/:id is three.
@@ -133,6 +137,9 @@ defmodule Atelier.Web.ChangeRequestLive do
     end
   end
 
+  def handle_event("ai_" <> _ = event, params, socket),
+    do: Atelier.Web.Assistant.handle_event(event, params, socket)
+
   defp explain(:not_approved), do: "nobody has approved it yet"
   defp explain(:author_cannot_approve), do: "you opened this — somebody else has to approve it"
   defp explain(:not_a_person), do: "sign in to approve; a shared secret is not a person"
@@ -175,9 +182,21 @@ defmodule Atelier.Web.ChangeRequestLive do
   defp explain(other), do: inspect(other)
 
   @impl true
+  def handle_info({:atelier_assistant, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  def handle_info({:atelier_assistant, :apply, _, _, _} = message, socket),
+    do: Atelier.Web.Assistant.handle_info(message, socket)
+
+  @doc false
+  def assistant_reload(socket) do
+    load(socket, %{"id" => socket.assigns.selected && socket.assigns.selected.id})
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
-    <.shell title="Change Requests" prefix={@prefix} agent_key={@key} active={:changes}>
+    <.shell ai={assigns[:ai]} title="Change Requests" prefix={@prefix} agent_key={@key} active={:changes}>
       <:breadcrumb>
         <a href={Paths.index(@prefix)}>Agents</a> /
         <a href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a> / Change Requests

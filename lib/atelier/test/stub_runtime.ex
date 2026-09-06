@@ -37,7 +37,7 @@ defmodule Atelier.Test.StubRuntime do
       send(owner(), {:replay_request, request})
 
       case Keyword.get(stub_opts(), :result, :ok) do
-        :ok -> answer(definition, input, request, mode)
+        :ok -> answer(definition, input, request, mode, opts)
         {:error, reason} -> {:error, reason}
       end
     end
@@ -47,8 +47,9 @@ defmodule Atelier.Test.StubRuntime do
   # a chain's steps can each answer differently, and a stubbed step can say
   # what its tools "returned". The function may answer with a string, with
   # `%{content: text, tool_results: [...]}`, or with `{:error, reason}`.
-  defp answer(definition, input, request, mode) do
+  defp answer(definition, input, request, mode, opts) do
     case Keyword.get(stub_opts(), :content, "stub response") do
+      fun when is_function(fun, 3) -> shape(fun.(definition, input, opts), request, mode)
       fun when is_function(fun, 2) -> shape(fun.(definition, input), request, mode)
       content -> shape(content, request, mode)
     end
