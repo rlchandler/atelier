@@ -500,13 +500,28 @@ if Code.ensure_loaded?(Sagents.Agent) do
     defp tool_result(result),
       do: %{
         "name" => result.name,
-        "content" => to_string(result.content),
+        "content" => text_of(result.content),
         "is_error" => result.is_error
       }
 
-    defp content_of(%{content: content}) when is_binary(content), do: content
-    defp content_of(%{content: [%{content: text} | _]}) when is_binary(text), do: text
+    defp content_of(%{content: content}), do: text_of(content)
     defp content_of(_message), do: ""
+
+    @doc false
+    # A message's or a tool result's content as text. LangChain carries content
+    # as a string, or as a list of ContentParts — a tool that fails answers with
+    # the latter — and `to_string/1` on a list of structs raises, which took an
+    # infra-build run down with "cannot convert the given list to a string"
+    # rather than recording the tool's error. Text parts are joined; anything
+    # that is not text is left out.
+    def text_of(nil), do: ""
+    def text_of(text) when is_binary(text), do: text
+    def text_of(%{content: content}) when is_binary(content), do: content
+
+    def text_of(parts) when is_list(parts),
+      do: parts |> Enum.map(&text_of/1) |> Enum.reject(&(&1 == "")) |> Enum.join("\n")
+
+    def text_of(_other), do: ""
 
     defp middleware_name({module, _config}), do: inspect(module)
     defp middleware_name(module) when is_atom(module), do: inspect(module)
