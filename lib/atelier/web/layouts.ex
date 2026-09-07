@@ -161,7 +161,23 @@ defmodule Atelier.Web.Layouts do
               connects and a page navigation resets it. --%>
         <input type="checkbox" id="ab-menu-toggle" class="ab-menu-toggle" />
         <div class="ab-side-head">
-          <a class="ab-brand" href={Paths.index(@prefix)}>Atelier</a>
+          <%!-- The Delegation mark: three carets on one axis, each hand-off
+                narrower than the last. Always to the left of the wordmark. --%>
+          <a class="ab-brand" href={Paths.index(@prefix)}>
+            <svg
+              class="ab-logo"
+              viewBox="0 0 48 48"
+              fill="none"
+              stroke-width="2.8"
+              stroke-linecap="square"
+              aria-hidden="true"
+            >
+              <path d="M9 16l15 12 15-12" class="ab-logo-a" />
+              <path d="M15 27l9 7 9-7" class="ab-logo-b" />
+              <path d="M20 36l4 3 4-3" class="ab-logo-c" />
+            </svg>
+            <span>Atelier</span>
+          </a>
           <label for="ab-menu-toggle" class="ab-menu-button">Menu</label>
         </div>
 
@@ -504,27 +520,46 @@ defmodule Atelier.Web.Layouts do
 
   defp styles do
     """
+    /* Moss-led. One green family carries ground, structure, action and status;
+       walnut is kept for hairlines, edge marks and small labels only. The
+       values are the design's moss scale: 50 #eef3f0, 100 #dde7e2, 200 #bcd0c8,
+       300 #8aa79c, 400 #5e8175, 500 #46685c (anchor), 600 #365046, 700 #2b3f37,
+       900 #16211c. */
     :root {
-      --ab-bg: #f7f8f9; --ab-surface: #fff; --ab-ink: #141a1e; --ab-ink-2: #5a6670;
-      --ab-line: #dde3e8; --ab-accent: #0c6b69; --ab-ok: #2e6b4c; --ab-warn: #7e6210;
-      --ab-err: #9e4229; --ab-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-      --ab-raised: #fdfdfe; --ab-on-accent: #fff;
+      --ab-bg: #eef1ea; --ab-surface: #f7f9f6; --ab-raised: #eef3f0; --ab-fill: #dde7e2;
+      --ab-ink: #1b211e; --ab-ink-2: #5e8175; --ab-prose: #365046; --ab-heading: #1e2c26;
+      --ab-line: #bcd0c8; --ab-line-2: #8aa79c;
+      --ab-accent: #46685c; --ab-accent-2: #365046; --ab-accent-3: #2b3f37; --ab-on-accent: #eef3f0;
+      --ab-ok: #46685c; --ab-warn: #8a6a2f; --ab-err: #a4442f;
+      --ab-walnut: #3a2e27; --ab-wordmark: #3a2e27;
+      --ab-logo-1: #46685c; --ab-logo-2: #3a2e27; --ab-logo-trail: .55;
+      --ab-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 12px 30px -22px rgba(22,33,28,.5);
+      --ab-mono: "SF Mono", ui-monospace, Menlo, monospace;
+      --ab-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --ab-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
       /* Native widgets — checkbox, caret, scrollbar — take their colours from
          the UA, not from these variables. Without this the dark palette applied
          to everything the stylesheet drew and nothing the browser drew. */
       color-scheme: light dark;
     }
+    /* Night: moss at its darkest rather than soot, so the bench stays one
+       family. Walnut is the only warm mark left, and the logo goes one colour. */
     @media (prefers-color-scheme: dark) {
       :root {
-        --ab-bg: #0d1214; --ab-surface: #141b1e; --ab-ink: #e5ebed; --ab-ink-2: #98a5ab;
-        --ab-line: #253034; --ab-accent: #4fc2bc; --ab-ok: #6bbf92; --ab-warn: #d5b152;
-        --ab-err: #de8c70; --ab-raised: #1a2225; --ab-on-accent: #06201f;
+        --ab-bg: #16211c; --ab-surface: #1e2c26; --ab-raised: #16211c; --ab-fill: #2b3f37;
+        --ab-ink: #dde7e2; --ab-ink-2: #8aa79c; --ab-prose: #8aa79c; --ab-heading: #eef3f0;
+        --ab-line: #2b3f37; --ab-line-2: #46685c;
+        --ab-accent: #8fb7a1; --ab-accent-2: #a7c9b6; --ab-accent-3: #dde7e2; --ab-on-accent: #16211c;
+        --ab-ok: #8fbf87; --ab-warn: #e0b356; --ab-err: #e2876f;
+        --ab-walnut: #b09a86; --ab-wordmark: #eef3f0;
+        --ab-logo-1: #8fb7a1; --ab-logo-2: #8fb7a1; --ab-logo-trail: 1;
+        --ab-shadow: 0 0 0 1px rgba(255,255,255,.03) inset, 0 12px 30px -22px rgba(0,0,0,.8);
       }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; background: var(--ab-bg); color: var(--ab-ink);
-      font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 15px/1.55 var(--ab-sans);
     }
     /* Two columns. Only the right one scrolls, so the nav, what has changed, and
        the actions that apply to the whole draft stay put however far you read. */
@@ -545,16 +580,26 @@ defmodule Atelier.Web.Layouts do
        out of the 58rem cap so its columns are not crushed on a large display. */
     .ab-panel > .ab-wide { max-width: none; }
 
-    .ab-brand { font-weight: 700; letter-spacing: -.01em; color: var(--ab-ink);
-      text-decoration: none; display: block; }
+    /* The lockup: mark 1.5× the wordmark's cap height, nudged up and pulled in
+       so it sits tight to the "A". Never stacked. */
+    .ab-brand { display: flex; align-items: center; gap: 0; text-decoration: none;
+      font-family: var(--ab-serif); font-size: 1.24rem; font-weight: 400;
+      letter-spacing: -.01em; color: var(--ab-wordmark); line-height: 1; }
+    .ab-logo { width: 30px; height: 30px; flex: none; position: relative; top: -2px;
+      margin-right: -4px; }
+    .ab-logo-a, .ab-logo-c { stroke: var(--ab-logo-1); }
+    .ab-logo-b { stroke: var(--ab-logo-2); }
+    .ab-logo-c { opacity: var(--ab-logo-trail); }
     .ab-side-head { display: flex; align-items: center; justify-content: space-between; }
     .ab-menu-toggle, .ab-menu-button { display: none; }
 
     .ab-nav { display: flex; flex-direction: column; gap: .1rem; overflow-y: auto; }
-    .ab-nav-item { display: block; padding: .32rem .5rem; border-radius: 8px;
+    .ab-nav-item { display: block; padding: .32rem .5rem; border-radius: 5px;
       color: var(--ab-ink); text-decoration: none; font-size: .88rem; }
-    .ab-nav-item:hover { background: var(--ab-bg); }
-    .ab-nav-item.is-active { background: var(--ab-bg); color: var(--ab-accent); font-weight: 600; }
+    .ab-nav-item:hover { background: var(--ab-raised); }
+    /* Walnut's one job on the bench: the edge mark on the current page. */
+    .ab-nav-item.is-active { background: var(--ab-fill); color: var(--ab-accent-3);
+      font-weight: 600; box-shadow: inset 3px 0 0 var(--ab-walnut); }
     .ab-subnav { display: flex; flex-direction: column; gap: .1rem;
       margin: .15rem 0 .5rem .55rem; padding-left: .5rem;
       border-left: 1px solid var(--ab-line); }
@@ -576,8 +621,8 @@ defmodule Atelier.Web.Layouts do
        had to leave the edit to reach it. */
     .ab-changed { margin-top: auto; border-top: 1px solid var(--ab-line);
       padding-top: .8rem; overflow-y: auto; max-height: 40%; }
-    .ab-changed h2 { font-size: .68rem; text-transform: uppercase; letter-spacing: .1em;
-      color: var(--ab-ink-2); margin: 0 0 .4rem; font-family: var(--ab-mono); }
+    .ab-changed h2 { font-size: .68rem; text-transform: uppercase; letter-spacing: .16em;
+      color: var(--ab-accent); margin: 0 0 .4rem; font-family: var(--ab-mono); }
     .ab-changed ul { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
     .ab-changed .ab-empty { font-size: .8rem; }
 
@@ -586,7 +631,7 @@ defmodule Atelier.Web.Layouts do
     .ab-var:first-child { border-top: none; padding-top: 0; margin-top: 0; }
     /* Messages read as separate blocks: no divider, a little padding, and every
        other one shaded so a long captured conversation is easy to scan. */
-    .ab-msg { margin-top: .5rem; padding: .6rem .7rem; border-radius: 8px;
+    .ab-msg { margin-top: .5rem; padding: .6rem .7rem; border-radius: 6px;
       border: 1px solid var(--ab-line); }
     /* `.ab-var:first-child` strips the top border; restore it so the first
        message is boxed like the rest. */
@@ -614,7 +659,8 @@ defmodule Atelier.Web.Layouts do
     .ab-assistant-bubble { background: var(--ab-accent); color: var(--ab-on-accent);
       border-radius: 12px 12px 2px 12px; padding: .45rem .7rem; max-width: 90%;
       white-space: pre-wrap; font-size: .92rem; }
-    .ab-assistant-answer { white-space: pre-wrap; font-size: .92rem; line-height: 1.5; }
+    .ab-assistant-answer { white-space: pre-wrap; font-size: .98rem; line-height: 1.55;
+      font-family: var(--ab-serif); }
     .ab-assistant-cursor { color: var(--ab-accent); }
     .ab-assistant-form { padding: .7rem .9rem; border-top: 1px solid var(--ab-line);
       display: flex; flex-direction: column; gap: .4rem; }
@@ -629,13 +675,14 @@ defmodule Atelier.Web.Layouts do
 
     /* A labelled field: the label above, the control full width. */
     .ab-field { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .6rem; flex: 1; }
-    .ab-field > span { font-family: var(--ab-mono); font-size: .72rem; text-transform: uppercase;
-      letter-spacing: .06em; color: var(--ab-muted); }
+    .ab-field > span { font-family: var(--ab-mono); font-size: .64rem; text-transform: uppercase;
+      letter-spacing: .12em; color: var(--ab-ink-2); }
     .ab-field > input, .ab-field > textarea, .ab-field > select { width: 100%; }
 
     .ab-crumbs { font-family: var(--ab-mono); font-size: .78rem; color: var(--ab-ink-2); }
     .ab-crumbs a { color: var(--ab-accent); }
-    .ab-title { font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; margin: 1.4rem 0 .3rem; }
+    .ab-title { font-family: var(--ab-serif); font-weight: 500; color: var(--ab-heading);
+      font-size: 1.6rem; line-height: 1.15; letter-spacing: -.01em; margin: 1.4rem 0 .3rem; }
     /* The title and whatever sits beside it (a version pill) share a baseline;
        the meta is pushed to the right edge. */
     .ab-title-row { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
@@ -645,11 +692,12 @@ defmodule Atelier.Web.Layouts do
       color: var(--ab-ink-2); }
     .ab-title-meta { margin-left: auto; padding-right: 1rem; }
     .ab-title-meta .ab-held { font-size: 1.6rem; }
-    .ab-sub { color: var(--ab-ink-2); margin: 0 0 1.2rem; }
+    .ab-sub { color: var(--ab-prose); margin: 0 0 1.2rem; font-family: var(--ab-serif);
+      font-size: 1.02rem; line-height: 1.6; }
     .ab-card { background: var(--ab-surface); border: 1px solid var(--ab-line);
-      border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; }
-    .ab-card h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .1em;
-      color: var(--ab-ink-2); margin: 0 0 .7rem; font-family: var(--ab-mono); }
+      border-radius: 6px; padding: 1rem 1.1rem; margin-bottom: 1rem; box-shadow: var(--ab-shadow); }
+    .ab-card h2 { font-size: .68rem; text-transform: uppercase; letter-spacing: .16em;
+      color: var(--ab-accent); margin: 0 0 .7rem; font-family: var(--ab-mono); font-weight: 600; }
     /* Nothing in the builder scrolls sideways. A page that does has hidden
        something from you without saying what, and the thing it hides is always
        the column somebody added last. Long values truncate with the whole value
@@ -665,34 +713,39 @@ defmodule Atelier.Web.Layouts do
     /* Several lines, then ellipsis — for prose, where one line is too little. */
     .ab-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
       overflow: hidden; }
-    th { font-family: var(--ab-mono); font-size: .68rem; text-transform: uppercase;
-      letter-spacing: .09em; color: var(--ab-ink-2); white-space: nowrap; }
+    th { font-family: var(--ab-mono); font-size: .64rem; text-transform: uppercase;
+      letter-spacing: .14em; color: var(--ab-ink-2); white-space: nowrap;
+      border-bottom-color: var(--ab-line-2); }
     tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: rgba(70,104,92,.06); }
     a { color: var(--ab-accent); }
     code, .ab-mono { font-family: var(--ab-mono); font-size: .85em; }
     pre { font-family: var(--ab-mono); font-size: .78rem; line-height: 1.5;
-      background: var(--ab-bg); border: 1px solid var(--ab-line); border-radius: 8px;
+      background: var(--ab-raised); border: 1px solid var(--ab-line); border-radius: 4px;
       padding: .8rem .9rem; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
-    .ab-pill { display: inline-block; font-family: var(--ab-mono); font-size: .66rem;
-      text-transform: uppercase; letter-spacing: .07em;
-      border-radius: 999px; border: 1px solid currentColor; white-space: nowrap;
-      padding: .16rem .5rem; }
+    /* A stamp rather than a pill: mono, upper case, a 1.5px rule in its own
+       colour. Green no longer means only "pass" — pass reads as the anchor. */
+    .ab-pill { display: inline-block; font-family: var(--ab-mono); font-size: .64rem;
+      text-transform: uppercase; letter-spacing: .12em;
+      border-radius: 4px; border: 1.5px solid currentColor; white-space: nowrap;
+      padding: .14rem .42rem; line-height: 1.5; }
     .ab-pill.ok { color: var(--ab-ok); } .ab-pill.warn { color: var(--ab-warn); }
     .ab-pill.err { color: var(--ab-err); } .ab-pill.mute { color: var(--ab-ink-2); }
-    .ab-empty { color: var(--ab-ink-2); font-style: italic; }
-    .ab-diff { font-family: var(--ab-mono); font-size: .78rem; line-height: 1.5;
-      white-space: pre-wrap; word-break: break-word; background: var(--ab-bg);
-      border: 1px solid var(--ab-line); border-radius: 8px; padding: .6rem .7rem;
+    .ab-empty { color: var(--ab-prose); font-style: italic; }
+    .ab-diff { font-family: var(--ab-mono); font-size: .8rem; line-height: 1.6;
+      white-space: pre-wrap; word-break: break-word; background: var(--ab-surface);
+      border: 1px solid var(--ab-line); border-radius: 4px; padding: .3rem 0;
       overflow-x: auto; }
+    .ab-diff > div { padding: 0 .7rem; }
     .ab-diff-eq { color: var(--ab-ink-2); }
-    .ab-diff-del { color: var(--ab-err); }
-    .ab-diff-ins { color: var(--ab-ok); }
+    .ab-diff-del { color: var(--ab-err); background: rgba(164,68,47,.1); }
+    .ab-diff-ins { color: var(--ab-accent-3); background: rgba(70,104,92,.14); }
     /* Two side-by-side sections inside one card — live version beside the model,
        with anything after the split (the tools list) spanning both underneath. */
     .ab-split { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.6rem; align-items: start; }
     .ab-kv { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .35rem .9rem; }
-    .ab-kv dt { font-family: var(--ab-mono); font-size: .72rem; text-transform: uppercase;
-      letter-spacing: .08em; color: var(--ab-ink-2); }
+    .ab-kv dt { font-family: var(--ab-mono); font-size: .66rem; text-transform: uppercase;
+      letter-spacing: .14em; color: var(--ab-ink-2); padding-top: .2rem; }
     .ab-kv dd { margin: 0; }
     /* A field in a label/value grid should fill its column. Left at the browser
        default they all come out the same ~20 characters wide, whatever they
@@ -707,16 +760,29 @@ defmodule Atelier.Web.Layouts do
     input:not([type="checkbox"]):not([type="radio"]) {
       font-family: inherit; font-size: .84rem; line-height: 1.4;
       color: var(--ab-ink); background: var(--ab-raised);
-      border: 1px solid var(--ab-line); border-radius: 8px;
+      border: 1px solid var(--ab-line); border-radius: 4px;
       padding: .34rem .65rem; margin: 0;
     }
+    /* A field is a line to write on: moss ground, a rule underneath. */
+    textarea, input:not([type="checkbox"]):not([type="radio"]) {
+      border-bottom: 2px solid var(--ab-accent); border-radius: 4px 4px 0 0;
+      transition: border-color .15s, background .15s;
+    }
+    input:not([type="checkbox"]):not([type="radio"]) { font-family: var(--ab-serif); font-size: .92rem; }
+    textarea:focus, input:not([type="checkbox"]):not([type="radio"]):focus {
+      border-bottom-color: var(--ab-accent-3); background: var(--ab-surface); }
+    /* A secondary button is quiet: transparent, a moss-300 rule, sans 600. */
     button {
       cursor: pointer; -webkit-appearance: none; appearance: none;
-      white-space: nowrap; transition: border-color .12s, color .12s, background .12s;
+      white-space: nowrap; transition: border-color .15s, color .15s, background .15s;
+      background: transparent; border-color: var(--ab-line-2); color: var(--ab-accent-3);
+      border-radius: 5px; font-weight: 600; font-size: .82rem;
     }
-    button:hover:not(:disabled) { border-color: var(--ab-accent); color: var(--ab-accent); }
-    button:active:not(:disabled) { background: var(--ab-bg); }
+    button:hover:not(:disabled) { border-color: var(--ab-accent); color: var(--ab-accent-3);
+      background: var(--ab-raised); }
+    button:active:not(:disabled) { background: var(--ab-fill); }
     button:disabled { opacity: .5; cursor: not-allowed; }
+    select { border-radius: 5px; }
     select, input:not([type="checkbox"]):not([type="radio"]) { min-width: 0; max-width: 100%; }
     input::placeholder { color: var(--ab-ink-2); opacity: .8; }
     /* A prompt is read as code even though it is prose — proportional type here
@@ -728,11 +794,11 @@ defmodule Atelier.Web.Layouts do
 
     /* The one action a card is for. Everything beside it stays quiet. */
     .ab-primary {
-      background: var(--ab-accent); border-color: var(--ab-accent); color: var(--ab-on-accent);
+      background: var(--ab-accent); border-color: var(--ab-accent-2); color: var(--ab-on-accent);
       font-weight: 600;
     }
     .ab-primary:hover:not(:disabled) {
-      background: var(--ab-accent); color: var(--ab-on-accent); filter: brightness(1.12);
+      background: var(--ab-accent-2); border-color: var(--ab-accent-2); color: var(--ab-on-accent);
     }
     /* Discarding work and publishing past the review gate should not look like
        the button next to them. */
@@ -763,7 +829,7 @@ defmodule Atelier.Web.Layouts do
     .ab-card ul.ab-items { gap: .8rem; }
     .ab-items li { flex-direction: column; align-items: stretch; gap: .15rem; }
     .ab-item-head { display: flex; gap: .45rem; align-items: baseline; flex-wrap: wrap; }
-    .ab-desc { padding-left: 1.45rem; font-size: .85rem; color: var(--ab-ink-2); }
+    .ab-desc { padding-left: 1.45rem; font-size: .85rem; color: var(--ab-prose); }
     /* A cell carrying a name *and* its prose. Auto table layout hands the column
        whatever is left after the short ones have taken their width, which for a
        paragraph is a two-inch gutter of wrapped text beside three empty columns. */
@@ -771,14 +837,15 @@ defmodule Atelier.Web.Layouts do
     /* A link that performs navigation but reads as an action — "New tool" is a
        destination, not a form submission, so it stays an anchor and only looks
        like a button. */
-    .ab-button { display: inline-block; font-size: .84rem; line-height: 1.4;
-      padding: .34rem .65rem; border: 1px solid var(--ab-line); border-radius: 8px;
-      background: var(--ab-raised); color: var(--ab-ink); text-decoration: none;
-      white-space: nowrap; }
-    .ab-button:hover { border-color: var(--ab-accent); color: var(--ab-accent); }
-    .ab-button.ab-primary { background: var(--ab-accent); border-color: var(--ab-accent);
+    .ab-button { display: inline-block; font-size: .82rem; line-height: 1.4; font-weight: 600;
+      padding: .34rem .65rem; border: 1px solid var(--ab-line-2); border-radius: 5px;
+      background: transparent; color: var(--ab-accent-3); text-decoration: none;
+      white-space: nowrap; transition: border-color .15s, background .15s; }
+    .ab-button:hover { border-color: var(--ab-accent); color: var(--ab-accent-3);
+      background: var(--ab-raised); }
+    .ab-button.ab-primary { background: var(--ab-accent); border-color: var(--ab-accent-2);
       color: var(--ab-on-accent); font-weight: 600; }
-    .ab-button.ab-primary:hover { color: var(--ab-on-accent); filter: brightness(1.12); }
+    .ab-button.ab-primary:hover { background: var(--ab-accent-2); color: var(--ab-on-accent); }
     .ab-tool-name { font-weight: 600; }
 
     .ab-modal-backdrop { position: fixed; inset: 0; z-index: 10; display: flex;
@@ -789,10 +856,11 @@ defmodule Atelier.Web.Layouts do
          Without this the dim covers only the panel and the sidebar stays live. */
       max-width: none; }
     .ab-modal { background: var(--ab-surface); border: 1px solid var(--ab-line);
-      border-radius: 10px; width: 100%; max-width: 38rem; }
+      border-radius: 8px; width: 100%; max-width: 38rem; box-shadow: var(--ab-shadow); }
     .ab-modal-head { display: flex; align-items: center; justify-content: space-between;
       gap: .75rem; padding: .8rem 1.1rem; border-bottom: 1px solid var(--ab-line); }
-    .ab-modal-head h2 { margin: 0; }
+    .ab-modal-head h2 { margin: 0; font-family: var(--ab-serif); font-weight: 500;
+      color: var(--ab-heading); }
     .ab-modal-body { padding: 1rem 1.1rem; max-height: 60vh; overflow-y: auto; }
     .ab-modal-wide { max-width: 64rem; }
     .ab-modal-wide .ab-modal-body { max-height: 72vh; }
@@ -810,8 +878,8 @@ defmodule Atelier.Web.Layouts do
 
     /* One line each, so the prompt keeps the page. */
     .ab-facet { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
-    .ab-facet-label { font-family: var(--ab-mono); font-size: .72rem;
-      text-transform: uppercase; letter-spacing: .08em; color: var(--ab-ink-2);
+    .ab-facet-label { font-family: var(--ab-mono); font-size: .66rem;
+      text-transform: uppercase; letter-spacing: .14em; color: var(--ab-ink-2);
       min-width: 4rem; }
     .ab-facet-tool { display: inline-flex; gap: .35rem; align-items: baseline; }
     /* The pencil that edits a facet — an icon button, so subtle until hovered
@@ -831,8 +899,8 @@ defmodule Atelier.Web.Layouts do
     /* A tool's takes/returns, laid out like a function's args in the docs. */
     .ab-sig { margin-top: 1rem; }
     .ab-sig:first-of-type { margin-top: .6rem; }
-    .ab-sig-label { display: block; font-family: var(--ab-mono); font-size: .74rem;
-      text-transform: uppercase; letter-spacing: .08em; font-weight: 700;
+    .ab-sig-label { display: block; font-family: var(--ab-mono); font-size: .68rem;
+      text-transform: uppercase; letter-spacing: .16em; font-weight: 600;
       color: var(--ab-accent); margin-bottom: .5rem; }
     .ab-params { display: flex; flex-direction: column; gap: .65rem; }
     .ab-params-nested { margin-top: .55rem; padding-left: .9rem;
@@ -845,7 +913,7 @@ defmodule Atelier.Web.Layouts do
     .ab-param-name { font-family: var(--ab-mono); font-weight: 600; font-size: .9rem;
       color: color-mix(in srgb, var(--ab-ink) 65%, var(--ab-ink-2)); }
     .ab-param-type { font-family: var(--ab-mono); font-size: .82rem; color: var(--ab-ink-2); }
-    .ab-param-desc { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ab-ink-2); }
+    .ab-param-desc { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ab-prose); }
     .ab-check { display: inline-flex; gap: .45rem; align-items: baseline; cursor: pointer; }
     /* Radio options stacked one per line — for a choice whose labels are long
        enough that a single wrapping row reads as a jumble. */
@@ -870,11 +938,12 @@ defmodule Atelier.Web.Layouts do
       .ab-side { width: auto; flex: none; border-right: none; padding: .55rem .85rem;
         gap: .6rem; border-bottom: 1px solid var(--ab-line); }
       .ab-menu-button { display: inline-flex; align-items: center; gap: .35rem;
-        padding: .3rem .65rem; border: 1px solid var(--ab-line); border-radius: 8px;
-        font-size: .85rem; font-weight: 600; cursor: pointer; user-select: none; }
+        padding: .3rem .65rem; border: 1px solid var(--ab-line-2); border-radius: 5px;
+        font-size: .85rem; font-weight: 600; cursor: pointer; user-select: none;
+        color: var(--ab-accent-3); }
       .ab-menu-button::before { content: "☰"; font-size: .95rem; }
       .ab-menu-toggle:checked ~ .ab-side-head .ab-menu-button {
-        background: var(--ab-bg); color: var(--ab-accent); border-color: var(--ab-accent); }
+        background: var(--ab-fill); color: var(--ab-accent-3); border-color: var(--ab-accent); }
       .ab-menu-toggle:not(:checked) ~ .ab-nav,
       .ab-menu-toggle:not(:checked) ~ .ab-changed { display: none; }
       /* Open, it is the same column a desk shows — indented, grouped — because
