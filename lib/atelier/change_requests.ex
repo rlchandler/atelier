@@ -335,11 +335,44 @@ defmodule Atelier.ChangeRequests do
   # A chain whose step names an agent nothing can resolve would run as far as
   # that step and stop. Knowable at publish time, so refused there.
   defp add_step_blockers(blockers, change_request) do
-    case unresolvable_steps(change_request) do
+    blockers =
+      case unresolvable_steps(change_request) do
+        [] -> blockers
+        names -> [{:unresolvable_steps, names} | blockers]
+      end
+
+    case unknown_verifications(change_request) do
       [] -> blockers
-      names -> [{:unresolvable_steps, names} | blockers]
+      names -> [{:unknown_verifications, names} | blockers]
     end
   end
+
+  @doc """
+  Verifications a chain candidate names that the host does not offer.
+
+  Empty when the host lists none: a host that has not said what it checks
+  is not thereby wrong about every name.
+  """
+  @spec unknown_verifications(ChangeRequest.t()) :: [String.t()]
+  def unknown_verifications(%ChangeRequest{subject: "chain"} = change_request) do
+    offered = Chains.Host.verifications() |> Enum.map(& &1.name)
+
+    case {offered, candidate_chain_version(change_request)} do
+      {[], _} ->
+        []
+
+      {_, nil} ->
+        []
+
+      {offered, version} ->
+        for step <- version.steps,
+            is_binary(step["verify"]),
+            step["verify"] not in offered,
+            do: "#{step["name"] || step["agent_key"]}: #{step["verify"]}"
+    end
+  end
+
+  def unknown_verifications(%ChangeRequest{}), do: []
 
   @doc "Steps of a chain candidate whose agent version cannot be resolved."
   @spec unresolvable_steps(ChangeRequest.t()) :: [String.t()]

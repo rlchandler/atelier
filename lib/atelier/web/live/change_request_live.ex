@@ -204,6 +204,10 @@ defmodule Atelier.Web.ChangeRequestLive do
       "#{if length(names) == 1, do: "it", else: "them"} is one nothing can account for afterwards"
   end
 
+  defp explain({:unknown_verifications, names}) do
+    "#{Enum.join(names, ", ")} — no such verification; the step would fail as soon as it finished"
+  end
+
   defp explain({:unresolvable_steps, names}) do
     "#{Enum.join(names, ", ")} #{if length(names) == 1, do: "names", else: "name"} an agent " <>
       "version nothing can resolve — the chain would stop there"

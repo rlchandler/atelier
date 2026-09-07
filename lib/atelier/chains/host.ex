@@ -47,7 +47,16 @@ defmodule Atelier.Chains.Host do
               payload :: map()
             ) :: term()
 
-  @optional_callbacks step_context: 2, build_opts: 2, verify: 3, on_step: 4
+  @doc """
+  The verifications `verify/3` implements, for the step editor to offer.
+
+  A name and a sentence each. Without this the editor takes any name and the
+  publish gate cannot say whether it means anything; with it a step can only
+  name a check that exists.
+  """
+  @callback verifications() :: [%{name: String.t(), description: String.t()}]
+
+  @optional_callbacks step_context: 2, build_opts: 2, verify: 3, on_step: 4, verifications: 0
 
   @doc "The configured host module, or nil."
   @spec impl() :: module() | nil
@@ -76,6 +85,18 @@ defmodule Atelier.Chains.Host do
 
   @doc false
   def on_step(event, run, step, payload), do: call(:on_step, [event, run, step, payload], :ok)
+
+  @doc "The verifications the host offers, or `[]` when it has not said."
+  @spec verifications() :: [%{name: String.t(), description: String.t()}]
+  def verifications do
+    case call(:verifications, [], []) do
+      list when is_list(list) ->
+        Enum.filter(list, &(is_map(&1) and is_binary(&1[:name]) and &1[:name] != ""))
+
+      _ ->
+        []
+    end
+  end
 
   defp call(fun, args, default) do
     case impl() do

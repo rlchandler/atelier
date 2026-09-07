@@ -269,7 +269,7 @@ defmodule Atelier.Web.Layouts do
   attr(:active, :atom, default: nil)
 
   defp subject_subnav(%{subject: {kind, key}} = assigns) do
-    assigns = assign(assigns, kind: kind, key: key)
+    assigns = assign(assigns, kind: kind, key: key, has_draft: chain_draft?(kind, key))
 
     ~H"""
     <div class="ab-subnav">
@@ -277,6 +277,10 @@ defmodule Atelier.Web.Layouts do
         {subject_name(@kind, @key)}
       </a>
       <div class="ab-subnav-body">
+        <%!-- Like an agent's: the draft is a place, listed while it exists. --%>
+        <a :if={@has_draft} href={Paths.chain_draft(@prefix, @key)} class={nav_class(@active, :draft)}>
+          Draft
+        </a>
         <div class="ab-subnav-group">
           <span class="ab-subnav-head">testing</span>
           <div class="ab-subnav-body">
@@ -299,6 +303,15 @@ defmodule Atelier.Web.Layouts do
     </div>
     """
   end
+
+  defp chain_draft?(:chain, key) do
+    case Atelier.Chains.get(key) do
+      %{draft_version_id: id} -> not is_nil(id)
+      _ -> false
+    end
+  end
+
+  defp chain_draft?(_kind, _key), do: false
 
   defp testing_nav do
     [
@@ -655,6 +668,11 @@ defmodule Atelier.Web.Layouts do
     .ab-items.ab-divided > li:first-child { border-top: none; padding-top: 0; }
     /* A row of five is a rating, not five buttons. */
     .ab-star { border: none; background: none; padding: 0 .05rem; font-size: .95rem; }
+    /* A tool name in a trace reads as a link but is a button (it opens the
+       contract in a modal): drop the button chrome, keep the accent. */
+    .ab-tool-link { border: none; background: none; padding: 0; cursor: pointer;
+      color: var(--ab-accent); font: inherit; text-align: left; }
+    .ab-tool-link:hover { text-decoration: underline; }
 
     /* The assistant: a third column beside the page on a desk, a sheet over
        it on a phone. */

@@ -85,6 +85,10 @@ defmodule Atelier.Web.Paths do
   @spec chain(String.t(), String.t()) :: String.t()
   def chain(prefix, key), do: join(prefix, ["chains", encode(key)])
 
+  @doc "A chain's draft: where its steps are edited."
+  @spec chain_draft(String.t(), String.t()) :: String.t()
+  def chain_draft(prefix, key), do: join(prefix, ["chains", encode(key), "draft"])
+
   @doc "A chain's change requests."
   @spec chain_changes(String.t(), String.t()) :: String.t()
   def chain_changes(prefix, key), do: join(prefix, ["chains", encode(key), "changes"])

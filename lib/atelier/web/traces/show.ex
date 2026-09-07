@@ -166,7 +166,17 @@ defmodule Atelier.Web.Traces.Show do
     ~H"""
     <div class="ab-var">
       <div class="ab-item-head">
-        <span class="ab-mono"><strong>→ {@group.name || "unknown tool"}</strong></span>
+        <button
+          :if={@group.name}
+          type="button"
+          class="ab-tool-link ab-mono"
+          phx-click="show_tool"
+          phx-value-name={@group.name}
+          title="Read this tool's contract"
+        >
+          <strong>→ {@group.name}</strong>
+        </button>
+        <span :if={is_nil(@group.name)} class="ab-mono"><strong>→ unknown tool</strong></span>
         <span :if={@group.error} class="ab-pill err">failed</span>
         <span :if={@group.result && @group.result.payload["is_error"]} class="ab-pill err">tool error</span>
         <span :if={Timeline.pending?(@group)} class="ab-pill warn">pending</span>

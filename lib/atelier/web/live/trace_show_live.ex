@@ -24,9 +24,11 @@ defmodule Atelier.Web.TraceShowLive do
   alias Atelier.Definitions
   alias Atelier.Files
   alias Atelier.Schema.Trace
+  alias Atelier.Tools
   alias Atelier.Traces
   alias Atelier.Traces.Timeline
   alias Atelier.Web.Paths
+  alias Atelier.Web.Tools.Show, as: ToolView
   alias Atelier.Web.Traces.Show
 
   @impl true
@@ -61,6 +63,8 @@ defmodule Atelier.Web.TraceShowLive do
            trace: trace,
            flash_note: nil,
            file: nil,
+           tool: nil,
+           tool_name: nil,
            page_title: "Trace · #{trace.kind}"
          )
          |> load()
@@ -173,6 +177,12 @@ defmodule Atelier.Web.TraceShowLive do
 
   def handle_event("close_file", _params, socket), do: {:noreply, assign(socket, file: nil)}
 
+  def handle_event("show_tool", %{"name" => name}, socket),
+    do: {:noreply, assign(socket, tool_name: name, tool: Tools.get(name))}
+
+  def handle_event("close_tool", _params, socket),
+    do: {:noreply, assign(socket, tool: nil, tool_name: nil)}
+
   def handle_event("ai_" <> _ = event, params, socket),
     do: Atelier.Web.Assistant.handle_event(event, params, socket)
 
@@ -259,6 +269,17 @@ defmodule Atelier.Web.TraceShowLive do
       </div>
 
       <Atelier.Web.Files.file_modal :if={@file} file={@file} />
+
+      <.modal :if={@tool_name} title="Tool" on_close="close_tool">
+        <ToolView.contract :if={@tool} contract={@tool} href={Paths.tool(@prefix, @tool_name)} />
+        <p :if={is_nil(@tool)} class="ab-empty">
+          <span class="ab-mono">{@tool_name}</span> isn't in the catalog — the trace
+          named a tool this workspace hasn't adopted, so there's no contract to show.
+        </p>
+        <:footer>
+          <button type="button" phx-click="close_tool" class="ab-button">Close</button>
+        </:footer>
+      </.modal>
     </.shell>
     """
   end
