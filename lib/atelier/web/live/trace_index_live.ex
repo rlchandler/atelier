@@ -44,7 +44,6 @@ defmodule Atelier.Web.TraceIndexLive do
        page_title: if(agent_key, do: "Traces · #{agent_key}", else: "Traces"),
        filters: %{},
        filterable: Correlation.filterable(),
-       kinds: Traces.kinds(agent_key: agent_key),
        switches: Observability.settings(),
        traces: [],
        count: 0
@@ -67,6 +66,8 @@ defmodule Atelier.Web.TraceIndexLive do
     {:noreply, socket |> assign(filters: filters) |> load()}
   end
 
+  # `kind` is not offered: in practice every kind maps to one agent, so the
+  # agent is the filter. A URL that still carries one is honoured.
   defp filter_keys(filterable), do: ~w(kind status) ++ Enum.map(filterable, &to_string(&1.name))
 
   @impl true
@@ -141,6 +142,16 @@ defmodule Atelier.Web.TraceIndexLive do
       end)
   end
 
+  defp trace_agent_label(%Trace{agent_key: nil} = trace), do: trace.kind
+  defp trace_agent_label(%Trace{agent_key: key}), do: agent_display_name(key) || key
+
+  # Every kind maps to one agent here, so the name is the kind. It is shown
+  # only when the host's label for the run says something more.
+  defp kind_differs?(%Trace{agent_key: nil}), do: false
+
+  defp kind_differs?(%Trace{agent_key: key, kind: kind}),
+    do: kind not in [key, agent_display_name(key)]
+
   defp trace_path(%{agent_key: nil, prefix: prefix}, trace), do: Paths.trace(prefix, trace.id)
 
   defp trace_path(%{agent_key: key, prefix: prefix}, trace),
@@ -171,10 +182,7 @@ defmodule Atelier.Web.TraceIndexLive do
         </div>
 
         <form phx-change="filter" class="ab-row" style="margin-top:.6rem">
-          <select name="kind">
-            <option value="">all kinds</option>
-            <option :for={kind <- @kinds} value={kind} selected={@filters["kind"] == kind}>{kind}</option>
-          </select>
+          <input type="hidden" name="kind" value={@filters["kind"]} />
           <select name="status">
             <option value="">any status</option>
             <option :for={status <- Trace.statuses()} value={status} selected={@filters["status"] == status}>{status}</option>
@@ -201,8 +209,7 @@ defmodule Atelier.Web.TraceIndexLive do
         <table :if={@count > 0}>
           <thead>
             <tr>
-              <th>Kind</th>
-              <th :if={is_nil(@agent_key)}>Agent</th>
+              <th>{if @agent_key, do: "Trace", else: "Agent"}</th>
               <th :for={field <- @filterable}>{field.label}</th>
               <th>Status</th>
               <th>Turns</th>
@@ -213,13 +220,21 @@ defmodule Atelier.Web.TraceIndexLive do
           </thead>
           <tbody id="traces">
             <tr :for={trace <- @traces} id={"trace-#{trace.id}"}>
+              <%!-- One column for what ran. Under an agent that is already
+                    known, so the row is the trace itself; across agents it is
+                    the agent, with the host's own name for the job beneath
+                    only when it says something the agent's name does not. --%>
               <td>
-                <a href={trace_path(assigns, trace)}><strong>{trace.kind}</strong></a>
+                <a href={trace_path(assigns, trace)}>
+                  <strong>{if @agent_key, do: Show.short(trace.id), else: trace_agent_label(trace)}</strong>
+                </a>
+                <div :if={is_nil(@agent_key) && kind_differs?(trace)} class="ab-mono ab-desc" title="What the host called this run">
+                  {trace.kind}
+                </div>
+                <div :if={is_nil(@agent_key) && trace.agent_key} class="ab-mono ab-desc">
+                  <a href={Paths.agent_traces(@prefix, trace.agent_key)} title="All of this agent's traces">{trace.agent_key}</a>
+                </div>
                 <div class="ab-mono ab-desc">{trace.provider}/{trace.model}</div>
-              </td>
-              <td :if={is_nil(@agent_key)}>
-                <a :if={trace.agent_key} href={Paths.agent_traces(@prefix, trace.agent_key)} class="ab-mono">{trace.agent_key}</a>
-                <span :if={is_nil(trace.agent_key)} class="ab-empty">—</span>
               </td>
               <td :for={field <- @filterable}>
                 <Show.correlation field={field.name} value={Map.get(trace, field.name)} filter />
