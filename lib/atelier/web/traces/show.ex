@@ -11,6 +11,7 @@ defmodule Atelier.Web.Traces.Show do
   alias Atelier.Correlation
   alias Atelier.Traces.PayloadFormatter
   alias Atelier.Traces.Timeline
+  alias Atelier.Web.Files
 
   @doc "A trace's or a job's status."
   attr(:status, :string, required: true)
@@ -177,6 +178,13 @@ defmodule Atelier.Web.Traces.Show do
         </span>
       </div>
 
+      <Files.written
+        :if={@group.call && @group.name}
+        tool={@group.name}
+        arguments={@group.call.payload["arguments"]}
+        result={@group.result && @group.result.payload["result"]}
+        values={%{call_id: @group.call.id, result_id: @group.result && @group.result.id}}
+      />
       <.payload :if={@group.call} data={@group.call.payload["arguments"]} label="Arguments" />
       <.payload :if={@group.result} data={@group.result.payload["result"]} label="Result" />
       <p :if={@group.error} class="ab-mono" style="white-space:pre-wrap">{@group.error.payload["error"]}</p>

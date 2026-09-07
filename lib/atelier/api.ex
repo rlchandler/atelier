@@ -67,6 +67,7 @@ defmodule Atelier.API do
     Atelier.Chains.Host,
     Atelier.Correlation.Links,
     Atelier.Correlation.Ambient,
+    Atelier.Files,
     Atelier.Traces.Capture,
     Atelier.Middleware.Observability,
     Atelier.Assistant.Surface,

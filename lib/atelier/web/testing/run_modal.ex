@@ -307,7 +307,11 @@ defmodule Atelier.Web.Testing.RunModal do
   attr(:cases, :list, default: [])
   attr(:fixtures, :list, default: [])
   attr(:runs_href, :string, default: nil)
-  attr(:new_fixture_href, :string, default: nil, doc: "when set, a 'New fixture' create link shows")
+
+  attr(:new_fixture_href, :string,
+    default: nil,
+    doc: "when set, a 'New fixture' create link shows"
+  )
 
   def run_modal(assigns) do
     target = Targets.at(assigns.rt.targets, assigns.rt.target)

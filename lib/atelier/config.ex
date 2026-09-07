@@ -110,6 +110,10 @@ defmodule Atelier.Config do
   @spec correlation_links() :: module() | nil
   def correlation_links, do: Application.get_env(:atelier, :correlation_links)
 
+  @doc "The host's `Atelier.Files` implementation, or nil: which tools write files, and reading them back."
+  @spec files() :: module() | nil
+  def files, do: Application.get_env(:atelier, :files)
+
   @doc "The assistant's model: `[provider:, model:, temperature:]`. Unset means no assistant."
   @spec assistant() :: keyword()
   def assistant, do: Application.get_env(:atelier, :assistant, [])

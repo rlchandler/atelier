@@ -46,7 +46,8 @@ defmodule Atelier.Test.StubRuntime do
   # `content:` is a string, or a function of the definition and the input — so
   # a chain's steps can each answer differently, and a stubbed step can say
   # what its tools "returned". The function may answer with a string, with
-  # `%{content: text, tool_results: [...]}`, or with `{:error, reason}`.
+  # `%{content: text, tool_calls: [...], tool_results: [...]}`, or with
+  # `{:error, reason}`.
   defp answer(definition, input, request, mode, opts) do
     case Keyword.get(stub_opts(), :content, "stub response") do
       fun when is_function(fun, 3) -> shape(fun.(definition, input, opts), request, mode)
@@ -57,13 +58,21 @@ defmodule Atelier.Test.StubRuntime do
 
   defp shape({:error, reason}, _request, _mode), do: {:error, reason}
 
-  defp shape(%{content: content} = answer, request, mode),
-    do: {:ok, execution(request, mode, content, Map.get(answer, :tool_results, []))}
+  defp shape(%{content: content} = answer, request, mode) do
+    {:ok,
+     execution(
+       request,
+       mode,
+       content,
+       Map.get(answer, :tool_calls, []),
+       Map.get(answer, :tool_results, [])
+     )}
+  end
 
   defp shape(content, request, mode) when is_binary(content),
-    do: {:ok, execution(request, mode, content, [])}
+    do: {:ok, execution(request, mode, content, [], [])}
 
-  defp execution(request, mode, content, tool_results) do
+  defp execution(request, mode, content, tool_calls, tool_results) do
     message = %{"content" => content}
 
     %{
@@ -72,7 +81,7 @@ defmodule Atelier.Test.StubRuntime do
         %{
           "request" => request,
           "response" => message,
-          "tool_calls" => [],
+          "tool_calls" => tool_calls,
           "tool_results" => tool_results,
           "token_usage" => %{"input" => 10, "output" => 5},
           "latency_ms" => 12

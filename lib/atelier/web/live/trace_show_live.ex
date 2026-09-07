@@ -22,6 +22,7 @@ defmodule Atelier.Web.TraceShowLive do
 
   alias Atelier.Correlation
   alias Atelier.Definitions
+  alias Atelier.Files
   alias Atelier.Schema.Trace
   alias Atelier.Traces
   alias Atelier.Traces.Timeline
@@ -59,6 +60,7 @@ defmodule Atelier.Web.TraceShowLive do
            actor: Atelier.Web.Router.actor_from_session(session),
            trace: trace,
            flash_note: nil,
+           file: nil,
            page_title: "Trace · #{trace.kind}"
          )
          |> load()
@@ -148,6 +150,29 @@ defmodule Atelier.Web.TraceShowLive do
     end
   end
 
+  # A file a tool wrote, read from disk now, with what the call asked for as
+  # the comparison — or as the fallback when the directory is already gone.
+  def handle_event("view_file", %{"path" => path} = params, socket) do
+    captured =
+      case Traces.get_event(params["call_id"] || "") do
+        %{type: "tool_call", payload: %{"name" => tool} = payload} when is_binary(tool) ->
+          result =
+            case params["result_id"] && Traces.get_event(params["result_id"]) do
+              %{payload: %{"result" => result}} -> result
+              _ -> nil
+            end
+
+          tool |> Files.written(payload["arguments"], result) |> Files.captured(path)
+
+        _ ->
+          nil
+      end
+
+    {:noreply, assign(socket, file: Files.open(path, captured))}
+  end
+
+  def handle_event("close_file", _params, socket), do: {:noreply, assign(socket, file: nil)}
+
   def handle_event("ai_" <> _ = event, params, socket),
     do: Atelier.Web.Assistant.handle_event(event, params, socket)
 
@@ -232,6 +257,8 @@ defmodule Atelier.Web.TraceShowLive do
         <Show.entry :for={entry <- @entries} entry={entry} trace={@trace} fixture?={not is_nil(@agent)} />
         <div :if={@entries == []} class="ab-card"><p class="ab-empty">No events captured for this trace.</p></div>
       </div>
+
+      <Atelier.Web.Files.file_modal :if={@file} file={@file} />
     </.shell>
     """
   end

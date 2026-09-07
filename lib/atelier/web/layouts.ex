@@ -391,6 +391,12 @@ defmodule Atelier.Web.Layouts do
   """
   attr(:title, :string, required: true)
   attr(:on_close, :string, default: "close_modal")
+
+  attr(:wide, :boolean,
+    default: false,
+    doc: "for reading a file, where the width is the content's"
+  )
+
   slot(:inner_block, required: true)
   slot(:footer)
 
@@ -401,7 +407,7 @@ defmodule Atelier.Web.Layouts do
             Not a backdrop `phx-click` paired with `stopPropagation` on the panel:
             that stops every click inside the panel from reaching LiveView too, so
             the ✕ and the footer buttons did nothing. --%>
-      <div class="ab-modal" phx-click-away={@on_close}>
+      <div class={["ab-modal", @wide && "ab-modal-wide"]} phx-click-away={@on_close}>
         <header class="ab-modal-head">
           <h2>{@title}</h2>
           <button type="button" phx-click={@on_close} aria-label="Close">✕</button>
@@ -788,6 +794,17 @@ defmodule Atelier.Web.Layouts do
       gap: .75rem; padding: .8rem 1.1rem; border-bottom: 1px solid var(--ab-line); }
     .ab-modal-head h2 { margin: 0; }
     .ab-modal-body { padding: 1rem 1.1rem; max-height: 60vh; overflow-y: auto; }
+    .ab-modal-wide { max-width: 64rem; }
+    .ab-modal-wide .ab-modal-body { max-height: 72vh; }
+    .ab-modal-head .ab-modal-title { min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+    .ab-modal-head .ab-modal-title h2 { overflow-wrap: anywhere; }
+
+    /* A file, read: no wrapping, so an indented line looks like one; the pre
+       scrolls sideways inside the modal instead of the modal growing. */
+    .ab-file-meta { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .6rem; }
+    .ab-file { margin: 0; white-space: pre; overflow-x: auto; tab-size: 2; }
+    .ab-file-links { display: flex; gap: .4rem; flex-wrap: wrap; margin: .3rem 0 .4rem; }
+    .ab-file-links button { font-family: var(--ab-mono); font-size: .82rem; }
     .ab-modal-foot { display: flex; gap: .5rem; justify-content: flex-end;
       padding: .8rem 1.1rem; border-top: 1px solid var(--ab-line); }
 

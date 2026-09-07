@@ -61,6 +61,7 @@ defmodule Atelier.Web.TestingLive do
         flash_note: nil,
         rt: nil,
         transcript: nil,
+        file: nil,
         compare_ids: [],
         open_test_run: nil,
         deleting: nil,
@@ -482,7 +483,20 @@ defmodule Atelier.Web.TestingLive do
     do: {:noreply, assign(socket, transcript: Runs.get(id))}
 
   def handle_event("close_transcript", _params, socket),
-    do: {:noreply, assign(socket, transcript: nil)}
+    do: {:noreply, assign(socket, transcript: nil, file: nil)}
+
+  # A file a run's tool wrote, over the transcript that shows the call.
+  def handle_event("view_file", %{"path" => path} = params, socket) do
+    captured =
+      case socket.assigns.transcript do
+        nil -> nil
+        run -> RunsView.captured_in_run(run, path, index(params["turn"]), index(params["call"]))
+      end
+
+    {:noreply, assign(socket, file: Atelier.Files.open(path, captured))}
+  end
+
+  def handle_event("close_file", _params, socket), do: {:noreply, assign(socket, file: nil)}
 
   def handle_event("filter", params, socket) do
     {:noreply,
@@ -737,10 +751,14 @@ defmodule Atelier.Web.TestingLive do
         runs_href={path(assigns, ["runs"])}
         new_fixture_href={path(assigns, ["fixtures", "new"])}
       />
-      <RunsView.transcript_modal :if={@transcript} run={@transcript} steps={step_runs(@transcript)} />
+      <RunsView.transcript_modal :if={@transcript} run={@transcript} steps={step_runs(@transcript)} file={@file} />
     </.shell>
     """
   end
+
+  defp index(value) when is_integer(value), do: value
+  defp index(value) when is_binary(value), do: String.to_integer(value)
+  defp index(_value), do: 0
 
   defp nav_root(:agent), do: :agents
   defp nav_root(:tool), do: :tools

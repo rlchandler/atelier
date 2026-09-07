@@ -13,7 +13,9 @@ defmodule Atelier.Web.Testing.RunsView do
 
   import Atelier.Web.Layouts, only: [modal: 1]
 
+  alias Atelier.Files
   alias Atelier.Schema.Run
+  alias Atelier.Web.Files, as: FilesView
 
   @doc "A suite run's results, one row per case."
   attr(:test_run, :map, required: true, doc: "a TestRun with `:results`")
@@ -195,10 +197,14 @@ defmodule Atelier.Web.Testing.RunsView do
   """
   attr(:run, :map, required: true)
   attr(:steps, :list, default: [], doc: "a chain run's step runs, when it has them")
+  attr(:file, :map, default: nil, doc: "a written file being read, over the transcript")
 
   def transcript_modal(assigns) do
     ~H"""
     <.modal title="Transcript" on_close="close_transcript">
+      <%!-- Inside the transcript's panel, so a click in the file modal is not
+            a click away from the transcript. --%>
+      <FilesView.file_modal :if={@file} file={@file} />
       <dl class="ab-kv">
         <dt>Mode</dt>
         <dd>
@@ -250,9 +256,16 @@ defmodule Atelier.Web.Testing.RunsView do
 
       <p :if={content(turn) != ""} class="ab-desc">{content(turn)}</p>
 
-      <div :for={call <- turn["tool_calls"] || []} class="ab-desc">
+      <div :for={{call, call_index} <- Enum.with_index(turn["tool_calls"] || [])} class="ab-desc">
         <span class="ab-mono">→ {call["name"]}</span>
         <span class="ab-mono">{Jason.encode!(call["arguments"] || %{})}</span>
+        <FilesView.written
+          :if={is_binary(call["name"])}
+          tool={call["name"]}
+          arguments={call["arguments"]}
+          result={result_for(@run, call, call_index, index - 1)}
+          values={%{run_id: @run.id, turn: index - 1, call: call_index}}
+        />
       </div>
 
       <div :for={result <- turn["tool_results"] || []} class="ab-desc">
@@ -341,6 +354,59 @@ defmodule Atelier.Web.Testing.RunsView do
   def execution(_run), do: %{"mode" => "replay", "middleware" => [], "stubbed_tools" => []}
 
   def interactions(run), do: execution(run)["interactions"] || []
+
+  @doc """
+  What the tool answered a given call, from a run's transcript.
+
+  Results carry no call id in a run, only a name, so the Nth call of a tool
+  is paired with the Nth result of that name across the whole run.
+  """
+  @spec result_for(map(), map(), non_neg_integer(), non_neg_integer()) :: String.t() | nil
+  def result_for(run, call, call_index, turn_index) do
+    turns = interactions(run)
+    name = call["name"]
+    same_name = &(&1["name"] == name)
+
+    earlier =
+      turns
+      |> Enum.take(turn_index)
+      |> Enum.flat_map(&(&1["tool_calls"] || []))
+      |> Enum.count(same_name)
+
+    this_turn =
+      turns
+      |> Enum.at(turn_index, %{})
+      |> Map.get("tool_calls", [])
+      |> Enum.take(call_index)
+      |> Enum.count(same_name)
+
+    turns
+    |> Enum.flat_map(&(&1["tool_results"] || []))
+    |> Enum.filter(same_name)
+    |> Enum.at(earlier + this_turn)
+    |> case do
+      %{"content" => content} -> content
+      _ -> nil
+    end
+  end
+
+  @doc "What a run's call wrote to `path`, for the file modal's comparison."
+  @spec captured_in_run(map(), String.t(), non_neg_integer(), non_neg_integer()) ::
+          String.t() | nil
+  def captured_in_run(run, path, turn_index, call_index) do
+    calls = run |> interactions() |> Enum.at(turn_index, %{}) |> Map.get("tool_calls", [])
+
+    case Enum.at(calls, call_index) do
+      %{"name" => name} = call when is_binary(name) ->
+        name
+        |> Files.written(call["arguments"], result_for(run, call, call_index, turn_index))
+        |> Files.captured(path)
+
+      _ ->
+        nil
+    end
+  end
+
   def content(turn), do: get_in(turn, ["response", "content"]) || ""
   def turn_count(run), do: length(interactions(run))
 

@@ -24,7 +24,7 @@ defmodule Atelier.ReadmeTest do
          quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
          transfer_key transfer_read_only secret_key chain_host
          correlation_links capture sample_rate redact retention_days only_kinds
-         only_correlation collector_high_water assistant)
+         only_correlation collector_high_water assistant files)
 
     named =
       ~r/^\s{2}(\w+):/m

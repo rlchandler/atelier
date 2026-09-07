@@ -108,6 +108,7 @@ things you get.
 | `Atelier.Middleware.Registry` | the same question for middleware |
 | `Atelier.Context.Registry` | which context variables this application can supply |
 | `Atelier.Chains.Host` | *optional* — what you add around a chain run: context, agent options, checks, step events |
+| `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
 
 The builder's pages load **your** LiveView client bundle — the client has to
 match your `phoenix_live_view` version, so vendoring a copy here would skew the
@@ -248,6 +249,7 @@ config :atelier,
     oban_job_id: [type: :integer, column_type: :bigint, label: "Job", filter: true]
   ],
   correlation_links: MyApp.CorrelationLinks,   # Atelier.Correlation.Links: where a value leads
+  files: MyApp.AgentFiles,                     # Atelier.Files: the files tool calls wrote, read back
   capture: false, sample_rate: 1.0, redact: true, retention_days: 7
 
 # what only the process knows — set by your job runner, read by every trace inside it
@@ -330,6 +332,7 @@ publish gate that then depends on a third party being up.
 | `pubsub` | — | your `Phoenix.PubSub` (required) |
 | `correlation` | `[]` | declared trace correlation fields |
 | `correlation_links` | `nil` | your `Atelier.Correlation.Links`: where a correlation value leads |
+| `files` | `nil` | your `Atelier.Files`: which tool calls wrote files, and reading them back for the "View file" modal |
 | `capture` | `false` | whether traces are recorded at all |
 | `sample_rate` | `1.0` | the fraction of traces kept, decided once per trace |
 | `redact` | `true` | mark secret-looking values in captured payloads |
