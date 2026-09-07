@@ -109,6 +109,17 @@ defmodule Atelier.Traces do
     |> repo().all()
   end
 
+  @doc "Every agent key a trace has been recorded under, sorted."
+  @spec agent_keys() :: [String.t()]
+  def agent_keys do
+    Trace
+    |> where([t], not is_nil(t.agent_key))
+    |> select([t], t.agent_key)
+    |> distinct(true)
+    |> order_by([t], t.agent_key)
+    |> repo().all()
+  end
+
   @doc "One trace, or nil."
   @spec get(String.t()) :: Trace.t() | nil
   def get(id) do

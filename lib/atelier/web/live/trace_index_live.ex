@@ -44,6 +44,7 @@ defmodule Atelier.Web.TraceIndexLive do
        page_title: if(agent_key, do: "Traces · #{agent_key}", else: "Traces"),
        filters: %{},
        filterable: Correlation.filterable(),
+       agent_keys: if(agent_key, do: [], else: Traces.agent_keys()),
        switches: Observability.settings(),
        traces: [],
        count: 0
@@ -68,7 +69,8 @@ defmodule Atelier.Web.TraceIndexLive do
 
   # `kind` is not offered: in practice every kind maps to one agent, so the
   # agent is the filter. A URL that still carries one is honoured.
-  defp filter_keys(filterable), do: ~w(kind status) ++ Enum.map(filterable, &to_string(&1.name))
+  defp filter_keys(filterable),
+    do: ~w(agent_key kind status) ++ Enum.map(filterable, &to_string(&1.name))
 
   @impl true
   def handle_event("filter", params, socket) do
@@ -123,9 +125,10 @@ defmodule Atelier.Web.TraceIndexLive do
         end
       end)
 
+    # Under an agent the agent is the page; across agents it is a filter.
     traces =
       Traces.list(
-        agent_key: socket.assigns.agent_key,
+        agent_key: socket.assigns.agent_key || filters["agent_key"],
         kind: filters["kind"],
         status: filters["status"],
         filter: correlation
@@ -183,6 +186,12 @@ defmodule Atelier.Web.TraceIndexLive do
 
         <form phx-change="filter" class="ab-row" style="margin-top:.6rem">
           <input type="hidden" name="kind" value={@filters["kind"]} />
+          <select :if={is_nil(@agent_key)} name="agent_key">
+            <option value="">all agents</option>
+            <option :for={key <- @agent_keys} value={key} selected={@filters["agent_key"] == key}>
+              {agent_display_name(key) || key}
+            </option>
+          </select>
           <select name="status">
             <option value="">any status</option>
             <option :for={status <- Trace.statuses()} value={status} selected={@filters["status"] == status}>{status}</option>
