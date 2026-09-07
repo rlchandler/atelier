@@ -578,6 +578,14 @@ defmodule Atelier.Web.Layouts do
     .ab-prompt { width: 100%; min-height: 24rem; }
     .ab-var { border-top: 1px solid var(--ab-line); padding-top: .7rem; margin-top: .7rem; }
     .ab-var:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+    /* Messages read as separate blocks: no divider, a little padding, and every
+       other one shaded so a long captured conversation is easy to scan. */
+    .ab-msg { margin-top: .5rem; padding: .6rem .7rem; border-radius: 8px;
+      border: 1px solid var(--ab-line); }
+    /* `.ab-var:first-child` strips the top border; restore it so the first
+       message is boxed like the rest. */
+    .ab-msg:first-child { margin-top: 0; border-top: 1px solid var(--ab-line); }
+    .ab-msg-alt { background: var(--ab-bg); }
     .ab-var-name { font-weight: 600; }
     .ab-var textarea, .ab-var > input { width: 100%; margin-top: .4rem; }
     /* A list of records rather than a list of lines: a rule between them is
@@ -822,6 +830,9 @@ defmodule Atelier.Web.Layouts do
     .ab-param-type { font-family: var(--ab-mono); font-size: .82rem; color: var(--ab-ink-2); }
     .ab-param-desc { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ab-ink-2); }
     .ab-check { display: inline-flex; gap: .45rem; align-items: baseline; cursor: pointer; }
+    /* Radio options stacked one per line — for a choice whose labels are long
+       enough that a single wrapping row reads as a jumble. */
+    .ab-radio-list { display: flex; flex-direction: column; gap: .4rem; }
     .ab-check input { accent-color: var(--ab-accent); cursor: pointer; }
     .ab-check input:disabled { cursor: default; }
 

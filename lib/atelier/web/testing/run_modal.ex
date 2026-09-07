@@ -307,6 +307,7 @@ defmodule Atelier.Web.Testing.RunModal do
   attr(:cases, :list, default: [])
   attr(:fixtures, :list, default: [])
   attr(:runs_href, :string, default: nil)
+  attr(:new_fixture_href, :string, default: nil, doc: "when set, a 'New fixture' create link shows")
 
   def run_modal(assigns) do
     target = Targets.at(assigns.rt.targets, assigns.rt.target)
@@ -315,13 +316,18 @@ defmodule Atelier.Web.Testing.RunModal do
       assign(assigns, target: target, modes: modes(assigns.subject, target, assigns.actor))
 
     ~H"""
-    <.modal title="Run tests" on_close="rt_close">
+    <.modal title="Run" on_close="rt_close">
+      <p class="ab-desc" style="margin-bottom:.6rem">
+        Run the agent to see what it does — against your saved test cases, or a single fixture.
+        This only produces a run record; it does not change your draft or save a fixture.
+      </p>
+
       <div class="ab-row" style="margin-bottom:.6rem">
         <button type="button" phx-click="rt_tab" phx-value-tab="cases" class={if @rt.tab == :cases, do: "ab-primary", else: ""}>
-          Test cases
+          Test suite
         </button>
         <button type="button" phx-click="rt_tab" phx-value-tab="fixture" class={if @rt.tab == :fixture, do: "ab-primary", else: ""}>
-          A fixture
+          One fixture
         </button>
       </div>
 
@@ -363,15 +369,21 @@ defmodule Atelier.Web.Testing.RunModal do
                 {fixture.name}
               </option>
             </select>
+            <a :if={@new_fixture_href} href={@new_fixture_href} class="ab-button">New fixture</a>
           </div>
+          <p :if={@fixtures == []} class="ab-desc">
+            No fixtures yet — create one to run the agent against a saved input.
+          </p>
 
           <div class="ab-facet">
             <span class="ab-facet-label">Mode</span>
-            <label :for={{mode, label, refusal} <- @modes} class="ab-check" title={refusal}>
-              <input type="radio" name="mode" value={mode} checked={@rt.mode == mode} disabled={not is_nil(refusal)} />
-              <span>{label}</span>
-              <span :if={refusal} class="ab-pill err">{refusal}</span>
-            </label>
+            <div class="ab-radio-list">
+              <label :for={{mode, label, refusal} <- @modes} class="ab-check" title={refusal}>
+                <input type="radio" name="mode" value={mode} checked={@rt.mode == mode} disabled={not is_nil(refusal)} />
+                <span>{label}</span>
+                <span :if={refusal} class="ab-pill err">{refusal}</span>
+              </label>
+            </div>
           </div>
           <p class="ab-desc">{mode_note(@rt.mode)}</p>
 
@@ -384,7 +396,9 @@ defmodule Atelier.Web.Testing.RunModal do
         <p :if={@rt.note} class="ab-desc"><strong>{@rt.note}</strong></p>
 
         <div class="ab-row" style="margin-top:.6rem">
-          <button type="submit" class="ab-primary">Run</button>
+          <button type="submit" class="ab-primary">
+            {if @rt.tab == :cases, do: "Run test suite", else: "Run fixture"}
+          </button>
           <a :if={@runs_href} href={@runs_href}>See All Runs</a>
         </div>
       </form>
@@ -406,7 +420,7 @@ defmodule Atelier.Web.Testing.RunModal do
       </div>
 
       <:footer>
-        <button type="button" phx-click="rt_close" class="ab-primary">Done</button>
+        <button type="button" phx-click="rt_close">Close</button>
       </:footer>
     </.modal>
     """

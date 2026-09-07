@@ -30,6 +30,19 @@ defmodule Atelier.Web.Paths do
     end
   end
 
+  @doc """
+  The mount prefix, recovered from the live `uri` a LiveView is handling.
+
+  `handle_params/3` gives the *current* URL on every navigation, including a
+  `push_navigate` within the live session — where the session's `atelier_path`
+  has gone stale (it was set on the first HTTP load and never updates). Deriving
+  the prefix from the session there yields a path one navigation behind, which
+  duplicates the agent key in every link. This reads the real URL instead.
+  """
+  @spec prefix_from_uri(String.t(), non_neg_integer()) :: String.t()
+  def prefix_from_uri(uri, drop) when is_binary(uri) and is_integer(drop),
+    do: prefix(URI.parse(uri).path || "", drop)
+
   @doc "The agent index."
   @spec index(String.t()) :: String.t()
   def index(prefix), do: normalise(prefix)

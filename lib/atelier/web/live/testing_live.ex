@@ -28,6 +28,7 @@ defmodule Atelier.Web.TestingLive do
   alias Atelier.Subject
   alias Atelier.Tests
   alias Atelier.Tools
+  alias Atelier.Traces
   alias Atelier.Tools.Invocation
   alias Atelier.Web.Paths
   alias Atelier.Web.Testing.CaseForm
@@ -45,6 +46,11 @@ defmodule Atelier.Web.TestingLive do
     {kind, key} = subject_from(params)
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(kind, action))
     actor = Atelier.Web.Router.actor_from_session(session)
+
+    # The session's path goes stale under `push_navigate` (e.g. arriving from a
+    # trace's "Create fixture"), so recompute the prefix from the live URL on
+    # every navigation — otherwise links duplicate the subject key.
+    socket = attach_hook(socket, :atelier_prefix, :handle_params, &put_prefix/3)
 
     socket =
       assign(socket,
@@ -124,6 +130,19 @@ defmodule Atelier.Web.TestingLive do
               )
           end
 
+        # `?from_event=` is how a trace turn arrives: the new-fixture form opens
+        # pre-filled with that turn's input, for the reader to edit and save.
+        {:new_fixture, %{"from_event" => event_id}} ->
+          case Traces.get_event(event_id) do
+            %{payload: %{"request" => request}} = event when is_map(request) ->
+              assign(socket,
+                fixture_form: FixtureForm.from_interaction(request, name: captured_name(event))
+              )
+
+            _ ->
+              socket
+          end
+
         _ ->
           socket
       end
@@ -161,6 +180,17 @@ defmodule Atelier.Web.TestingLive do
         _ -> 1
       end
   end
+
+  defp put_prefix(_params, uri, socket) do
+    drop = depth(socket.assigns.kind, socket.assigns.live_action)
+    {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, drop))}
+  end
+
+  # A default name for a fixture captured from a trace turn — editable before save.
+  defp captured_name(%{trace_id: trace_id, seq: seq}) when is_binary(trace_id),
+    do: "trace #{String.slice(trace_id, 0, 8)} · turn #{seq}"
+
+  defp captured_name(_event), do: ""
 
   defp owner(:agent, key), do: Definitions.get_agent_by_key(key)
   defp owner(:tool, name), do: Tools.get(name)
@@ -705,6 +735,7 @@ defmodule Atelier.Web.TestingLive do
         cases={@cases}
         fixtures={@fixtures}
         runs_href={path(assigns, ["runs"])}
+        new_fixture_href={path(assigns, ["fixtures", "new"])}
       />
       <RunsView.transcript_modal :if={@transcript} run={@transcript} steps={step_runs(@transcript)} />
     </.shell>
@@ -958,7 +989,7 @@ defmodule Atelier.Web.TestingLive do
 
       <div class="ab-row">
         <button type="submit" class="ab-primary">{if @editing, do: "Save Changes", else: "Save Test Case"}</button>
-        <a href={path(assigns, ["cases"])}>Cancel</a>
+        <a href={path(assigns, ["cases"])} class="ab-button">Cancel</a>
       </div>
     </form>
     """

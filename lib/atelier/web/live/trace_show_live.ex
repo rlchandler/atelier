@@ -22,7 +22,6 @@ defmodule Atelier.Web.TraceShowLive do
 
   alias Atelier.Correlation
   alias Atelier.Definitions
-  alias Atelier.Fixtures
   alias Atelier.Schema.Trace
   alias Atelier.Traces
   alias Atelier.Traces.Timeline
@@ -34,6 +33,9 @@ defmodule Atelier.Web.TraceShowLive do
     action = socket.assigns.live_action
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(action))
     agent_key = params["agent_key"]
+    # Recompute the prefix from the live URL on every navigation; the session's
+    # path goes stale under `push_navigate` and would duplicate the agent key.
+    socket = attach_hook(socket, :atelier_prefix, :handle_params, &put_prefix/3)
 
     case Traces.get(id) do
       nil ->
@@ -69,6 +71,10 @@ defmodule Atelier.Web.TraceShowLive do
 
   defp depth(:agent), do: 3
   defp depth(_), do: 2
+
+  defp put_prefix(_params, uri, socket) do
+    {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, depth(socket.assigns.live_action)))}
+  end
 
   defp load(socket) do
     trace = socket.assigns.trace
@@ -113,34 +119,32 @@ defmodule Atelier.Web.TraceShowLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # A captured turn becomes a fixture on the trace's agent — its messages and
-  # the tools it was offered — with what production answered recorded as a
-  # baseline run, and lands in the draft editor ready to run against it.
+  # A captured turn opens the new-fixture form pre-filled with the turn's input,
+  # on the trace's agent, so it can be reviewed and edited before it is saved —
+  # rather than saved silently.
   @impl true
   def handle_event("make_fixture", %{"event_id" => event_id}, socket) do
-    trace = socket.assigns.trace
+    case socket.assigns.agent do
+      %{} = agent ->
+        case Traces.get_event(event_id) do
+          %{type: "llm_interaction"} ->
+            {:noreply,
+             push_navigate(socket,
+               to:
+                 Paths.new_fixture(socket.assigns.prefix, agent.key) <>
+                   "?from_event=" <> event_id
+             )}
 
-    with %{} = agent <- socket.assigns.agent,
-         %{} = event <- Traces.get_event(event_id),
-         {:ok, fixture} <- Fixtures.from_trace(trace, event) do
-      {:noreply,
-       push_navigate(socket,
-         to: Paths.draft_with_fixture(socket.assigns.prefix, agent.key, fixture.id)
-       )}
-    else
-      nil ->
+          _ ->
+            {:noreply, assign(socket, flash_note: "That turn can't be captured as a fixture.")}
+        end
+
+      _ ->
         {:noreply,
          assign(socket,
            flash_note:
              "This trace is not from an agent the builder has adopted, so there is nowhere to put a fixture."
          )}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply,
-         assign(socket, flash_note: "Could not make a fixture: #{inspect(changeset.errors)}")}
-
-      {:error, reason} ->
-        {:noreply, assign(socket, flash_note: "Could not make a fixture: #{inspect(reason)}")}
     end
   end
 

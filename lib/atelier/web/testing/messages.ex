@@ -415,8 +415,13 @@ defmodule Atelier.Web.Testing.Messages do
   def rows(assigns) do
     ~H"""
     <div id={"#{@field}-rows"}>
-      <div :for={{row, index} <- Enum.with_index(@rows)} class="ab-var" id={"#{@field}-#{index}"}>
+      <div
+        :for={{row, index} <- Enum.with_index(@rows)}
+        class={["ab-var ab-msg", rem(index, 2) == 1 && "ab-msg-alt"]}
+        id={"#{@field}-#{index}"}
+      >
         <div class="ab-item-head">
+          <span class="ab-facet-label">Message {index + 1}</span>
           <select name={"#{@field}[#{index}][role]"}>
             <option :for={role <- roles()} value={role} selected={row["role"] == role}>{role}</option>
           </select>
@@ -427,7 +432,7 @@ defmodule Atelier.Web.Testing.Messages do
         <textarea
           :if={row["role"] != "tool"}
           name={"#{@field}[#{index}][content]"}
-          rows="3"
+          rows="8"
           placeholder={if row["role"] == "assistant", do: "What the model said — blank when it only called tools", else: "What is said"}
         >{row["content"]}</textarea>
 

@@ -253,7 +253,7 @@ defmodule Atelier.Web.AgentNewLive do
 
         <div class="ab-row">
           <button type="submit" class="ab-primary">Create the draft</button>
-          <a href={Paths.index(@prefix)}>Cancel</a>
+          <a href={Paths.index(@prefix)} class="ab-button">Cancel</a>
         </div>
       </form>
     </.shell>

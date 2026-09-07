@@ -188,6 +188,7 @@ defmodule Atelier.Web.ChainShowLive do
         cases={@cases}
         fixtures={@fixtures}
         runs_href={Paths.testing(@prefix, :chain, @key, ["runs"])}
+        new_fixture_href={Paths.testing(@prefix, :chain, @key, ["fixtures", "new"])}
       />
 
       <div :if={is_nil(@chain)} class="ab-card">

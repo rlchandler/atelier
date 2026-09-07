@@ -61,6 +61,10 @@ defmodule Atelier.Web.DraftEditLive do
     action = socket.assigns.live_action
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(action))
     actor = Atelier.Web.Router.actor_from_session(session)
+    # The session's path goes stale under `push_navigate` (e.g. arriving from a
+    # trace's "Save as a fixture"), so recompute the prefix from the live URL on
+    # every navigation — otherwise nav links duplicate the agent key.
+    socket = attach_hook(socket, :atelier_prefix, :handle_params, &put_prefix/3)
 
     case Definitions.get_agent_by_key(key) do
       nil ->
@@ -127,6 +131,10 @@ defmodule Atelier.Web.DraftEditLive do
 
   # `/:agent_key/draft` is two segments past the mount point.
   defp depth(_action), do: 2
+
+  defp put_prefix(_params, uri, socket) do
+    {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, depth(socket.assigns.live_action)))}
+  end
 
   defp heading(:prompt), do: "Draft"
 
@@ -688,6 +696,7 @@ defmodule Atelier.Web.DraftEditLive do
         cases={@cases}
         fixtures={@fixtures}
         runs_href={Paths.runs(@prefix, @key)}
+        new_fixture_href={Paths.new_fixture(@prefix, @key)}
       />
       <.model_modal :if={@modal == :model} working={@working} />
       <.middleware_modal

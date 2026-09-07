@@ -128,6 +128,7 @@ defmodule Atelier.Web.VersionShowLive do
         cases={@cases}
         fixtures={@fixtures}
         runs_href={Paths.runs(@prefix, @key)}
+        new_fixture_href={Paths.new_fixture(@prefix, @key)}
       />
 
       <div :if={is_nil(@record)} class="ab-card">

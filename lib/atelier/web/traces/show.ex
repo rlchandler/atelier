@@ -91,8 +91,8 @@ defmodule Atelier.Web.Traces.Show do
         </span>
         <span :if={turn.usage} class="ab-pill mute">{format_usage(turn.usage.payload)}</span>
         <span class="ab-row">
-          <button :if={@fixture?} phx-click="make_fixture" phx-value-event_id={turn.interaction.id} title="Saves the turn as a fixture with what production answered, and opens the draft editor to run against it">
-            Save as a fixture
+          <button :if={@fixture?} phx-click="make_fixture" phx-value-event_id={turn.interaction.id} title="Opens the new-fixture form pre-filled from this turn, for you to edit and save">
+            Create fixture…
           </button>
         </span>
       </div>

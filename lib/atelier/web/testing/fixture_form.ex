@@ -62,6 +62,23 @@ defmodule Atelier.Web.Testing.FixtureForm do
     }
   end
 
+  @doc """
+  A form pre-filled from a captured turn's request — the messages that were sent
+  and any context — so the turn can be reviewed and edited before it is saved,
+  rather than saved silently. `interaction` is the host's serialized request, the
+  same shape `Atelier.Fixtures.from_interaction/2` reads.
+  """
+  @spec from_interaction(map(), keyword()) :: form()
+  def from_interaction(interaction, opts \\ []) when is_map(interaction) do
+    %{
+      blank()
+      | "name" => Keyword.get(opts, :name, ""),
+        "description" => Keyword.get(opts, :description, ""),
+        "messages" => Messages.from_input(interaction["messages"]),
+        "context" => interaction["context"] || %{}
+    }
+  end
+
   defp todo_rows(todos) when is_list(todos) do
     Enum.map(todos, fn
       %{} = todo -> %{"content" => todo["content"] || "", "status" => todo["status"] || "pending"}
@@ -273,9 +290,14 @@ defmodule Atelier.Web.Testing.FixtureForm do
     ~H"""
     <form phx-change="fixture_change" phx-submit="fixture_save">
       <div class="ab-card">
-        <h2>Name</h2>
-        <input name="name" value={@form["name"]} placeholder="What this input is" required />
-        <textarea name="description" rows="2" placeholder="Why it exists, for the next person">{@form["description"]}</textarea>
+        <label class="ab-field">
+          <span>Name</span>
+          <input name="name" value={@form["name"]} placeholder="What this input is" required />
+        </label>
+        <label class="ab-field">
+          <span>Description</span>
+          <textarea name="description" rows="5" placeholder="Why it exists, for the next person">{@form["description"]}</textarea>
+        </label>
       </div>
 
       <%= if @kind == :tool do %>
@@ -298,7 +320,7 @@ defmodule Atelier.Web.Testing.FixtureForm do
 
       <div class="ab-row">
         <button type="submit" class="ab-primary">{if @editing?, do: "Save Changes", else: "Save Fixture"}</button>
-        <a href={@cancel_href}>Cancel</a>
+        <a href={@cancel_href} class="ab-button">Cancel</a>
       </div>
     </form>
     """
