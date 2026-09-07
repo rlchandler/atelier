@@ -85,6 +85,14 @@ defmodule Atelier.Web.Paths do
   @spec chain(String.t(), String.t()) :: String.t()
   def chain(prefix, key), do: join(prefix, ["chains", encode(key)])
 
+  @doc "A chain's change requests."
+  @spec chain_changes(String.t(), String.t()) :: String.t()
+  def chain_changes(prefix, key), do: join(prefix, ["chains", encode(key), "changes"])
+
+  @doc "One of a chain's change requests."
+  @spec chain_change(String.t(), String.t(), String.t()) :: String.t()
+  def chain_change(prefix, key, id), do: join(prefix, ["chains", encode(key), "changes", id])
+
   @doc """
   One agent's draft editor — the system prompt and the variables it references.
 

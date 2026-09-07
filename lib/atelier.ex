@@ -340,7 +340,7 @@ defmodule Atelier do
   # ── Shipping ───────────────────────────────────────────────────────────────
 
   @doc "Turn an agent's draft into a change request for review."
-  defdelegate propose(agent, actor, attrs), to: ChangeRequests, as: :open
+  defdelegate propose(agent_or_chain, actor, attrs), to: ChangeRequests, as: :open
 
   @doc "Every change request for an agent."
   defdelegate change_requests(agent_key, opts \\ []), to: ChangeRequests, as: :list
@@ -956,6 +956,24 @@ defmodule Atelier do
 
   @doc "Reorder a chain's steps."
   defdelegate reorder_chain(chain, step_names, opts \\ []), to: Chains, as: :reorder
+
+  @doc "Author a chain: a chain row and a version 1 draft with its first steps."
+  defdelegate create_chain(attrs, actor), to: Chains, as: :create
+
+  @doc "A chain's open draft, or `nil`."
+  defdelegate chain_draft(chain), to: Chains, as: :draft
+
+  @doc "Open a chain draft from its live version, or return the one open."
+  defdelegate open_chain_draft(chain, actor), to: Chains, as: :open_draft
+
+  @doc "Replace a chain draft's steps: a list of step maps, in run order."
+  defdelegate save_chain_draft(draft, steps, actor), to: Chains, as: :save_draft
+
+  @doc "Discard a chain's open draft."
+  defdelegate discard_chain_draft(chain, actor), to: Chains, as: :discard_draft
+
+  @doc "Change requests for a subject — an agent or a chain — newest first."
+  defdelegate change_requests_for(subject, opts \\ []), to: ChangeRequests, as: :list_for
 
   @doc "The definition a chain step runs."
   defdelegate chain_step(chain_key, step_name), to: Chains, as: :step_definition

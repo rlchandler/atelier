@@ -27,6 +27,8 @@ defmodule Atelier.Chains do
 
   import Ecto.Query
 
+  alias Atelier.Actor
+  alias Atelier.Actors
   alias Atelier.Config
   alias Atelier.Definition
   alias Atelier.Definitions
@@ -261,6 +263,166 @@ defmodule Atelier.Chains do
       other -> other
     end
   end
+
+  ## Drafts ----------------------------------------------------------------------
+  #
+  # A chain is edited the way an agent is: a draft version, then a change
+  # request somebody else approves. Reordering, adding and removing steps and
+  # changing a hand-off all land in the draft; nothing here publishes.
+
+  @doc "The open draft of a chain, or nil."
+  @spec draft(Chain.t()) :: ChainVersion.t() | nil
+  def draft(%Chain{draft_version_id: nil}), do: nil
+  def draft(%Chain{draft_version_id: id}), do: repo().get(ChainVersion, id)
+
+  @doc """
+  Author a chain: a chain row with no live version, and a version 1 draft
+  holding its first steps.
+
+  `attrs` carries `key`, `name`, `description` and `steps` — at least one,
+  each naming an `agent_key` and optionally a `name`. The first publish is
+  what gives the chain a live version; until then production does not run it.
+  """
+  @spec create(map(), Actor.t()) :: {:ok, Chain.t(), ChainVersion.t()} | {:error, term()}
+  def create(attrs, %Actor{} = actor) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+    key = attrs["key"] |> to_string() |> String.trim()
+    steps = List.wrap(attrs["steps"])
+
+    cond do
+      not Actor.can?(actor, :draft) -> {:error, :forbidden}
+      not Definitions.valid_key?(key) -> {:error, {:invalid_key, key}}
+      get(key) -> {:error, {:exists, key}}
+      steps == [] -> {:error, :no_steps}
+      true -> do_create(key, attrs, steps, actor)
+    end
+  end
+
+  defp do_create(key, attrs, steps, actor) do
+    Actors.remember(actor)
+
+    # Through the same door the draft editor adds a step, so a step arrives
+    # named and marked to be pinned at the agent's live version.
+    steps =
+      Enum.reduce(steps, [], fn step, acc ->
+        step = Map.new(step, fn {k, v} -> {to_string(k), v} end)
+        Atelier.Chains.Steps.add(acc, step["agent_key"], step["name"])
+      end)
+
+    repo().transaction(fn ->
+      chain =
+        %Chain{}
+        |> Chain.changeset(%{
+          key: key,
+          name: blank_to_nil(attrs["name"]) || key,
+          description: blank_to_nil(attrs["description"])
+        })
+        |> repo().insert!()
+
+      case create_version(chain, steps, status: "draft", changelog: "Authored in the builder") do
+        {:ok, draft} ->
+          chain = chain |> Chain.changeset(%{draft_version_id: draft.id}) |> repo().update!()
+          {chain, draft}
+
+        {:error, changeset} ->
+          repo().rollback(changeset)
+      end
+    end)
+    |> case do
+      {:ok, {chain, draft}} -> {:ok, chain, draft}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Open a draft from the live version, or return the one already open.
+
+  A step that follows live in the live version keeps following live in the
+  draft; a pinned one keeps its pin. Nothing is re-pinned by the act of
+  opening a draft.
+  """
+  @spec open_draft(Chain.t(), Actor.t()) :: {:ok, ChainVersion.t()} | {:error, term()}
+  def open_draft(%Chain{} = chain, %Actor{} = actor) do
+    cond do
+      not Actor.can?(actor, :draft) -> {:error, :forbidden}
+      draft = draft(chain) -> {:ok, draft}
+      is_nil(chain.active_version_id) -> {:error, :no_active_version}
+      true -> do_open_draft(chain, actor)
+    end
+  end
+
+  defp do_open_draft(chain, actor) do
+    Actors.remember(actor)
+    live = repo().get(ChainVersion, chain.active_version_id)
+
+    with {:ok, draft} <-
+           create_version(chain, preserve_live(live.steps),
+             status: "draft",
+             changelog: "Draft from v#{live.version}"
+           ),
+         {:ok, _chain} <-
+           chain |> Chain.changeset(%{draft_version_id: draft.id}) |> repo().update() do
+      {:ok, draft}
+    end
+  end
+
+  @doc """
+  Replace a draft's steps. See `Atelier.Chains.Steps` for editing the list.
+
+  Only a draft: a published version is frozen, and editing one in place is
+  how "what did we ship" stops having an answer.
+  """
+  @spec save_draft(ChainVersion.t(), [map()], Actor.t()) ::
+          {:ok, ChainVersion.t()} | {:error, term()}
+  def save_draft(%ChainVersion{status: "draft"} = draft, steps, %Actor{} = actor) do
+    if Actor.can?(actor, :draft) do
+      draft
+      |> ChainVersion.changeset(%{steps: steps |> preserve_live() |> pin_steps()})
+      |> repo().update()
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  def save_draft(%ChainVersion{status: status}, _steps, %Actor{}),
+    do: {:error, {:not_a_draft, status}}
+
+  @doc "Discard the open draft. The live version is untouched."
+  @spec discard_draft(Chain.t(), Actor.t()) :: {:ok, Chain.t()} | {:error, term()}
+  def discard_draft(%Chain{} = chain, %Actor{} = actor) do
+    cond do
+      not Actor.can?(actor, :draft) ->
+        {:error, :forbidden}
+
+      is_nil(chain.draft_version_id) ->
+        {:ok, chain}
+
+      true ->
+        repo().delete_all(from(v in ChainVersion, where: v.id == ^chain.draft_version_id))
+        chain |> Chain.changeset(%{draft_version_id: nil}) |> repo().update()
+    end
+  end
+
+  # A stored step that follows live carries `agent_version: nil` and nothing
+  # else, which `pin_steps/1` would read as "pin me now". Saying so keeps a
+  # save from quietly pinning every live-following step. A step that arrived
+  # with `follow_live: false` — one just added — is meant to be pinned.
+  defp preserve_live(steps) do
+    Enum.map(steps, fn step ->
+      step = Map.new(step, fn {k, v} -> {to_string(k), v} end)
+
+      if is_nil(step["agent_version"]) and step["follow_live"] != false,
+        do: Map.put(step, "follow_live", true),
+        else: step
+    end)
+  end
+
+  defp blank_to_nil(nil), do: nil
+
+  defp blank_to_nil(value) when is_binary(value),
+    do: if(String.trim(value) == "", do: nil, else: value)
+
+  defp blank_to_nil(value), do: value
 
   # Each step gets the agent's live version number frozen onto it, unless it
   # asked to follow live or already carries a pin.

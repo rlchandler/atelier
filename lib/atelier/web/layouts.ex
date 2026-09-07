@@ -285,6 +285,16 @@ defmodule Atelier.Web.Layouts do
             </a>
           </div>
         </div>
+        <%!-- A chain publishes through a change request, like an agent; a
+              tool's contract does not, so only a chain gets the link. --%>
+        <div :if={@kind == :chain} class="ab-subnav-group">
+          <span class="ab-subnav-head">history</span>
+          <div class="ab-subnav-body">
+            <a href={Paths.chain_changes(@prefix, @key)} class={nav_class(@active, :changes)}>
+              Change Requests
+            </a>
+          </div>
+        </div>
       </div>
     </div>
     """

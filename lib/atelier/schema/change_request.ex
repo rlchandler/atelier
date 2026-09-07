@@ -1,10 +1,16 @@
 defmodule Atelier.Schema.ChangeRequest do
   @moduledoc """
-  A proposal to move an agent from its live version to a candidate.
+  A proposal to move an agent, or a chain, from its live version to a candidate.
 
   The in-app pull request, and the only route to production. `status` is a
   summary of the event trail rather than the trail itself — the events are what
   actually happened, and this is the convenience index over them.
+
+  `subject` says which kind of thing is proposed: an agent's request names
+  the agent and two of its versions; a chain's names the chain and two chain
+  versions. Everything else about a request — who opened it, who approved
+  what hash, what blocks it — is the same for both, which is the point of
+  one table.
 
   Internal. The public API is `Atelier`.
   """
@@ -20,7 +26,9 @@ defmodule Atelier.Schema.ChangeRequest do
   @statuses ~w(draft open approved published rejected withdrawn)
 
   schema "atelier_change_requests" do
+    field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
+    field(:chain_id, :binary_id)
     field(:title, :string)
     field(:description, :string)
 
@@ -44,7 +52,9 @@ defmodule Atelier.Schema.ChangeRequest do
   end
 
   @castable [
+    :subject,
     :agent_id,
+    :chain_id,
     :title,
     :description,
     :candidate_version_id,
@@ -64,9 +74,28 @@ defmodule Atelier.Schema.ChangeRequest do
   def changeset(change_request, attrs) do
     change_request
     |> cast(attrs, @castable)
-    |> validate_required([:agent_id, :title, :candidate_version_id, :author_id, :status])
+    |> validate_required([:subject, :title, :candidate_version_id, :author_id, :status])
     |> validate_inclusion(:status, @statuses)
+    |> validate_inclusion(:subject, ~w(agent chain))
+    |> validate_owner()
   end
+
+  defp validate_owner(changeset) do
+    case get_field(changeset, :subject) do
+      "chain" -> validate_required(changeset, [:chain_id])
+      _ -> validate_required(changeset, [:agent_id])
+    end
+  end
+
+  @doc "What this request is about, as a subject."
+  @spec subject(t()) :: Atelier.Subject.t()
+  def subject(%__MODULE__{subject: "chain", chain_id: id}), do: Atelier.Subject.chain(id)
+  def subject(%__MODULE__{agent_id: id}), do: Atelier.Subject.agent(id)
+
+  @doc "Whether this request proposes a chain."
+  @spec chain?(t()) :: boolean()
+  def chain?(%__MODULE__{subject: "chain"}), do: true
+  def chain?(_change_request), do: false
 
   @doc "Whether this request is still in play."
   @spec open?(t()) :: boolean()

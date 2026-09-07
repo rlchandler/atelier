@@ -91,22 +91,37 @@ defmodule Atelier.Web.Testing.Targets do
     }
   end
 
-  @doc "A chain's versions, newest first, the live one said to be live."
+  @doc """
+  A chain's targets: its open draft first, then its versions, newest first,
+  the live one said to be live.
+  """
   @spec for_chain(Atelier.Schema.Chain.t()) :: [t()]
   def for_chain(%Atelier.Schema.Chain{} = chain) do
-    chain
-    |> Atelier.Chains.versions()
-    |> Enum.map(fn version ->
-      live? = version.id == chain.active_version_id
-      label = "chain v#{version.version}" <> if(live?, do: " (live)", else: "")
+    draft =
+      case Atelier.Chains.draft(chain) do
+        nil -> []
+        draft -> [chain_target(draft, "draft")]
+      end
 
-      %__MODULE__{
-        label: label,
-        definition: version,
-        version_id: version.id,
-        target: {:chain_version, version.version}
-      }
-    end)
+    versions =
+      chain
+      |> Atelier.Chains.versions()
+      |> Enum.reject(&(&1.status == "draft"))
+      |> Enum.map(fn version ->
+        live? = version.id == chain.active_version_id
+        chain_target(version, "chain v#{version.version}" <> if(live?, do: " (live)", else: ""))
+      end)
+
+    draft ++ versions
+  end
+
+  defp chain_target(version, label) do
+    %__MODULE__{
+      label: label,
+      definition: version,
+      version_id: version.id,
+      target: {:chain_version, version.version}
+    }
   end
 
   @doc "One frozen version."

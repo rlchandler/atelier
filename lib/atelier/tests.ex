@@ -25,7 +25,7 @@ defmodule Atelier.Tests do
   # Only `from`: a blanket import brings in `Ecto.Query.update/2`, which
   # shadows this module's own `update/2` and fails at compile time in a way that
   # points at the query rather than at the collision.
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [from: 2, dynamic: 2]
 
   alias Atelier.Config
   alias Atelier.Schema.Run
@@ -86,20 +86,24 @@ defmodule Atelier.Tests do
   end
 
   @doc "The cases that would block a publish — required and not quarantined."
-  @spec blocking(String.t()) :: [TestCase.t()]
-  def blocking(agent_id) do
+  @spec blocking(String.t() | Subject.t()) :: [TestCase.t()]
+  def blocking(subject_or_id) do
+    subject = Subject.from(subject_or_id)
+
     # Required means required *stubbed*. CI cannot execute `run_opentofu`, so a
     # required integration case would make publishing depend on something CI
     # cannot do — the gate would either block forever or be quietly bypassed,
     # and both are worse than the gate covering less.
-    repo().all(
-      from(c in TestCase,
-        where:
-          c.agent_id == ^agent_id and c.required == true and c.status == "active" and
-            c.test_class != "integration",
-        order_by: [asc: c.inserted_at]
+    scope = Subject.where(subject)
+
+    required =
+      dynamic(
+        [c],
+        ^scope and c.required == true and c.status == "active" and
+          c.test_class != "integration"
       )
-    )
+
+    repo().all(from(c in TestCase, where: ^required, order_by: [asc: c.inserted_at]))
   end
 
   @doc "One case, or nil."

@@ -76,6 +76,9 @@ defmodule Atelier.Web.Router do
 
           live("/chains", Atelier.Web.ChainIndexLive, :index)
           live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
+          # A chain ships the way an agent does: through a change request.
+          live("/chains/:chain_key/changes", Atelier.Web.ChangeRequestLive, :chain_index)
+          live("/chains/:chain_key/changes/:id", Atelier.Web.ChangeRequestLive, :chain_show)
 
           # Testing is the same three screens — fixtures, cases, runs — for an
           # agent, a tool, and a chain. One module, told which subject by the

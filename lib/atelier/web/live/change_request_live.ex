@@ -20,20 +20,31 @@ defmodule Atelier.Web.ChangeRequestLive do
 
   alias Atelier.Actors
   alias Atelier.ChangeRequests
+  alias Atelier.Chains
   alias Atelier.Definitions
   alias Atelier.Publish
+  alias Atelier.Subject
   alias Atelier.Tests
   alias Atelier.Web.Paths
   alias Atelier.Web.Router, as: BuilderRouter
 
+  # The same screen reviews an agent's request and a chain's: which it is comes
+  # from the route, and only the "what changes" card reads differently.
   @impl true
-  def mount(%{"agent_key" => key} = params, session, socket) do
-    prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(params))
+  def mount(params, session, socket) do
+    {kind, key} =
+      case params do
+        %{"chain_key" => key} -> {:chain, key}
+        %{"agent_key" => key} -> {:agent, key}
+      end
+
+    prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(kind, params))
 
     {:ok,
      socket
      |> assign(
        prefix: prefix,
+       kind: kind,
        key: key,
        actor: BuilderRouter.actor_from_session(session),
        flash_note: nil,
@@ -47,18 +58,32 @@ defmodule Atelier.Web.ChangeRequestLive do
      )}
   end
 
-  # /:agent_key/changes is two deep; /:agent_key/changes/:id is three.
-  defp depth(%{"id" => _}), do: 3
-  defp depth(_params), do: 2
+  # /:agent_key/changes is two deep and /chains/:key/changes three; an `:id`
+  # adds one more.
+  defp depth(kind, params) do
+    base = if kind == :chain, do: 3, else: 2
+    if Map.has_key?(params, "id"), do: base + 1, else: base
+  end
+
+  defp load(%{assigns: %{kind: :chain}} = socket, params) do
+    chain = Chains.get(socket.assigns.key)
+    subject = chain && Subject.chain(chain)
+    requests = (subject && ChangeRequests.list_for(subject)) || []
+
+    socket
+    |> assign(agent: nil, chain: chain, subject: subject, requests: requests)
+    |> assign(selected: selected_request(requests, params))
+    |> assign_review()
+  end
 
   defp load(socket, params) do
     agent = Definitions.get_agent_by_key(socket.assigns.key)
-
+    subject = agent && Subject.agent(agent)
     requests = (agent && ChangeRequests.list(agent.id)) || []
-    selected = selected_request(requests, params)
 
     socket
-    |> assign(agent: agent, requests: requests, selected: selected)
+    |> assign(agent: agent, chain: nil, subject: subject, requests: requests)
+    |> assign(selected: selected_request(requests, params))
     |> assign_review()
   end
 
@@ -70,13 +95,13 @@ defmodule Atelier.Web.ChangeRequestLive do
     assign(socket, diff: nil, blockers: [], events: [], radius: nil, required_cases: [])
   end
 
-  defp assign_review(%{assigns: %{selected: cr, actor: actor, agent: agent}} = socket) do
+  defp assign_review(%{assigns: %{selected: cr, actor: actor, subject: subject}} = socket) do
     assign(socket,
       diff: ChangeRequests.review_diff(cr),
       blockers: ChangeRequests.blockers(cr, actor),
       events: ChangeRequests.events(cr),
       radius: ChangeRequests.blast_radius(cr),
-      required_cases: Tests.blocking(agent.id),
+      required_cases: Tests.blocking(subject),
       stale_approvals: ChangeRequests.stale_approvals(cr)
     )
   end
@@ -179,6 +204,11 @@ defmodule Atelier.Web.ChangeRequestLive do
       "#{if length(names) == 1, do: "it", else: "them"} is one nothing can account for afterwards"
   end
 
+  defp explain({:unresolvable_steps, names}) do
+    "#{Enum.join(names, ", ")} #{if length(names) == 1, do: "names", else: "name"} an agent " <>
+      "version nothing can resolve — the chain would stop there"
+  end
+
   defp explain(other), do: inspect(other)
 
   @impl true
@@ -196,18 +226,29 @@ defmodule Atelier.Web.ChangeRequestLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.shell ai={assigns[:ai]} title="Change Requests" prefix={@prefix} agent_key={@key} active={:changes}>
+    <.shell
+      ai={assigns[:ai]}
+      title="Change Requests"
+      prefix={@prefix}
+      agent_key={if @kind == :agent, do: @key}
+      subject={if @kind == :chain, do: {:chain, @key}}
+      active={:changes}
+    >
       <:breadcrumb>
-        <a href={Paths.index(@prefix)}>Agents</a> /
-        <a href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a> / Change Requests
+        <a :if={@kind == :agent} href={Paths.index(@prefix)}>Agents</a>
+        <a :if={@kind == :chain} href={Paths.chains(@prefix)}>Chains</a> /
+        <a :if={@kind == :agent} href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a>
+        <a :if={@kind == :chain} href={Paths.chain(@prefix, @key)}>{(@chain && (@chain.name || @chain.key)) || @key}</a>
+        / Change Requests
       </:breadcrumb>
 
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
 
       <div :if={@requests == []} class="ab-card">
         <p class="ab-empty">
-          No change requests. Editing a draft and opening one is the only way an
-          agent reaches production — there is deliberately no direct publish.
+          No change requests. Editing a draft and opening one is the only way
+          {if @kind == :chain, do: "a chain", else: "an agent"} reaches production —
+          there is deliberately no direct publish.
         </p>
       </div>
 
@@ -254,9 +295,39 @@ defmodule Atelier.Web.ChangeRequestLive do
             <li :for={label <- @diff["changed"]}>{label}</li>
           </ul>
           <pre :if={@diff && @diff["system_prompt"]}>{@diff["system_prompt"]["to"]}</pre>
+
+          <%!-- A chain's candidate, as it would run: the whole arrangement,
+                since a reviewer approves an order and a set of hand-offs. --%>
+          <div :if={@kind == :chain && @diff && @diff["to"] != []} class="ab-scroll" style="margin-top:.8rem">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Step</th>
+                  <th>Agent</th>
+                  <th>Pinned</th>
+                  <th>Runs as</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={step <- @diff["to"]}>
+                  <td class="ab-mono">{step["position"]}</td>
+                  <td>{step["name"]}</td>
+                  <td class="ab-mono">{step["agent_key"]}</td>
+                  <td class="ab-mono">{if step["agent_version"], do: "v#{step["agent_version"]}", else: "follows live"}</td>
+                  <td>
+                    <span class="ab-pill mute">{step["handoff"] || "accumulate"}</span>
+                    <span :if={step["gate"]} class="ab-pill warn">gate: {step["gate"]}</span>
+                    <span :if={step["verify"]} class="ab-pill mute">verify: {step["verify"]}</span>
+                    <span :if={step["repair"]} class="ab-pill mute">repair ×{step["repair"]["max"] || 1}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div :if={@radius} class="ab-card">
+        <div :if={@radius && @kind == :agent} class="ab-card">
           <h2>What it reaches</h2>
           <p :if={@radius.chains == [] and @radius.tools == []} class="ab-empty">
             Nothing else uses this agent.
@@ -273,8 +344,8 @@ defmodule Atelier.Web.ChangeRequestLive do
         <div class="ab-card">
           <h2>Evidence</h2>
           <p :if={@required_cases == []} class="ab-empty">
-            This agent has no required test cases. Nothing is blocking on tests —
-            which is worth knowing before approving, not after.
+            This {if @kind == :chain, do: "chain", else: "agent"} has no required test cases.
+            Nothing is blocking on tests — which is worth knowing before approving, not after.
           </p>
           <ul :if={@required_cases != []}>
             <li :for={test_case <- @required_cases} class="ab-mono">{test_case.name}</li>

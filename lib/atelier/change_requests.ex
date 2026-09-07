@@ -6,6 +6,11 @@ defmodule Atelier.ChangeRequests do
   on production prompt behaviour. This puts it back, in the place where the
   editing now happens.
 
+  A request proposes an agent's draft or a chain's draft. The gate is the
+  same for both — an author cannot approve their own, an approval binds to
+  the content hash, publishing is a separate act — and what differs is only
+  what is read to check it: an agent's definition, or a chain's steps.
+
   ## The rules that matter
 
   **An author cannot approve their own change.** Everything else here is
@@ -36,19 +41,33 @@ defmodule Atelier.ChangeRequests do
   alias Atelier.Definition
   alias Atelier.Definitions
   alias Atelier.Middleware
+  alias Atelier.Chains
   alias Atelier.Schema.Agent
+  alias Atelier.Schema.Chain
+  alias Atelier.Schema.ChainVersion
   alias Atelier.Schema.ChangeRequest
   alias Atelier.Schema.ChangeRequestEvent
   alias Atelier.Schema.TestRun
   alias Atelier.Schema.Version
+  alias Atelier.Subject
   alias Atelier.Tests
   alias Atelier.Tools
 
   @doc "Change requests for an agent, newest first."
   @spec list(String.t(), keyword()) :: [ChangeRequest.t()]
-  def list(agent_id, opts \\ []) do
+  def list(agent_id, opts \\ []), do: list_for(Subject.agent(agent_id), opts)
+
+  @doc "Change requests for a subject — an agent or a chain — newest first."
+  @spec list_for(Subject.t(), keyword()) :: [ChangeRequest.t()]
+  def list_for(%Subject{} = subject, opts \\ []) do
+    query = from(c in ChangeRequest, order_by: [desc: c.inserted_at])
+
     query =
-      from(c in ChangeRequest, where: c.agent_id == ^agent_id, order_by: [desc: c.inserted_at])
+      case subject do
+        %Subject{kind: :chain, id: id} -> from(c in query, where: c.chain_id == ^id)
+        %Subject{kind: :agent, id: id} -> from(c in query, where: c.agent_id == ^id)
+        _ -> from(c in query, where: false)
+      end
 
     query =
       case Keyword.get(opts, :status) do
@@ -80,7 +99,8 @@ defmodule Atelier.ChangeRequests do
   The draft becomes `proposed` — still editable, but no longer just somebody's
   scratch copy.
   """
-  @spec open(Agent.t(), Actor.t(), map()) :: {:ok, ChangeRequest.t()} | {:error, term()}
+  @spec open(Agent.t() | Chain.t(), Actor.t(), map()) ::
+          {:ok, ChangeRequest.t()} | {:error, term()}
   def open(%Agent{} = agent, %Actor{} = actor, attrs) do
     cond do
       not Actor.can?(actor, :draft) ->
@@ -90,24 +110,40 @@ defmodule Atelier.ChangeRequests do
         {:error, :no_draft}
 
       true ->
-        do_open(agent, actor, attrs)
+        do_open(%{subject: "agent", agent_id: agent.id}, agent, actor, attrs)
     end
   end
 
-  defp do_open(agent, actor, attrs) do
+  # A chain's draft takes the same door. Its base is nil for a chain authored
+  # in the builder that has never been published.
+  def open(%Chain{} = chain, %Actor{} = actor, attrs) do
+    cond do
+      not Actor.can?(actor, :draft) ->
+        {:error, :forbidden}
+
+      is_nil(chain.draft_version_id) ->
+        {:error, :no_draft}
+
+      true ->
+        do_open(%{subject: "chain", chain_id: chain.id}, chain, actor, attrs)
+    end
+  end
+
+  defp do_open(owner, record, actor, attrs) do
     result =
       %ChangeRequest{}
-      |> ChangeRequest.changeset(%{
-        agent_id: agent.id,
-        title: attrs[:title] || attrs["title"],
-        description: attrs[:description] || attrs["description"],
-        candidate_version_id: agent.draft_version_id,
-        base_version_id: agent.active_version_id,
-        target_environment: attrs[:target_environment] || attrs["target_environment"],
-        status: "open",
-        author_id: actor.id,
-        opened_at: DateTime.utc_now()
-      })
+      |> ChangeRequest.changeset(
+        Map.merge(owner, %{
+          title: attrs[:title] || attrs["title"],
+          description: attrs[:description] || attrs["description"],
+          candidate_version_id: record.draft_version_id,
+          base_version_id: record.active_version_id,
+          target_environment: attrs[:target_environment] || attrs["target_environment"],
+          status: "open",
+          author_id: actor.id,
+          opened_at: DateTime.utc_now()
+        })
+      )
       |> repo().insert()
 
     with {:ok, change_request} <- result do
@@ -218,8 +254,15 @@ defmodule Atelier.ChangeRequests do
   any more, quietly reverting whatever landed in between.
   """
   @spec stale?(ChangeRequest.t()) :: boolean()
+  def stale?(%ChangeRequest{subject: "chain"} = change_request) do
+    case chain(change_request) do
+      nil -> false
+      chain -> chain.active_version_id != change_request.base_version_id
+    end
+  end
+
   def stale?(%ChangeRequest{} = change_request) do
-    case repo().get(Agent, change_request.agent_id) do
+    case agent(change_request) do
       nil -> false
       agent -> agent.active_version_id != change_request.base_version_id
     end
@@ -233,6 +276,8 @@ defmodule Atelier.ChangeRequests do
   delegate to this one and the tools whose contracts it names.
   """
   @spec blast_radius(ChangeRequest.t()) :: %{tools: [String.t()], chains: [String.t()]}
+  def blast_radius(%ChangeRequest{subject: "chain"}), do: %{tools: [], chains: []}
+
   def blast_radius(%ChangeRequest{} = change_request) do
     case candidate_definition(change_request) do
       {:ok, definition} ->
@@ -274,10 +319,43 @@ defmodule Atelier.ChangeRequests do
     |> add_unless(approved?(change_request), :not_approved)
     |> add_unless(not stale?(change_request), :stale)
     |> add_unless(required_tests_pass?(change_request), :required_tests_failing)
-    |> add_context_blocker(change_request)
-    |> add_tool_blocker(change_request)
+    |> add_subject_blockers(change_request)
     |> Enum.reverse()
   end
+
+  defp add_subject_blockers(blockers, %ChangeRequest{subject: "chain"} = change_request),
+    do: add_step_blockers(blockers, change_request)
+
+  defp add_subject_blockers(blockers, change_request) do
+    blockers
+    |> add_context_blocker(change_request)
+    |> add_tool_blocker(change_request)
+  end
+
+  # A chain whose step names an agent nothing can resolve would run as far as
+  # that step and stop. Knowable at publish time, so refused there.
+  defp add_step_blockers(blockers, change_request) do
+    case unresolvable_steps(change_request) do
+      [] -> blockers
+      names -> [{:unresolvable_steps, names} | blockers]
+    end
+  end
+
+  @doc "Steps of a chain candidate whose agent version cannot be resolved."
+  @spec unresolvable_steps(ChangeRequest.t()) :: [String.t()]
+  def unresolvable_steps(%ChangeRequest{subject: "chain"} = change_request) do
+    case candidate_chain_version(change_request) do
+      nil ->
+        []
+
+      version ->
+        for step <- version.steps,
+            match?({:error, _}, Chains.resolve_step(version, step)),
+            do: step["name"] || step["agent_key"]
+    end
+  end
+
+  def unresolvable_steps(%ChangeRequest{}), do: []
 
   # A declared variable the call site cannot supply will render blank on every
   # request, forever. That is knowable now and expensive to discover later — the
@@ -404,7 +482,7 @@ defmodule Atelier.ChangeRequests do
   """
   @spec required_tests_pass?(ChangeRequest.t()) :: boolean()
   def required_tests_pass?(%ChangeRequest{} = change_request) do
-    case Tests.blocking(change_request.agent_id) do
+    case Tests.blocking(ChangeRequest.subject(change_request)) do
       [] -> true
       _ -> latest_test_run_clean?(change_request)
     end
@@ -475,8 +553,10 @@ defmodule Atelier.ChangeRequests do
     |> repo().update()
   end
 
-  @doc "The candidate's definition."
+  @doc "The candidate's definition. An agent's request only; a chain has steps instead."
   @spec candidate_definition(ChangeRequest.t()) :: {:ok, Definition.t()} | {:error, term()}
+  def candidate_definition(%ChangeRequest{subject: "chain"}), do: {:error, :not_an_agent}
+
   def candidate_definition(%ChangeRequest{candidate_version_id: id}) do
     case repo().get(Version, id) do
       nil -> {:error, :not_found}
@@ -484,8 +564,22 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
+  @doc "A chain request's candidate version, or nil."
+  @spec candidate_chain_version(ChangeRequest.t()) :: ChainVersion.t() | nil
+  def candidate_chain_version(%ChangeRequest{subject: "chain", candidate_version_id: id}),
+    do: repo().get(ChainVersion, id)
+
+  def candidate_chain_version(%ChangeRequest{}), do: nil
+
   @doc "The candidate's content hash, or nil."
   @spec candidate_hash(ChangeRequest.t()) :: String.t() | nil
+  def candidate_hash(%ChangeRequest{subject: "chain"} = change_request) do
+    case candidate_chain_version(change_request) do
+      nil -> nil
+      version -> version.content_hash
+    end
+  end
+
   def candidate_hash(%ChangeRequest{candidate_version_id: id}) do
     case repo().get(Version, id) do
       nil -> nil
@@ -493,8 +587,31 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  @doc "The structural diff a reviewer reads: base against candidate."
+  @doc """
+  The structural diff a reviewer reads: base against candidate.
+
+  An agent's is `Atelier.Definition.Diff`; a chain's is `Atelier.Chains.Diff`.
+  Both carry `"identical"` and `"changed"`, which is what the review screen
+  reads first.
+  """
   @spec review_diff(ChangeRequest.t()) :: map() | nil
+  def review_diff(%ChangeRequest{subject: "chain"} = change_request) do
+    case candidate_chain_version(change_request) do
+      nil ->
+        nil
+
+      candidate ->
+        base =
+          case change_request.base_version_id &&
+                 repo().get(ChainVersion, change_request.base_version_id) do
+            %ChainVersion{steps: steps} -> steps
+            _ -> nil
+          end
+
+        Chains.Diff.compare(base, candidate.steps)
+    end
+  end
+
   def review_diff(%ChangeRequest{} = change_request) do
     with {:ok, candidate} <- candidate_definition(change_request),
          {:ok, base} <- base_definition(change_request) do
@@ -515,7 +632,12 @@ defmodule Atelier.ChangeRequests do
   end
 
   @doc false
+  def agent(%ChangeRequest{agent_id: nil}), do: nil
   def agent(%ChangeRequest{agent_id: id}), do: repo().get(Agent, id)
+
+  @doc false
+  def chain(%ChangeRequest{chain_id: nil}), do: nil
+  def chain(%ChangeRequest{chain_id: id}), do: repo().get(Chain, id)
 
   @doc false
   def definitions_module, do: Definitions

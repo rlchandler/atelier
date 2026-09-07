@@ -19,6 +19,8 @@ defmodule Atelier.Publish do
   alias Atelier.Config
   alias Atelier.Resolver
   alias Atelier.Schema.Agent
+  alias Atelier.Schema.Chain
+  alias Atelier.Schema.ChainVersion
   alias Atelier.Schema.ChangeRequest
   alias Atelier.Schema.Version
 
@@ -101,6 +103,45 @@ defmodule Atelier.Publish do
           reason: Keyword.get(opts, :reason, "rollback"),
           percentage: Keyword.get(opts, :percentage, 100)
         )
+    end
+  end
+
+  # A chain publishes the same way, minus the activation record and the
+  # percentage — a chain is either the live arrangement or it is not. The
+  # agents its steps pin are invalidated because the host resolves a step's
+  # definition through the chain, and a node holding the old pin would keep
+  # running it.
+  defp do_publish(%ChangeRequest{subject: "chain"} = change_request, actor, _opts) do
+    with %Chain{} = chain <- ChangeRequests.chain(change_request),
+         %ChainVersion{} = candidate <-
+           repo().get(ChainVersion, change_request.candidate_version_id) do
+      published =
+        candidate
+        |> ChainVersion.changeset(%{
+          status: "published",
+          published_at: DateTime.utc_now(),
+          published_by: actor.id
+        })
+        |> repo().update!()
+
+      {:ok, _chain} =
+        chain
+        |> Chain.changeset(%{active_version_id: published.id, draft_version_id: nil})
+        |> repo().update()
+
+      Enum.each(published.steps, &Resolver.invalidate(&1["agent_key"]))
+
+      ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
+
+      change_request
+      |> ChangeRequest.changeset(%{
+        status: "published",
+        published_at: DateTime.utc_now(),
+        published_by: actor.id
+      })
+      |> repo().update()
+    else
+      _ -> {:error, :not_found}
     end
   end
 
