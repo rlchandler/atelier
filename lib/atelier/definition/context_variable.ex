@@ -47,8 +47,13 @@ defmodule Atelier.Definition.ContextVariable do
     }
   end
 
-  @doc "The JSON-safe form."
-  @spec to_map(t()) :: map()
+  @doc """
+  The JSON-safe form.
+
+  A plain map is normalised first: a definition built by hand can hold one,
+  and serialising it is not the moment to find that out.
+  """
+  @spec to_map(t() | map() | keyword()) :: map()
   def to_map(%__MODULE__{} = variable) do
     %{
       "name" => variable.name,
@@ -59,6 +64,8 @@ defmodule Atelier.Definition.ContextVariable do
       "default" => variable.default
     }
   end
+
+  def to_map(attrs) when is_map(attrs) or is_list(attrs), do: attrs |> normalise() |> to_map()
 
   defp fetch(map, key), do: Map.get(map, key) || Map.get(map, to_string(key))
 

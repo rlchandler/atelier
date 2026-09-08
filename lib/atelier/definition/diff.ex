@@ -16,6 +16,7 @@ defmodule Atelier.Definition.Diff do
   """
 
   alias Atelier.Definition
+  alias Atelier.Definition.ContextVariable
 
   @doc """
   Compare `base` against `candidate`.
@@ -25,6 +26,14 @@ defmodule Atelier.Definition.Diff do
         "system_prompt" => %{"from" => "…", "to" => "…"},
         "model" => [%{"key" => "temperature", "from" => 0.7, "to" => 0.2}],
         "tools" => %{"added" => ["run_infracost"], "removed" => []},
+        "context_variables" => %{
+          "added" => ["workdir"],
+          "removed" => [],
+          "changed" => [],
+          # The same variables in full, so a reviewer reads what one *is*
+          # rather than only that its name appeared.
+          "variables" => [%{"name" => "workdir", "change" => "added", "from" => nil, "to" => %{…}}]
+        },
         ...
       }
 
@@ -115,9 +124,27 @@ defmodule Atelier.Definition.Diff do
       %{
         "added" => Enum.sort(added),
         "removed" => Enum.sort(removed),
-        "changed" => Enum.sort(changed)
+        "changed" => Enum.sort(changed),
+        "variables" => variable_details(added, removed, changed, base_by_name, candidate_by_name)
       }
     end
+  end
+
+  # A name alone says a variable moved; a reviewer approving one needs to read
+  # what it is — its description, whether it is required, what fills it.
+  defp variable_details(added, removed, changed, base_by_name, candidate_by_name) do
+    detail = fn name, change ->
+      %{
+        "name" => name,
+        "change" => change,
+        "from" => base_by_name[name] && ContextVariable.to_map(base_by_name[name]),
+        "to" => candidate_by_name[name] && ContextVariable.to_map(candidate_by_name[name])
+      }
+    end
+
+    Enum.map(Enum.sort(added), &detail.(&1, "added")) ++
+      Enum.map(Enum.sort(removed), &detail.(&1, "removed")) ++
+      Enum.map(Enum.sort(changed), &detail.(&1, "changed"))
   end
 
   defp changed_labels(sections) do

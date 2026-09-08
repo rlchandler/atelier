@@ -84,6 +84,48 @@ defmodule Atelier.Definition.DiffTest do
     assert diff["context_variables"]["changed"] == ["a"]
   end
 
+  test "carries each moved context variable in full, so a reviewer reads what it is" do
+    base = definition(%{context_variables: [%{"name" => "old"}]})
+
+    candidate =
+      definition(%{
+        context_variables: [
+          %{
+            "name" => "workdir",
+            "description" => "The run's working directory.",
+            "required" => true,
+            "source" => "the build run"
+          }
+        ]
+      })
+
+    variables = Diff.compare(base, candidate)["context_variables"]["variables"]
+
+    assert [added, removed] = variables
+
+    assert added["change"] == "added"
+    assert added["name"] == "workdir"
+    assert added["from"] == nil
+    assert added["to"]["description"] == "The run's working directory."
+    assert added["to"]["required"] == true
+    assert added["to"]["source"] == "the build run"
+
+    assert removed["change"] == "removed"
+    assert removed["name"] == "old"
+    assert removed["to"] == nil
+    assert removed["from"]["name"] == "old"
+  end
+
+  test "a variable held as a plain map still serialises" do
+    # A definition built by hand can hold one; serialising it is not the
+    # moment to find that out.
+    base = definition(%{context_variables: []})
+    candidate = definition(%{context_variables: [%{"name" => "workdir", "required" => true}]})
+
+    assert [%{"name" => "workdir", "to" => %{"required" => true}}] =
+             Diff.compare(base, candidate)["context_variables"]["variables"]
+  end
+
   test "changed?/2 agrees with the content hash" do
     refute Diff.changed?(definition(), definition())
     assert Diff.changed?(definition(), definition(%{system_prompt: "x"}))

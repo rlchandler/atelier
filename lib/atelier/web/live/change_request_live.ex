@@ -7,6 +7,10 @@ defmodule Atelier.Web.ChangeRequestLive do
   structural diff of what actually changes, the blast radius of what else it
   touches, and the suite result standing as evidence.
 
+  Every section of the diff is shown, not only named: a list that says
+  "context_variables" and nothing else tells a reviewer that something moved
+  and leaves them to go and find out what.
+
   It also shows what is *stopping* a publish as a list rather than a disabled
   button. A button that does nothing teaches people to click it twice; a list of
   reasons tells them what to do.
@@ -409,6 +413,58 @@ defmodule Atelier.Web.ChangeRequestLive do
             <li :for={label <- @diff["changed"]}>{label}</li>
           </ul>
 
+          <%!-- The model, key by key: a temperature that moved is a change
+                somebody has to see, not a word in a summary list. --%>
+          <div :if={is_list(@diff["model"])} class="ab-var">
+            <span class="ab-facet-label">Model</span>
+            <ul class="ab-items">
+              <li :for={change <- @diff["model"]} class="ab-mono">
+                {change["key"]}: {show(change["from"])} &rarr; {show(change["to"])}
+              </li>
+            </ul>
+          </div>
+
+          <.list_change :for={key <- ~w(tools middleware fallback_models subagents)} label={label_for(key)} change={@diff[key]} />
+
+          <%!-- A context variable in full: a prompt that reads {{workdir}} is
+                broken by a variable nothing supplies, so what one *is* matters
+                more than that its name appeared. --%>
+          <div :if={@diff["context_variables"]} class="ab-var">
+            <span class="ab-facet-label">Context variables</span>
+            <ul class="ab-items">
+              <li :for={variable <- @diff["context_variables"]["variables"] || []}>
+                <span class="ab-item-head">
+                  <span class={"ab-pill #{variable_class(variable["change"])}"}>{variable["change"]}</span>
+                  <span class="ab-mono"><strong>&#123;&#123;{variable["name"]}&#125;&#125;</strong></span>
+                  <span :if={variable["to"]} class="ab-pill mute">{variable["to"]["type"]}</span>
+                  <span :if={variable["to"] && variable["to"]["required"]} class="ab-pill warn">required</span>
+                </span>
+                <span :if={variable["to"] && variable["to"]["description"]} class="ab-desc">
+                  {variable["to"]["description"]}
+                </span>
+                <span :if={variable["to"] && variable["to"]["source"]} class="ab-desc ab-mono">
+                  filled from {variable["to"]["source"]}
+                </span>
+                <span :if={variable["change"] == "removed" && variable["from"]} class="ab-desc">
+                  was: {variable["from"]["description"]}
+                </span>
+                <span :if={variable["change"] == "changed" && variable["from"]} class="ab-desc ab-mono">
+                  was {variable["from"]["type"]}{if variable["from"]["required"], do: ", required"}
+                  &mdash; {variable["from"]["description"]}
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div :if={@diff["output_schema"]} class="ab-var">
+            <span class="ab-facet-label">Output schema</span>
+            <pre>{show_json(@diff["output_schema"]["to"])}</pre>
+            <details :if={@diff["output_schema"]["from"]} class="ab-var">
+              <summary>As live</summary>
+              <pre>{show_json(@diff["output_schema"]["from"])}</pre>
+            </details>
+          </div>
+
           <%!-- The prompt: what moved, line by line, with the whole thing
                 behind a disclosure for when a line needs its surroundings. --%>
           <div :if={@prompt_diff} class="ab-var">
@@ -571,6 +627,59 @@ defmodule Atelier.Web.ChangeRequestLive do
       </div>
     </.shell>
     """
+  end
+
+  # Tools, middleware, fallback models and subagents all diff to the same
+  # shape, so they read the same way: what was added, what was removed, or
+  # that only the order moved.
+  attr(:label, :string, required: true)
+  attr(:change, :any, default: nil)
+
+  defp list_change(assigns) do
+    ~H"""
+    <div :if={is_map(@change)} class="ab-var">
+      <span class="ab-facet-label">{@label}</span>
+      <p :if={@change["reordered"]} class="ab-mono">
+        reordered: {Enum.join(@change["order"] || [], ", ")}
+      </p>
+      <ul :if={not @change["reordered"]} class="ab-items">
+        <li :for={name <- @change["added"] || []}>
+          <span class="ab-item-head">
+            <span class="ab-pill ok">added</span>
+            <span class="ab-mono">{name}</span>
+          </span>
+        </li>
+        <li :for={name <- @change["removed"] || []}>
+          <span class="ab-item-head">
+            <span class="ab-pill err">removed</span>
+            <span class="ab-mono">{name}</span>
+          </span>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  defp label_for("tools"), do: "Tools"
+  defp label_for("middleware"), do: "Middleware"
+  defp label_for("fallback_models"), do: "Fallback models"
+  defp label_for("subagents"), do: "Sub-agents"
+
+  defp variable_class("added"), do: "ok"
+  defp variable_class("removed"), do: "err"
+  defp variable_class(_change), do: "warn"
+
+  defp show(nil), do: "—"
+  defp show(value) when is_binary(value), do: value
+  defp show(value), do: inspect(value)
+
+  defp show_json(nil), do: "—"
+
+  defp show_json(value) do
+    case Jason.encode(value, pretty: true) do
+      {:ok, encoded} -> encoded
+      _ -> inspect(value, pretty: true)
+    end
   end
 
   defp marker(:eq), do: "  "
