@@ -309,11 +309,6 @@ defmodule Atelier.Web.ChangeRequestLive do
       "and nothing implements #{if length(names) == 1, do: "it", else: "them"}"
   end
 
-  defp explain({:missing_locked_middleware, names}) do
-    "#{Enum.join(names, ", ")} cannot be left out — a published agent without " <>
-      "#{if length(names) == 1, do: "it", else: "them"} is one nothing can account for afterwards"
-  end
-
   defp explain({:unknown_verifications, names}) do
     "#{Enum.join(names, ", ")} — no such verification; the step would fail as soon as it finished"
   end

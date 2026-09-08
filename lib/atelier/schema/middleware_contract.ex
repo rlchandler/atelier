@@ -2,11 +2,6 @@ defmodule Atelier.Schema.MiddlewareContract do
   @moduledoc """
   What one middleware is, and what it takes — versioned like everything else.
 
-  `locked` is the field that matters. A locked middleware cannot be left out of a
-  published definition, which is how "the observability middleware must always
-  run" stops being a convention somebody remembers and becomes something the
-  publish gate enforces.
-
   `mutates_state` is documentation rather than enforcement: the library cannot
   check it, and a reviewer deciding whether to reorder a stack needs to know
   which entries rewrite what the next one sees.
@@ -36,7 +31,6 @@ defmodule Atelier.Schema.MiddlewareContract do
     field(:options, {:array, :map}, default: [])
 
     field(:status, :string, default: "awaiting_implementation")
-    field(:locked, :boolean, default: false)
     field(:mutates_state, :boolean, default: false)
 
     field(:content_hash, :string)
@@ -51,7 +45,6 @@ defmodule Atelier.Schema.MiddlewareContract do
     :description,
     :options,
     :status,
-    :locked,
     :mutates_state,
     :content_hash,
     :changelog
@@ -71,8 +64,7 @@ defmodule Atelier.Schema.MiddlewareContract do
     contract = %{
       "name" => get_field(changeset, :name),
       "description" => get_field(changeset, :description),
-      "options" => get_field(changeset, :options),
-      "locked" => get_field(changeset, :locked)
+      "options" => get_field(changeset, :options)
     }
 
     put_change(changeset, :content_hash, Atelier.Definition.content_hash(contract))

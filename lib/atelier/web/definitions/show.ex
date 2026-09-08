@@ -103,10 +103,6 @@ defmodule Atelier.Web.Definitions.Show do
         <li :for={entry <- @definition.middleware}>
           <span class="ab-item-head">
             <span class="ab-mono">{middleware_name(entry)}</span>
-            <%!-- Locking is a property of the middleware, not of one agent's
-                  mention of it: if a contract says it cannot be left out, that is
-                  true everywhere rather than wherever somebody remembered. --%>
-            <span :if={locked?(entry)} class="ab-pill err">locked</span>
           </span>
           <span :if={describe(entry)} class="ab-desc">{describe(entry)}</span>
         </li>
@@ -170,13 +166,6 @@ defmodule Atelier.Web.Definitions.Show do
   defp middleware_name(entry), do: entry |> List.wrap() |> Middleware.names() |> List.first()
 
   defp contract(entry), do: entry |> middleware_name() |> then(&(&1 && Middleware.get(&1)))
-
-  defp locked?(entry) do
-    case contract(entry) do
-      nil -> entry["locked"] == true
-      contract -> contract.locked
-    end
-  end
 
   defp describe(entry) do
     case contract(entry) do

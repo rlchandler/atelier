@@ -459,23 +459,20 @@ defmodule Atelier.ChangeRequests do
     add_middleware_blockers(blockers, change_request)
   end
 
-  # Two failures, separately, because they have different fixes: one needs code
-  # written, the other needs an entry put back.
+  # A definition naming middleware nothing implements is a definition that
+  # cannot run. There is no matching check for middleware a definition *omits*:
+  # the one entry that used to be mandatory is the capture middleware, and the
+  # runtime now adds that to every agent it builds, so a definition can no
+  # longer leave it out — there is nothing left for a gate to protect.
   defp add_middleware_blockers(blockers, change_request) do
     case candidate(change_request) do
       nil ->
         blockers
 
       definition ->
-        blockers =
-          case Middleware.unimplemented(definition.middleware) do
-            [] -> blockers
-            names -> [{:unimplemented_middleware, names} | blockers]
-          end
-
-        case Middleware.missing_locked(definition.middleware) do
+        case Middleware.unimplemented(definition.middleware) do
           [] -> blockers
-          names -> [{:missing_locked_middleware, names} | blockers]
+          names -> [{:unimplemented_middleware, names} | blockers]
         end
     end
   end

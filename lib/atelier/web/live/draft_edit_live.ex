@@ -168,8 +168,6 @@ defmodule Atelier.Web.DraftEditLive do
       fixtures: Fixtures.list(agent.id),
       catalog: Tools.list(),
       middleware_catalog: Atelier.Middleware.list(),
-      locked_middleware:
-        Atelier.Middleware.list() |> Enum.filter(& &1.locked) |> Enum.map(& &1.name),
       cases: Tests.list(agent.id),
       suite_result: nil,
       flash_note: nil
@@ -350,19 +348,9 @@ defmodule Atelier.Web.DraftEditLive do
     present = Enum.any?(working.middleware, &(middleware_name(&1) == name))
 
     entries =
-      cond do
-        # A locked entry stays. Removing it from a published definition is the
-        # thing the gate refuses, and offering the click only to refuse the save
-        # is a worse way to say so than not offering it.
-        present and name in socket.assigns.locked_middleware ->
-          working.middleware
-
-        present ->
-          Enum.reject(working.middleware, &(middleware_name(&1) == name))
-
-        true ->
-          working.middleware ++ [%{"name" => name}]
-      end
+      if present,
+        do: Enum.reject(working.middleware, &(middleware_name(&1) == name)),
+        else: working.middleware ++ [%{"name" => name}]
 
     {:noreply, put_working(socket, %{working | middleware: entries})}
   end
@@ -958,13 +946,11 @@ defmodule Atelier.Web.DraftEditLive do
               <input
                 type="checkbox"
                 checked={selected?(@working, contract.name)}
-                disabled={contract.locked}
                 phx-click="toggle_middleware"
                 phx-value-name={contract.name}
               />
               <span class="ab-mono">{contract.name}</span>
             </label>
-            <span :if={contract.locked} class="ab-pill err">always on</span>
             <span :if={contract.mutates_state} class="ab-pill warn">changes state</span>
             <span :if={contract.status != "ready"} class="ab-pill err">not implemented</span>
 

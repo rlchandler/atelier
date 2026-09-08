@@ -99,7 +99,7 @@ defmodule Atelier do
   `middleware/0`, `middleware_contract/1`, `middleware_versions/1`,
   `upsert_middleware/1`, `middleware_implemented?/1`,
   `middleware_implementation/1`, `unimplemented_middleware/1`,
-  `missing_locked_middleware/1`, `middleware_names/1`.
+  `middleware_names/1`.
 
   ### Chains
 
@@ -915,9 +915,6 @@ defmodule Atelier do
 
   @doc "Of this middleware list, the entries with no code behind them."
   defdelegate unimplemented_middleware(entries), to: Middleware, as: :unimplemented
-
-  @doc "The locked middleware this definition is missing."
-  defdelegate missing_locked_middleware(entries), to: Middleware, as: :missing_locked
 
   @doc "The names in a definition's middleware list."
   defdelegate middleware_names(entries), to: Middleware, as: :names

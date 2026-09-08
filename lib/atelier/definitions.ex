@@ -222,8 +222,9 @@ defmodule Atelier.Definitions do
   end
 
   # A copy keeps what makes the source behave and drops what names it; a blank
-  # one is the fields the form offers. Both get the locked middleware, because
-  # nothing new can be authored without it.
+  # one is the fields the form offers. Neither carries middleware it did not
+  # ask for: the capture middleware is the runtime's, added to every agent it
+  # builds, so there is nothing an author must be given up front.
   defp starting_definition(key, attrs, opts) do
     base =
       case Keyword.get(opts, :from) do
@@ -241,14 +242,11 @@ defmodule Atelier.Definitions do
       end
 
     with {:ok, definition} <- base do
-      missing = Atelier.Middleware.missing_locked(definition.middleware)
-
       {:ok,
        %{
          definition
          | name: blank_to_nil(attrs["name"]) || key,
-           description: blank_to_nil(attrs["description"]),
-           middleware: Enum.map(missing, &%{"name" => &1}) ++ definition.middleware
+           description: blank_to_nil(attrs["description"])
        }}
     end
   end

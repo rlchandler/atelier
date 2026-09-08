@@ -329,7 +329,33 @@ if Code.ensure_loaded?(Sagents.Agent) do
       # Appended rather than merged: a call site's middleware carries runtime
       # values a stored definition cannot hold, so there is nothing to merge it
       # with — and order matters, so it goes where the caller put it.
-      from_definition ++ Keyword.get(opts, :extra_middleware, [])
+      (from_definition ++ Keyword.get(opts, :extra_middleware, []))
+      |> ensure_capture(definition, opts)
+    end
+
+    # The trace is the library's to guarantee, not a caller's to remember.
+    # Every agent this builds is captured when the switch is on, whether or not
+    # whoever built it thought to ask — a new call site that forgets used to
+    # produce an agent that ran with no record of what it did, and nothing
+    # about it looked wrong.
+    #
+    # First in the list, so it sees state before anything else mutates it, and
+    # skipped when a caller supplied its own: a call site that knows which
+    # conversation this is can say so, and that entry is richer than one built
+    # from the options alone.
+    defp ensure_capture(entries, definition, opts) do
+      if Enum.any?(entries, &match?({Atelier.Middleware.Observability, _}, &1)) do
+        entries
+      else
+        capture_opts = Keyword.take(opts, [:kind | Atelier.Correlation.names()])
+
+        capture =
+          capture_opts
+          |> Atelier.Observability.middleware()
+          |> Enum.map(&identify(&1, definition, opts))
+
+        capture ++ entries
+      end
     end
 
     # The capture middleware a definition names knows nothing about which

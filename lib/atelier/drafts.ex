@@ -179,19 +179,8 @@ defmodule Atelier.Drafts do
     end
   end
 
-  # A new draft starts with the locked middleware present. Published versions
-  # written before contracts existed keep what they have — history is not
-  # rewritten — but nothing new can be authored without them, and adding them at
-  # the gate would mean refusing a draft for something the author never chose.
-  defp with_locked_middleware(definition) do
-    missing = Atelier.Middleware.missing_locked(definition.middleware)
-
-    %{definition | middleware: Enum.map(missing, &%{"name" => &1}) ++ definition.middleware}
-  end
-
   defp create_draft(agent, holder) do
     with {:ok, definition} <- definition(agent),
-         definition = with_locked_middleware(definition),
          {:ok, draft} <-
            Definitions.create_version(agent, definition,
              status: "draft",

@@ -19,16 +19,13 @@ defmodule Atelier.Middleware do
   so that it sees state before anything mutates it and sees the final state on
   the way out.
 
-  ## Locked entries
+  ## Nothing here is mandatory
 
-  A contract may be `locked`, meaning a published definition cannot omit it. That
-  is not paternalism about style — a definition that excludes the observability
-  middleware has removed the audit trail from the audit tool, permanently and
-  invisibly.
-
-  Per-run overrides are a different thing and are not bound by this: turning
-  something off to isolate a behaviour in your own experiment is your business,
-  it lasts one run, and it is recorded on the run.
+  A contract could once be *locked*, meaning a published definition could not
+  omit it, and it existed for one entry: the capture middleware. The runtime
+  adds that to every agent it builds now (`Atelier.Runtime.Sagents`), so a
+  definition cannot leave it out and there is nothing for a gate to protect.
+  What a definition names is what it chose.
 
   Internal. The public API is `Atelier`.
   """
@@ -109,23 +106,6 @@ defmodule Atelier.Middleware do
     entries
     |> names()
     |> Enum.reject(&implemented?/1)
-    |> Enum.sort()
-  end
-
-  @doc """
-  Locked contracts a definition leaves out.
-
-  Empty is the only publishable answer. A published definition that omits a
-  locked middleware is the failure this exists to prevent.
-  """
-  @spec missing_locked([map()]) :: [String.t()]
-  def missing_locked(entries) do
-    named = names(entries)
-
-    list()
-    |> Enum.filter(& &1.locked)
-    |> Enum.map(& &1.name)
-    |> Enum.reject(&(&1 in named))
     |> Enum.sort()
   end
 
