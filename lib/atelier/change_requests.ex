@@ -82,6 +82,40 @@ defmodule Atelier.ChangeRequests do
   @spec get(String.t()) :: ChangeRequest.t() | nil
   def get(id), do: repo().get(ChangeRequest, id)
 
+  @doc """
+  The status as it stands, which is not always the one stored.
+
+  A request approved and then edited is no longer approved — the approval
+  named a hash the candidate no longer has — but nothing writes that back,
+  because the edit happens in the draft editor and knows nothing about
+  requests. Every gate already reads the hashes; this is the same answer
+  for a screen, so a chip cannot say "approved" about something that
+  cannot publish.
+  """
+  @spec status(ChangeRequest.t()) :: String.t()
+  def status(%ChangeRequest{status: "approved"} = change_request) do
+    if approved?(change_request), do: "approved", else: "open"
+  end
+
+  def status(%ChangeRequest{status: status}), do: status
+
+  @doc """
+  The request still in play that proposes `version_id`, or nil.
+
+  What stops a draft being deleted out from under the request that proposed
+  it: the version row is the candidate, and deleting it leaves a request
+  that can never publish and cannot say why.
+  """
+  @spec open_for_version(String.t() | nil) :: ChangeRequest.t() | nil
+  def open_for_version(nil), do: nil
+
+  def open_for_version(version_id) do
+    ChangeRequest
+    |> from(where: [candidate_version_id: ^version_id])
+    |> repo().all()
+    |> Enum.find(&ChangeRequest.open?/1)
+  end
+
   @doc "The append-only trail for a request, oldest first."
   @spec events(ChangeRequest.t()) :: [ChangeRequestEvent.t()]
   def events(%ChangeRequest{id: id}) do

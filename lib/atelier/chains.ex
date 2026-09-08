@@ -392,7 +392,13 @@ defmodule Atelier.Chains do
   def save_draft(%ChainVersion{status: status}, _steps, %Actor{}),
     do: {:error, {:not_a_draft, status}}
 
-  @doc "Discard the open draft. The live version is untouched."
+  @doc """
+  Discard the open draft. The live version is untouched.
+
+  Refused while a change request proposes this draft, for the same reason an
+  agent's is: the request's candidate is this version row, and deleting it
+  leaves a request that can never publish and cannot say why.
+  """
   @spec discard_draft(Chain.t(), Actor.t()) :: {:ok, Chain.t()} | {:error, term()}
   def discard_draft(%Chain{} = chain, %Actor{} = actor) do
     cond do
@@ -401,6 +407,9 @@ defmodule Atelier.Chains do
 
       is_nil(chain.draft_version_id) ->
         {:ok, chain}
+
+      change_request = Atelier.ChangeRequests.open_for_version(chain.draft_version_id) ->
+        {:error, {:proposed, change_request.id}}
 
       true ->
         repo().delete_all(from(v in ChainVersion, where: v.id == ^chain.draft_version_id))

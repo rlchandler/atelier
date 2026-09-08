@@ -357,6 +357,9 @@ defmodule Atelier do
   @doc "Whether a change request has a live approval."
   defdelegate approved?(change_request), to: ChangeRequests
 
+  @doc "A change request's status as it stands, which is not always the one stored."
+  defdelegate change_request_status(change_request), to: ChangeRequests, as: :status
+
   @doc "The approval events on a change request."
   defdelegate approvals(change_request), to: ChangeRequests
 

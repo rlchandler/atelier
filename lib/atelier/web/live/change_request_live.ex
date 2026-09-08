@@ -379,8 +379,14 @@ defmodule Atelier.Web.ChangeRequestLive do
           <tbody>
             <tr :for={request <- @requests}>
               <td><span class="ab-clamp" title={request.title}>{request.title}</span></td>
+              <%!-- The status as it stands: an approved request whose
+                    candidate has since moved is not approved any more, and a
+                    chip that says otherwise is a chip about something that
+                    cannot publish. --%>
               <td>
-                <span class={"ab-pill #{status_class(request.status)}"}>{request.status}</span>
+                <span class={"ab-pill #{status_class(ChangeRequests.status(request))}"}>
+                  {ChangeRequests.status(request)}
+                </span>
                 <span :if={request.break_glass} class="ab-pill err">break-glass</span>
               </td>
               <td class="ab-mono">
@@ -551,6 +557,10 @@ defmodule Atelier.Web.ChangeRequestLive do
 
           <p :if={@stale_approvals != []} class="ab-pill warn">
             {length(@stale_approvals)} approval(s) no longer apply — the candidate changed after them.
+          </p>
+          <p :if={@stale_approvals != [] and @selected.status == "approved"} class="ab-desc" style="padding-left:0">
+            It was approved, and then the draft was edited. Approving again is
+            what makes the approval about what would actually ship.
           </p>
 
           <%!-- A settled request: what happened, and nothing to click. --%>

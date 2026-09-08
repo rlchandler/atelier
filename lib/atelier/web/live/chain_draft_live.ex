@@ -224,6 +224,12 @@ defmodule Atelier.Web.ChainDraftLive do
 
   defp explain(:forbidden), do: "you do not have permission to draft"
   defp explain(:no_active_version), do: "this chain has nothing published to draft from"
+
+  defp explain({:proposed, _id}),
+    do:
+      "a change request proposes this draft — withdraw it first, or discarding " <>
+        "would leave the request proposing something that no longer exists"
+
   defp explain(:no_draft), do: "there is no draft to propose"
   defp explain(%Ecto.Changeset{} = changeset), do: changeset_text(changeset)
   defp explain({:not_a_draft, status}), do: "that version is #{status}, not a draft"

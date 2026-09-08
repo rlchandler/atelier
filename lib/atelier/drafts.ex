@@ -143,13 +143,25 @@ defmodule Atelier.Drafts do
     end
   end
 
-  @doc "Discard the open draft. The live version is untouched."
+  @doc """
+  Discard the open draft. The live version is untouched.
+
+  Refused while a change request proposes this draft: the request's
+  candidate *is* this version row, so deleting it leaves a request that can
+  never publish and cannot say why. Withdraw the request first, which is a
+  decision somebody should make on purpose.
+  """
   @spec discard(Agent.t(), Actor.t()) :: {:ok, Agent.t()} | {:error, term()}
   def discard(%Agent{} = agent, %Actor{} = actor) do
-    if Actor.can?(actor, :draft) do
-      do_discard(agent)
-    else
-      {:error, :forbidden}
+    cond do
+      not Actor.can?(actor, :draft) ->
+        {:error, :forbidden}
+
+      change_request = Atelier.ChangeRequests.open_for_version(agent.draft_version_id) ->
+        {:error, {:proposed, change_request.id}}
+
+      true ->
+        do_discard(agent)
     end
   end
 

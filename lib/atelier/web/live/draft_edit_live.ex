@@ -307,6 +307,14 @@ defmodule Atelier.Web.DraftEditLive do
       {:ok, agent} ->
         {:noreply, socket |> load(agent) |> assign(flash_note: "Draft discarded.")}
 
+      {:error, {:proposed, _id}} ->
+        {:noreply,
+         assign(socket,
+           flash_note:
+             "A change request proposes this draft. Withdraw it first — discarding " <>
+               "would leave the request proposing something that no longer exists."
+         )}
+
       {:error, :forbidden} ->
         {:noreply, assign(socket, flash_note: @forbidden_note)}
     end
