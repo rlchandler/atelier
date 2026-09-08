@@ -11,6 +11,11 @@ defmodule Atelier.Web.ChangeRequestLive do
   button. A button that does nothing teaches people to click it twice; a list of
   reasons tells them what to do.
 
+  The buttons are contextual for the same reason: Approve is there for
+  someone who may approve this request and has not, Publish once nothing
+  blocks it, Break Glass only while an approval is what is missing, and
+  nothing at all once the request is published or withdrawn.
+
   Internal. The public API is `Atelier`.
   """
 
@@ -18,6 +23,7 @@ defmodule Atelier.Web.ChangeRequestLive do
 
   import Atelier.Web.Layouts
 
+  alias Atelier.Actor
   alias Atelier.Actors
   alias Atelier.ChangeRequests
   alias Atelier.Chains
@@ -49,6 +55,7 @@ defmodule Atelier.Web.ChangeRequestLive do
        actor: BuilderRouter.actor_from_session(session),
        flash_note: nil,
        break_glass_open: false,
+       request_changes_open: false,
        page_title: "Change Requests · #{key}"
      )
      |> load(params)
@@ -92,18 +99,75 @@ defmodule Atelier.Web.ChangeRequestLive do
   defp selected_request([], _params), do: nil
 
   defp assign_review(%{assigns: %{selected: nil}} = socket) do
-    assign(socket, diff: nil, blockers: [], events: [], radius: nil, required_cases: [])
+    assign(socket,
+      diff: nil,
+      blockers: [],
+      events: [],
+      radius: nil,
+      required_cases: [],
+      actions: %{}
+    )
   end
 
   defp assign_review(%{assigns: %{selected: cr, actor: actor, subject: subject}} = socket) do
+    blockers = ChangeRequests.blockers(cr, actor)
+
     assign(socket,
       diff: ChangeRequests.review_diff(cr),
-      blockers: ChangeRequests.blockers(cr, actor),
+      blockers: blockers,
       events: ChangeRequests.events(cr),
       radius: ChangeRequests.blast_radius(cr),
       required_cases: Tests.blocking(subject),
-      stale_approvals: ChangeRequests.stale_approvals(cr)
+      stale_approvals: ChangeRequests.stale_approvals(cr),
+      actions: actions(cr, actor, blockers)
     )
+  end
+
+  # Which buttons make sense for this person, on this request, right now.
+  # The library still enforces every rule on the click; this only decides
+  # what is worth offering.
+  defp actions(cr, actor, blockers) do
+    live? = cr.status in ["open", "approved"]
+    author? = actor.id == cr.author_id
+    may_approve? = Actor.identified?(actor) and Actor.can?(actor, :approve)
+    may_publish? = Actor.can?(actor, :publish)
+    approved_by_me? = Enum.any?(ChangeRequests.approvals(cr), &(&1.actor_id == actor.id))
+
+    %{
+      # Mirrors `ChangeRequests.approve/3`, including the development switch
+      # that lets one person drive a change end to end.
+      approve?:
+        live? and may_approve? and not approved_by_me? and
+          (not author? or Application.get_env(:atelier, :allow_self_approval, false)),
+      approved_by_me?: live? and approved_by_me?,
+      publish?: live? and may_publish? and blockers == [],
+      # Break glass exists for an approval that cannot be had, not for a
+      # failing test or a stale base — those have their own fixes.
+      break_glass?: live? and may_publish? and :not_approved in blockers,
+      request_changes?: live? and may_approve? and not author?,
+      withdraw?: live? and (author? or may_approve?),
+      # Why there is no Approve, for the person looking for it.
+      approve_note:
+        cond do
+          not live? ->
+            nil
+
+          approved_by_me? ->
+            nil
+
+          author? and not Application.get_env(:atelier, :allow_self_approval, false) ->
+            "You opened this — somebody else has to approve it."
+
+          not Actor.identified?(actor) ->
+            "Sign in to approve; a shared secret is not a person."
+
+          not Actor.can?(actor, :approve) ->
+            "Approving takes someone on the approver list."
+
+          true ->
+            nil
+        end
+    }
   end
 
   @impl true
@@ -136,8 +200,36 @@ defmodule Atelier.Web.ChangeRequestLive do
     end
   end
 
+  def handle_event("withdraw", %{"id" => id}, socket) do
+    request = Enum.find(socket.assigns.requests, &(&1.id == id))
+
+    case ChangeRequests.withdraw(request, socket.assigns.actor) do
+      {:ok, _} -> {:noreply, socket |> load(%{"id" => id}) |> assign(flash_note: "Withdrawn.")}
+      {:error, reason} -> {:noreply, assign(socket, flash_note: explain(reason))}
+    end
+  end
+
+  def handle_event("request_changes", %{"comment" => comment}, socket) do
+    request = socket.assigns.selected
+
+    case ChangeRequests.request_changes(request, socket.assigns.actor, comment) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> load(%{"id" => request.id})
+         |> assign(flash_note: "Sent back to the author. It reopens when they propose again.")}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, flash_note: explain(reason))}
+    end
+  end
+
   def handle_event("toggle_break_glass", _params, socket) do
     {:noreply, assign(socket, break_glass_open: not socket.assigns.break_glass_open)}
+  end
+
+  def handle_event("toggle_request_changes", _params, socket) do
+    {:noreply, assign(socket, request_changes_open: not socket.assigns.request_changes_open)}
   end
 
   def handle_event("break_glass", %{"reason" => reason}, socket) do
@@ -363,20 +455,57 @@ defmodule Atelier.Web.ChangeRequestLive do
             {length(@stale_approvals)} approval(s) no longer apply — the candidate changed after them.
           </p>
 
-          <p :if={@blockers == []}>
-            Nothing is blocking this.
+          <%!-- A settled request: what happened, and nothing to click. --%>
+          <p :if={@selected.status == "published"}>
+            <span class="ab-pill ok">published</span>
+            by <span class="ab-mono">{Actors.label(@selected.published_by)}</span>
+            <span :if={@selected.published_at} class="ab-mono ab-desc">
+              {Calendar.strftime(@selected.published_at, "%Y-%m-%d %H:%M")}
+            </span>
           </p>
-          <ul :if={@blockers != []}>
-            <li :for={blocker <- @blockers}>{explain(blocker)}</li>
-          </ul>
+          <p :if={@selected.status in ["withdrawn", "rejected"]} class="ab-empty">
+            This request was {@selected.status}. Nothing more happens to it.
+          </p>
+          <p :if={@selected.status == "draft"} class="ab-empty">
+            Changes were requested. The author edits the draft and proposes again.
+          </p>
 
-          <div class="ab-row">
-            <button phx-click="approve" phx-value-id={@selected.id} class="ab-primary">
-              Approve
-            </button>
-            <button phx-click="publish" phx-value-id={@selected.id}>Publish</button>
-            <button phx-click="toggle_break_glass" class="ab-danger">Break Glass</button>
-          </div>
+          <%= if @selected.status in ["open", "approved"] do %>
+            <p :if={@blockers == []}>
+              Nothing is blocking this.
+            </p>
+            <ul :if={@blockers != []}>
+              <li :for={blocker <- @blockers}>{explain(blocker)}</li>
+            </ul>
+            <p :if={@actions.approve_note} class="ab-desc" style="padding-left:0">{@actions.approve_note}</p>
+            <p :if={@actions.approved_by_me?}><span class="ab-pill ok">you approved this</span></p>
+
+            <div class="ab-row">
+              <button :if={@actions.approve?} phx-click="approve" phx-value-id={@selected.id} class="ab-primary">
+                Approve
+              </button>
+              <button :if={@actions.publish?} phx-click="publish" phx-value-id={@selected.id} class="ab-primary">
+                Publish
+              </button>
+              <button :if={@actions.request_changes?} phx-click="toggle_request_changes">
+                Request Changes
+              </button>
+              <button :if={@actions.withdraw?} phx-click="withdraw" phx-value-id={@selected.id}>
+                Withdraw
+              </button>
+              <button :if={@actions.break_glass?} phx-click="toggle_break_glass" class="ab-danger">
+                Break Glass
+              </button>
+            </div>
+          <% end %>
+
+          <form :if={@request_changes_open} phx-submit="request_changes" style="margin-top:.9rem">
+            <p>Sends the request back to its author with what to change.</p>
+            <span class="ab-row">
+              <input name="comment" placeholder="What needs to change" required style="width:26rem" />
+              <button type="submit">Send Back</button>
+            </span>
+          </form>
 
           <form :if={@break_glass_open} phx-submit="break_glass" style="margin-top:.9rem">
             <p>
