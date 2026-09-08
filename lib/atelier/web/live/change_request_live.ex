@@ -474,11 +474,11 @@ defmodule Atelier.Web.ChangeRequestLive do
                 +{@prompt_diff.summary.added} &minus;{@prompt_diff.summary.removed} lines
               </span>
             </div>
+            <%!-- One interpolation per line and no whitespace around it: the
+                  block is `pre-wrap`, so markup laid out over several lines
+                  would print its own indentation. --%>
             <div class="ab-diff">
-              <div :for={{op, line} <- @prompt_diff.ops} class={"ab-diff-" <> to_string(op)}>
-                <span :if={op == :skip} class="ab-desc">⋯ {line} unchanged lines</span>
-                <span :if={op != :skip}>{marker(op)}{line}</span>
-              </div>
+              <div :for={{op, line} <- @prompt_diff.ops} class={"ab-diff-" <> to_string(op)}>{diff_line(op, line)}</div>
             </div>
             <details class="ab-var">
               <summary>Full prompt as proposed</summary>
@@ -684,6 +684,9 @@ defmodule Atelier.Web.ChangeRequestLive do
       _ -> inspect(value, pretty: true)
     end
   end
+
+  defp diff_line(:skip, count), do: "⋯ #{count} unchanged lines"
+  defp diff_line(op, line), do: marker(op) <> line
 
   defp marker(:eq), do: "  "
   defp marker(:del), do: "- "
