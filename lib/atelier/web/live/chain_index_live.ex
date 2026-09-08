@@ -100,6 +100,7 @@ defmodule Atelier.Web.ChainIndexLive do
     ~H"""
     <.shell title="Chains" subtitle="Pipelines that pin a version per step." prefix={@prefix} active={:chains}>
       <:actions>
+        <a href={Paths.chain_traces(@prefix)} class="ab-button">Traces</a>
         <button :if={@may_draft?} phx-click="toggle_create" class="ab-primary">New chain</button>
       </:actions>
 

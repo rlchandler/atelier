@@ -75,7 +75,11 @@ defmodule Atelier.Web.Router do
           live("/traces/:id", Atelier.Web.TraceShowLive, :show)
 
           live("/chains", Atelier.Web.ChainIndexLive, :index)
+          # Before `/chains/:chain_key`, which would otherwise claim it.
+          live("/chains/traces", Atelier.Web.ChainTracesLive, :index)
           live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
+          live("/chains/:chain_key/traces", Atelier.Web.ChainTracesLive, :chain)
+          live("/chains/:chain_key/traces/:run_id", Atelier.Web.ChainTracesLive, :run)
           # The draft, on its own screen, the way an agent's is.
           live("/chains/:chain_key/draft", Atelier.Web.ChainDraftLive, :draft)
           # A chain ships the way an agent does: through a change request.

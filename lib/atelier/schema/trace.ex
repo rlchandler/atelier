@@ -53,6 +53,12 @@ defmodule Atelier.Schema.Trace do
     field(:parent_trace_id, :binary_id)
     field(:delegation_call_id, :string)
 
+    # A chain step's trace: the run it belongs to, and which step it was.
+    field(:chain_run_id, :binary_id)
+    field(:step_run_id, :binary_id)
+    field(:step_position, :integer)
+    field(:step_name, :string)
+
     for %{name: name, field_type: type} <- @correlation do
       field(name, type)
     end
@@ -82,7 +88,11 @@ defmodule Atelier.Schema.Trace do
               :final_state,
               :delegated,
               :parent_trace_id,
-              :delegation_call_id
+              :delegation_call_id,
+              :chain_run_id,
+              :step_run_id,
+              :step_position,
+              :step_name
             ] ++ Enum.map(@correlation, & &1.name)
 
   @doc false

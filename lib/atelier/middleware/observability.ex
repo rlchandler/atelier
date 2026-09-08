@@ -59,7 +59,11 @@ if Code.ensure_loaded?(Sagents.Agent) do
          agent_key: Keyword.get(opts, :agent_key),
          agent_version_id: Keyword.get(opts, :agent_version_id),
          kind: to_string(Keyword.get(opts, :kind, "default")),
-         mode: Keyword.get(opts, :mode, :server)
+         mode: Keyword.get(opts, :mode, :server),
+         chain_run_id: Keyword.get(opts, :chain_run_id),
+         step_run_id: Keyword.get(opts, :step_run_id),
+         step_position: Keyword.get(opts, :step_position),
+         step_name: Keyword.get(opts, :step_name)
        })}
     end
 
@@ -235,7 +239,11 @@ if Code.ensure_loaded?(Sagents.Agent) do
           agent_key: config.agent_key,
           agent_version_id: config.agent_version_id,
           kind: config.kind,
-          delegated: delegated?
+          delegated: delegated?,
+          chain_run_id: config[:chain_run_id],
+          step_run_id: config[:step_run_id],
+          step_position: config[:step_position],
+          step_name: config[:step_name]
         })
 
       emit(config, "trace_started", %{

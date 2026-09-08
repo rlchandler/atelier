@@ -109,6 +109,15 @@ defmodule Atelier.Traces do
     |> repo().all()
   end
 
+  @doc "A chain run's step traces, in the order they started."
+  @spec for_chain_run(String.t()) :: [Trace.t()]
+  def for_chain_run(chain_run_id) when is_binary(chain_run_id) do
+    Trace
+    |> where([t], t.chain_run_id == ^chain_run_id)
+    |> order_by([t], asc: t.started_at, asc: t.inserted_at)
+    |> repo().all()
+  end
+
   @doc "Every agent key a trace has been recorded under, sorted."
   @spec agent_keys() :: [String.t()]
   def agent_keys do
@@ -354,6 +363,10 @@ defmodule Atelier.Traces do
       parent_trace_id: cast_id(meta["parent_trace_id"]),
       delegation_call_id: meta["delegation_call_id"],
       delegated: meta["delegated"] == true,
+      chain_run_id: cast_id(meta["chain_run_id"]),
+      step_run_id: cast_id(meta["step_run_id"]),
+      step_position: meta["step_position"],
+      step_name: meta["step_name"],
       # An interaction is the best source of the model; a call that failed
       # before any response produced none, so an error event carrying the model
       # it was calling is the fallback that keeps a failed trace able to name a

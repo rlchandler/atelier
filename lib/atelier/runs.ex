@@ -73,6 +73,29 @@ defmodule Atelier.Runs do
     repo().all(query)
   end
 
+  @doc """
+  Chain runs, newest first, across every chain or for one (`:chain_id`).
+
+  Options: `:chain_id`, `:limit` (default 100).
+  """
+  @spec chain_runs(keyword()) :: [Run.t()]
+  def chain_runs(opts \\ []) do
+    query =
+      from(r in Run,
+        where: r.subject == "chain" and is_nil(r.step_position),
+        order_by: [desc: r.inserted_at],
+        limit: ^Keyword.get(opts, :limit, 100)
+      )
+
+    query =
+      case Keyword.get(opts, :chain_id) do
+        nil -> query
+        id -> from(r in query, where: r.chain_id == ^id)
+      end
+
+    repo().all(query)
+  end
+
   @doc "One run by id, or nil."
   @spec get(String.t()) :: Run.t() | nil
   def get(id), do: repo().get(Run, id)
@@ -109,11 +132,17 @@ defmodule Atelier.Runs do
     subject = Subject.from(subject_or_id)
     {fixture_id, input} = resolve_input(fixture_or_input)
 
+    # The id is decided here rather than by the insert, so the trace the
+    # runtime captures can name the run that produced it.
+    run_id = Ecto.UUID.generate()
+    opts = Keyword.put(opts, :step_run_id, run_id)
+
     base =
       subject
       |> Subject.columns()
       |> Map.merge(target_attrs(opts))
       |> Map.merge(%{
+        id: run_id,
         version_id: Keyword.get(opts, :version_id),
         definition_hash: Definition.content_hash(definition),
         fixture_id: fixture_id,
@@ -433,8 +462,8 @@ defmodule Atelier.Runs do
   # Insert a run row directly. For the tool and chain runners, which produce a
   # result without going through a chat model.
   def insert(attrs) do
-    %Run{}
-    |> Run.changeset(attrs)
+    %Run{id: attrs[:id]}
+    |> Run.changeset(Map.delete(attrs, :id))
     |> repo().insert()
   end
 

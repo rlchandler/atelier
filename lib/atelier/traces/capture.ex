@@ -80,6 +80,10 @@ defmodule Atelier.Traces.Capture do
       "delegated" => meta[:delegated] == true,
       "parent_trace_id" => meta[:parent_trace_id],
       "delegation_call_id" => meta[:delegation_call_id],
+      "chain_run_id" => stringify_id(meta[:chain_run_id]),
+      "step_run_id" => stringify_id(meta[:step_run_id]),
+      "step_position" => meta[:step_position],
+      "step_name" => meta[:step_name],
       "model" => meta[:model],
       "provider" => meta[:provider]
     })

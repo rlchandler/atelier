@@ -287,6 +287,9 @@ defmodule Atelier.Web.Layouts do
             <a :for={{label, segment, id} <- testing_nav()} href={Paths.testing(@prefix, @kind, @key, [segment])} class={nav_class(@active, id)}>
               {label}
             </a>
+            <a :if={@kind == :chain} href={Paths.chain_traces(@prefix, @key)} class={nav_class(@active, :chain_traces)}>
+              Traces
+            </a>
           </div>
         </div>
         <%!-- A chain publishes through a change request, like an agent; a

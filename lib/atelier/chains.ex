@@ -45,6 +45,11 @@ defmodule Atelier.Chains do
   @spec get(String.t()) :: Chain.t() | nil
   def get(key) when is_binary(key), do: repo().get_by(Chain, key: key)
 
+  @doc "One chain version by id, or nil."
+  @spec version(String.t() | nil) :: ChainVersion.t() | nil
+  def version(nil), do: nil
+  def version(id) when is_binary(id), do: repo().get(ChainVersion, id)
+
   @doc "Every version of a chain, newest first."
   @spec versions(Chain.t() | String.t()) :: [ChainVersion.t()]
   def versions(%Chain{id: id}), do: versions_by_id(id)

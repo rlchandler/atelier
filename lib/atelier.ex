@@ -972,6 +972,12 @@ defmodule Atelier do
   @doc "Discard a chain's open draft."
   defdelegate discard_chain_draft(chain, actor), to: Chains, as: :discard_draft
 
+  @doc "Chain runs, newest first, across every chain or for one (`chain_id:`)."
+  defdelegate chain_runs(opts \\ []), to: Atelier.Runs, as: :chain_runs
+
+  @doc "A chain run's step traces, in the order they started."
+  defdelegate chain_run_traces(chain_run_id), to: Atelier.Traces, as: :for_chain_run
+
   @doc "Change requests for a subject — an agent or a chain — newest first."
   defdelegate change_requests_for(subject, opts \\ []), to: ChangeRequests, as: :list_for
 

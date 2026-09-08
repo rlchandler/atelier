@@ -343,7 +343,13 @@ if Code.ensure_loaded?(Sagents.Agent) do
          agent_key: definition.agent_key,
          agent_version_id: Keyword.get(opts, :version_id),
          kind: Keyword.get(opts, :kind, "atelier:#{Keyword.get(opts, :mode, :replay)}"),
-         mode: :execute
+         mode: :execute,
+         # A chain step's trace names its run and step, so a chain run can
+         # be followed trace by trace.
+         chain_run_id: Keyword.get(opts, :chain_run_id),
+         step_run_id: Keyword.get(opts, :step_run_id),
+         step_position: Keyword.get(opts, :step_position),
+         step_name: Keyword.get(opts, :step_name)
        )}
     end
 
