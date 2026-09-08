@@ -449,7 +449,29 @@ defmodule Atelier.Web.DraftEditLive do
     {:noreply, assign(socket, proposing?: not socket.assigns.proposing?, flash_note: nil)}
   end
 
+  # What a request proposes is the draft as saved, and what the person — or
+  # the assistant — has been editing is the working copy on this page. It is
+  # saved first: a request that proposed the draft as it stood before the
+  # edits proposed nothing, and said so only on the review screen.
   def handle_event("propose", %{"title" => title}, socket) do
+    with {:ok, socket} <- save_working(socket) do
+      propose(socket, title)
+    else
+      {:error, note} -> {:noreply, assign(socket, flash_note: note)}
+    end
+  end
+
+  defp save_working(%{assigns: %{draft: nil}}), do: {:error, "Open a draft before proposing."}
+
+  defp save_working(socket) do
+    case Drafts.update(socket.assigns.draft, socket.assigns.working, socket.assigns.actor) do
+      {:ok, _draft} -> {:ok, socket}
+      {:error, :forbidden} -> {:error, @forbidden_note}
+      {:error, reason} -> {:error, "Could not save the draft: #{inspect(reason)}"}
+    end
+  end
+
+  defp propose(socket, title) do
     agent = Definitions.get_agent_by_key(socket.assigns.agent.key)
 
     case ChangeRequests.open(agent, socket.assigns.actor, %{title: title}) do
@@ -468,7 +490,9 @@ defmodule Atelier.Web.DraftEditLive do
         end
 
         {:noreply,
-         assign(socket,
+         socket
+         |> load(agent)
+         |> assign(
            proposing?: false,
            modal: nil,
            flash_note: "Opened a change request. Somebody else has to approve it before it ships."
@@ -665,7 +689,8 @@ defmodule Atelier.Web.DraftEditLive do
         <h2>Open a change request</h2>
         <p>
           Publishing goes through a change request, and somebody other than you has
-          to approve it. There is no direct publish, deliberately.
+          to approve it. There is no direct publish, deliberately. Your edits are
+          saved into the draft as the request opens.
         </p>
         <form phx-submit="propose" class="ab-row">
           <input name="title" placeholder="What this change does" value={assigns[:proposal_title]} required />
