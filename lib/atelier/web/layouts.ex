@@ -769,6 +769,10 @@ defmodule Atelier.Web.Layouts do
       overflow-x: auto; }
     .ab-diff > div { padding: 0 .7rem; }
     .ab-diff-eq { color: var(--ab-ink-2); }
+    /* The unchanged stretch a diff skipped over: a rule, not a line of text. */
+    .ab-diff-skip { border-top: 1px dashed var(--ab-line-2);
+      border-bottom: 1px dashed var(--ab-line-2); margin: .3rem 0; }
+    .ab-diff-skip .ab-desc { padding-left: 0; font-size: .72rem; }
     .ab-diff-del { color: var(--ab-err); background: rgba(164,68,47,.1); }
     .ab-diff-ins { color: var(--ab-accent-3); background: rgba(70,104,92,.14); }
     /* Two side-by-side sections inside one card — live version beside the model,

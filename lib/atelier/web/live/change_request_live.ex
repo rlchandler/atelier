@@ -136,7 +136,7 @@ defmodule Atelier.Web.ChangeRequestLive do
   # surroundings.
   defp prompt_diff(%{"system_prompt" => %{"to" => to} = change}) when is_binary(to) do
     ops = TextDiff.lines(change["from"] || "", to)
-    %{ops: ops, summary: TextDiff.summary(ops)}
+    %{ops: TextDiff.hunks(ops), summary: TextDiff.summary(ops)}
   end
 
   defp prompt_diff(_diff), do: nil
@@ -475,7 +475,10 @@ defmodule Atelier.Web.ChangeRequestLive do
               </span>
             </div>
             <div class="ab-diff">
-              <div :for={{op, line} <- @prompt_diff.ops} class={"ab-diff-" <> to_string(op)}>{marker(op)}{line}</div>
+              <div :for={{op, line} <- @prompt_diff.ops} class={"ab-diff-" <> to_string(op)}>
+                <span :if={op == :skip} class="ab-desc">⋯ {line} unchanged lines</span>
+                <span :if={op != :skip}>{marker(op)}{line}</span>
+              </div>
             </div>
             <details class="ab-var">
               <summary>Full prompt as proposed</summary>

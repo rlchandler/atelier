@@ -23,6 +23,9 @@ defmodule Atelier.TextDiff do
   @typedoc "`:eq` unchanged, `:del` only in the first, `:ins` only in the second."
   @type op :: {:eq | :del | :ins, String.t()}
 
+  @typedoc "An op, or `{:skip, n}` standing for `n` unchanged lines nobody needs to read."
+  @type hunk_op :: op() | {:skip, pos_integer()}
+
   @doc """
   Compare two strings line by line.
 
@@ -44,6 +47,47 @@ defmodule Atelier.TextDiff do
   @doc "Whether two texts differ at all."
   @spec changed?(String.t() | nil, String.t() | nil) :: boolean()
   def changed?(before_text, after_text), do: split(before_text) != split(after_text)
+
+  @doc """
+  The same ops with long runs of unchanged lines collapsed.
+
+  A change of four lines inside a two-hundred-line prompt is a change of
+  four lines; showing the other hundred and ninety-six buries it. Each run
+  of unchanged lines longer than `2 * context` becomes a `{:skip, n}`, with
+  `context` lines kept either side so a change still reads in place.
+
+  Ops that are entirely unchanged collapse to nothing, because there is
+  nothing to show.
+  """
+  @spec hunks([op()], non_neg_integer()) :: [hunk_op()]
+  def hunks(ops, context \\ 3) do
+    chunks = Enum.chunk_by(ops, &(elem(&1, 0) == :eq))
+    last = length(chunks) - 1
+
+    chunks
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {chunk, index} ->
+      if match?([{:eq, _} | _], chunk),
+        do: collapse(chunk, context, index == 0, index == last),
+        else: chunk
+    end)
+  end
+
+  # A leading or trailing run of unchanged lines has only one side facing a
+  # change, so it keeps context on that side alone.
+  defp collapse(chunk, context, first?, last?) do
+    keep_before = if first?, do: 0, else: context
+    keep_after = if last?, do: 0, else: context
+    count = length(chunk)
+
+    if count <= keep_before + keep_after + 1 do
+      chunk
+    else
+      Enum.take(chunk, keep_before) ++
+        [{:skip, count - keep_before - keep_after}] ++
+        Enum.take(chunk, -keep_after)
+    end
+  end
 
   @doc "Counts of added and removed lines, for a summary line."
   @spec summary([op()]) :: %{added: non_neg_integer(), removed: non_neg_integer()}

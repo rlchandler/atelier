@@ -53,4 +53,36 @@ defmodule Atelier.TextDiffTest do
     assert {:del, "body"} in ops
     assert {:ins, "new body"} in ops
   end
+
+  describe "hunks/2" do
+    test "collapses the unchanged stretches a reader would scroll past" do
+      before_text = Enum.map_join(1..30, "\n", &"line #{&1}")
+      after_text = String.replace(before_text, "line 15", "CHANGED")
+
+      hunks = before_text |> TextDiff.lines(after_text) |> TextDiff.hunks(2)
+
+      # The change, its context, and one marker standing for each stretch
+      # either side of it.
+      assert {:del, "line 15"} in hunks
+      assert {:ins, "CHANGED"} in hunks
+      assert {:eq, "line 13"} in hunks
+      assert {:eq, "line 17"} in hunks
+      refute {:eq, "line 1"} in hunks
+      refute {:eq, "line 30"} in hunks
+      assert [{:skip, 12}, {:skip, 13}] = Enum.filter(hunks, &match?({:skip, _}, &1))
+    end
+
+    test "a short stretch is left alone — collapsing it would save nothing" do
+      hunks = TextDiff.lines("a\nb\nc", "a\nB\nc") |> TextDiff.hunks(2)
+
+      refute Enum.any?(hunks, &match?({:skip, _}, &1))
+      assert {:eq, "a"} in hunks and {:eq, "c"} in hunks
+    end
+
+    test "an unchanged text collapses to nothing, because there is nothing to show" do
+      text = Enum.map_join(1..20, "\n", &"line #{&1}")
+
+      assert [{:skip, 20}] = text |> TextDiff.lines(text) |> TextDiff.hunks(2)
+    end
+  end
 end
