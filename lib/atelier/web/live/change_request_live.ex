@@ -29,8 +29,10 @@ defmodule Atelier.Web.ChangeRequestLive do
   alias Atelier.Chains
   alias Atelier.Definitions
   alias Atelier.Publish
+  alias Atelier.Schema.ChangeRequest
   alias Atelier.Subject
   alias Atelier.Tests
+  alias Atelier.TextDiff
   alias Atelier.Web.Paths
   alias Atelier.Web.Router, as: BuilderRouter
 
@@ -111,9 +113,11 @@ defmodule Atelier.Web.ChangeRequestLive do
 
   defp assign_review(%{assigns: %{selected: cr, actor: actor, subject: subject}} = socket) do
     blockers = ChangeRequests.blockers(cr, actor)
+    diff = ChangeRequests.review_diff(cr)
 
     assign(socket,
-      diff: ChangeRequests.review_diff(cr),
+      diff: diff,
+      prompt_diff: prompt_diff(diff),
       blockers: blockers,
       events: ChangeRequests.events(cr),
       radius: ChangeRequests.blast_radius(cr),
@@ -122,6 +126,16 @@ defmodule Atelier.Web.ChangeRequestLive do
       actions: actions(cr, actor, blockers)
     )
   end
+
+  # The prompt as a line diff, which is what a reviewer reads; the whole
+  # prompt is there behind a disclosure for when the lines need their
+  # surroundings.
+  defp prompt_diff(%{"system_prompt" => %{"to" => to} = change}) when is_binary(to) do
+    ops = TextDiff.lines(change["from"] || "", to)
+    %{ops: ops, summary: TextDiff.summary(ops)}
+  end
+
+  defp prompt_diff(_diff), do: nil
 
   # Which buttons make sense for this person, on this request, right now.
   # The library still enforces every rule on the click; this only decides
@@ -372,7 +386,11 @@ defmodule Atelier.Web.ChangeRequestLive do
               </td>
               <td>
                 <button phx-click="select" phx-value-id={request.id}>
-                  {if @selected && @selected.id == request.id, do: "Selected", else: "Review"}
+                  {cond do
+                    @selected && @selected.id == request.id -> "Selected"
+                    ChangeRequest.open?(request) -> "Review"
+                    true -> "View"
+                  end}
                 </button>
               </td>
             </tr>
@@ -390,7 +408,28 @@ defmodule Atelier.Web.ChangeRequestLive do
           <ul :if={@diff && !@diff["identical"]} class="ab-mono">
             <li :for={label <- @diff["changed"]}>{label}</li>
           </ul>
-          <pre :if={@diff && @diff["system_prompt"]}>{@diff["system_prompt"]["to"]}</pre>
+
+          <%!-- The prompt: what moved, line by line, with the whole thing
+                behind a disclosure for when a line needs its surroundings. --%>
+          <div :if={@prompt_diff} class="ab-var">
+            <div class="ab-item-head">
+              <span class="ab-facet-label">System prompt</span>
+              <span class="ab-mono ab-desc">
+                +{@prompt_diff.summary.added} &minus;{@prompt_diff.summary.removed} lines
+              </span>
+            </div>
+            <div class="ab-diff">
+              <div :for={{op, line} <- @prompt_diff.ops} class={"ab-diff-" <> to_string(op)}>{marker(op)}{line}</div>
+            </div>
+            <details class="ab-var">
+              <summary>Full prompt as proposed</summary>
+              <pre>{@diff["system_prompt"]["to"]}</pre>
+            </details>
+            <details :if={@diff["system_prompt"]["from"]} class="ab-var">
+              <summary>Full prompt as live</summary>
+              <pre>{@diff["system_prompt"]["from"]}</pre>
+            </details>
+          </div>
 
           <%!-- A chain's candidate, as it would run: the whole arrangement,
                 since a reviewer approves an order and a set of hand-offs. --%>
@@ -533,6 +572,10 @@ defmodule Atelier.Web.ChangeRequestLive do
     </.shell>
     """
   end
+
+  defp marker(:eq), do: "  "
+  defp marker(:del), do: "- "
+  defp marker(:ins), do: "+ "
 
   defp status_class("published"), do: "ok"
   defp status_class("approved"), do: "ok"
