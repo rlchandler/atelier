@@ -30,7 +30,7 @@ defmodule Atelier.Migration do
   use Ecto.Migration
 
   @initial_version 1
-  @current_version 21
+  @current_version 22
 
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
@@ -85,6 +85,108 @@ defmodule Atelier.Migration do
   rescue
     _ -> []
   end
+
+  @doc """
+  Import a bundle from a migration.
+
+  Takes a path or the JSON itself. Writes every section the bundle carries and
+  returns what it wrote, so a host's initial import is three lines and no table
+  name crosses the line:
+
+      def up, do: Atelier.Migration.import_bundle(@bundle)
+
+  Skips anything the database already has, so re-running is harmless. Never
+  publishes over a live version.
+  """
+  @spec import_bundle(String.t(), keyword()) :: map()
+  def import_bundle(path_or_json, opts \\ []) do
+    path_or_json |> read_bundle() |> import_decoded(opts)
+  end
+
+  @doc """
+  Import definitions written out in the migration itself.
+
+  For a host whose agents are few enough to read in place. **Every value must
+  be a literal** — a prompt fetched by calling into application code has a
+  different answer once somebody edits that module, and a setup months later
+  then builds a different database from the same commit.
+
+      def up do
+        Atelier.Migration.import_definitions([
+          %{agent_key: "support:triage", system_prompt: "You triage…", model: %{…}}
+        ])
+      end
+  """
+  @spec import_definitions([map()], keyword()) :: map()
+  def import_definitions(definitions, opts \\ []) when is_list(definitions) do
+    definitions
+    |> Enum.map(&%{"definition" => normalise_definition(&1)})
+    |> then(&%{"kind" => "atelier_bundle", "format_version" => 1, "agents" => &1})
+    |> import_decoded(opts)
+  end
+
+  @doc "Remove what `import_bundle/2` wrote, so `down` is real."
+  @spec remove_bundle(String.t(), keyword()) :: map()
+  def remove_bundle(path_or_json, opts \\ []) do
+    bundle = read_bundle(path_or_json)
+
+    case Atelier.Bundle.Writer.remove(migration_repo(), bundle, migration_opts(opts)) do
+      {:ok, result} -> result
+      {:error, reason} -> raise ArgumentError, "cannot read the bundle: #{inspect(reason)}"
+    end
+  end
+
+  @doc "Remove agents by key, for a migration that imported them inline."
+  @spec remove_definitions([String.t()], keyword()) :: :ok
+  def remove_definitions(keys, opts \\ []) when is_list(keys),
+    do: Atelier.Bundle.Writer.remove_agents(migration_repo(), keys, migration_opts(opts))
+
+  defp import_decoded(bundle, opts) do
+    ensure_tables!(opts)
+
+    case Atelier.Bundle.Writer.write(migration_repo(), bundle, migration_opts(opts)) do
+      {:ok, result} ->
+        result
+
+      {:error, {:unsupported_format, found, known}} ->
+        raise ArgumentError,
+              "this bundle is format v#{found}; this build of Atelier reads up to v#{known}"
+
+      {:error, reason} ->
+        raise ArgumentError, "cannot read the bundle: #{inspect(reason)}"
+    end
+  end
+
+  defp read_bundle(path_or_json) do
+    if String.starts_with?(String.trim_leading(path_or_json), "{"),
+      do: path_or_json,
+      else: File.read!(path_or_json)
+  end
+
+  # A definition written inline is a plain map; it goes through the same
+  # constructor a stored one does, so a typo fails the migration rather than
+  # landing a definition nothing can build.
+  defp normalise_definition(attrs) do
+    attrs |> Atelier.Definition.new!() |> Atelier.Definition.to_map()
+  end
+
+  # An import before the schema exists is a missing-relation error three frames
+  # deep; saying so plainly is cheaper than reading it.
+  defp ensure_tables!(opts) do
+    if migrated_version(opts) == 0 do
+      raise ArgumentError,
+            "Atelier's tables are not there yet — put Atelier.Migration.up/1 in an " <>
+              "earlier migration than this import"
+    end
+  end
+
+  defp migration_repo do
+    if function_exported?(Ecto.Migration, :repo, 0),
+      do: apply(Ecto.Migration, :repo, []),
+      else: Atelier.Config.repo!()
+  end
+
+  defp migration_opts(opts), do: Keyword.take(opts, [:prefix, :on_conflict])
 
   @doc "The newest schema version this build of the library knows about."
   @spec current_version() :: pos_integer()
@@ -177,6 +279,7 @@ defmodule Atelier.Migration do
   defp module_for(19), do: Atelier.Migrations.V19
   defp module_for(20), do: Atelier.Migrations.V20
   defp module_for(21), do: Atelier.Migrations.V21
+  defp module_for(22), do: Atelier.Migrations.V22
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,

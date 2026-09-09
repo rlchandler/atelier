@@ -945,7 +945,9 @@ defmodule Atelier do
   @doc "The live version of a chain, or `nil`."
   defdelegate chain_version(key), to: Chains, as: :active_version
 
-  @doc "Bring a code-defined chain under management."
+  @doc false
+  # Retired in favour of `import_bundle/2`; kept only until the initial
+  # snapshot has been frozen from it, then deleted with the rest of adoption.
   defdelegate adopt_chain(key, steps, opts \\ []), to: Chains, as: :adopt
 
   @doc "Record a new version of a chain."
@@ -1212,6 +1214,37 @@ defmodule Atelier do
 
   @doc "Test cases as deterministic JSON."
   defdelegate export_test_cases(test_cases, opts \\ []), to: Export, as: :test_cases
+
+  @doc """
+  Everything this database holds, as one bundle.
+
+  Options name what to include — `:agents`, `:chains`, `:tools`,
+  `:middleware`, `:cases` — and default to all of them. A partial bundle is a
+  first-class thing: one agent travels on its own.
+  """
+  @spec export_bundle(keyword()) :: String.t()
+  def export_bundle(opts \\ []), do: Atelier.Bundle.Snapshot.take(opts)
+
+  @doc "A bundle built from definitions in memory, with no database involved."
+  @spec bundle([Definition.t()] | keyword(), keyword()) :: String.t()
+  def bundle(definitions_or_parts, opts \\ [])
+
+  def bundle([%Definition{} | _] = definitions, opts),
+    do: Atelier.Bundle.encode([agents: definitions], opts)
+
+  def bundle([], opts), do: Atelier.Bundle.encode([], opts)
+  def bundle(parts, opts), do: Atelier.Bundle.encode(parts, opts)
+
+  @doc """
+  Import a bundle into this database.
+
+  Options: `:on_conflict` — `:skip` (default) leaves an agent the database
+  already has alone; `:draft` lands the incoming definition as a draft for
+  somebody to review. Never publishes over a live version either way.
+  """
+  @spec import_bundle(String.t() | map(), keyword()) :: {:ok, map()} | {:error, term()}
+  def import_bundle(bundle, opts \\ []),
+    do: Atelier.Bundle.Writer.write(Atelier.Config.repo!(), bundle, opts)
 
   @doc "Tool contracts as deterministic JSON."
   defdelegate export_tool_contracts(contracts, opts \\ []), to: Export, as: :tool_contracts

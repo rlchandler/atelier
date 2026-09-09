@@ -97,6 +97,18 @@ defmodule Atelier.Export do
     })
   end
 
+  @doc false
+  # The deterministic encoder, for `Atelier.Bundle` — same sorting, same
+  # trailing newline, so a bundle and an export are the same kind of artifact.
+  @spec encode_bundle(map(), map()) :: String.t()
+  def encode_bundle(header, payload) when is_map(header) and is_map(payload) do
+    header
+    |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+    |> Map.new()
+    |> Map.merge(payload)
+    |> encode()
+  end
+
   @doc "Read an exported file back."
   @spec decode(String.t()) :: {:ok, map()} | {:error, term()}
   def decode(contents) when is_binary(contents), do: Jason.decode(contents)
