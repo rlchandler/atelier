@@ -213,9 +213,19 @@ defmodule Atelier.Web.Layouts do
 
           <a href={Paths.traces(@prefix)} class={nav_class(@active, :traces)}>Traces</a>
           <a href={Paths.tools(@prefix)} class={nav_class(@active, :tools)}>Tools</a>
-          <.subject_subnav :if={match?({:tool, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
+          <.subject_subnav
+            :if={match?({:tool, _}, @subject)}
+            subject={@subject}
+            prefix={@prefix}
+            active={@active}
+          />
           <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
-          <.subject_subnav :if={match?({:chain, _}, @subject)} subject={@subject} prefix={@prefix} active={@active} />
+          <.subject_subnav
+            :if={match?({:chain, _}, @subject)}
+            subject={@subject}
+            prefix={@prefix}
+            active={@active}
+          />
           <a href={Paths.environments(@prefix)} class={nav_class(@active, :environments)}>
             Environments
           </a>
@@ -239,7 +249,13 @@ defmodule Atelier.Web.Layouts do
               Open Draft
             </a>
             {render_slot(@actions)}
-            <button :if={@ai && not @ai.open?} type="button" phx-click="ai_open" class="ab-ask" title="Ask the assistant about this page, or for a change">
+            <button
+              :if={@ai && not @ai.open?}
+              type="button"
+              phx-click="ai_open"
+              class="ab-ask"
+              title="Ask the assistant about this page, or for a change"
+            >
               ✦ Ask
             </button>
           </div>
@@ -284,13 +300,21 @@ defmodule Atelier.Web.Layouts do
         <%!-- Traces are the run record, not a testing artifact, so they sit at
               the top of the sub-nav — a peer of the global "Traces" link, not a
               fourth entry inside "testing". --%>
-        <a :if={@kind == :chain} href={Paths.chain_traces(@prefix, @key)} class={nav_class(@active, :chain_traces)}>
+        <a
+          :if={@kind == :chain}
+          href={Paths.chain_traces(@prefix, @key)}
+          class={nav_class(@active, :chain_traces)}
+        >
           Traces
         </a>
         <div class="ab-subnav-group">
           <span class="ab-subnav-head">testing</span>
           <div class="ab-subnav-body">
-            <a :for={{label, segment, id} <- testing_nav()} href={Paths.testing(@prefix, @kind, @key, [segment])} class={nav_class(@active, id)}>
+            <a
+              :for={{label, segment, id} <- testing_nav()}
+              href={Paths.testing(@prefix, @kind, @key, [segment])}
+              class={nav_class(@active, id)}
+            >
               {label}
             </a>
           </div>
@@ -779,6 +803,11 @@ defmodule Atelier.Web.Layouts do
       cursor: pointer; }
     /* The settings cog reads small next to the arrows and ✕; nudge it up. */
     .ab-gear { font-size: 1.05rem; line-height: 1; }
+    /* A pill that toggles something on click. */
+    .ab-clickable { cursor: pointer; user-select: none; }
+    /* One attempt in a step's expanded breakdown; a rule between each. */
+    .ab-attempt { padding: .55rem 0; border-top: 1px solid var(--ab-line); }
+    .ab-attempt:first-of-type { border-top: none; padding-top: .2rem; }
     /* The step's "Needs:" line sits on its own row under the pills, flush left
        (`.ab-desc` carries a left padding meant for inline notes; the combined
        selector out-specifies it so the padding drops here). */

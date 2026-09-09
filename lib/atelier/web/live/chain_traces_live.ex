@@ -46,6 +46,8 @@ defmodule Atelier.Web.ChainTracesLive do
         chains_by_id: Map.new(Chains.list(), &{&1.id, &1}),
         filters: %{},
         order: {:started, :desc},
+        # Which steps have their per-attempt breakdown open (by position).
+        expanded: MapSet.new(),
         page_title: title(action, chain, key)
       )
 
@@ -145,6 +147,7 @@ defmodule Atelier.Web.ChainTracesLive do
       entry = recorded[position]
       runs_here = Map.get(step_runs, position, [])
       latest = List.last(runs_here)
+      position_traces = Map.get(traces_by_position, position, [])
 
       %{
         position: position,
@@ -159,7 +162,8 @@ defmodule Atelier.Web.ChainTracesLive do
         received: latest && received_text(latest),
         answered: (entry && entry["output"]) || (latest && Run.response_text(latest)),
         error: latest && latest.error,
-        traces: Map.get(traces_by_position, position, []) |> with_run_labels(runs_here),
+        traces: with_run_labels(position_traces, runs_here),
+        attempts_detail: attempts_detail(runs_here, position_traces),
         runs: runs_here
       }
     end)
@@ -209,6 +213,24 @@ defmodule Atelier.Web.ChainTracesLive do
     end)
   end
 
+  # Every attempt of a step, in order, each with how it ended and its trace —
+  # so a step that repaired can be opened to see why the earlier tries did not
+  # stick, not only the one that finally did.
+  defp attempts_detail(runs, traces) do
+    runs
+    |> Enum.with_index(1)
+    |> Enum.map(fn {run, number} ->
+      %{
+        number: number,
+        status: run.status,
+        error: run.error,
+        answer: Run.response_text(run),
+        latency_ms: run.latency_ms,
+        trace: Enum.find(traces, &(&1.step_run_id == run.id))
+      }
+    end)
+  end
+
   @impl true
   def handle_params(_params, _uri, %{assigns: %{live_action: :run}} = socket),
     do: {:noreply, socket}
@@ -255,6 +277,17 @@ defmodule Atelier.Web.ChainTracesLive do
   def handle_event("clear_filters", _params, socket),
     do: {:noreply, patch_with(socket, %{}, socket.assigns.order)}
 
+  def handle_event("toggle_attempts", %{"position" => position}, socket) do
+    position = String.to_integer(position)
+
+    expanded =
+      if MapSet.member?(socket.assigns.expanded, position),
+        do: MapSet.delete(socket.assigns.expanded, position),
+        else: MapSet.put(socket.assigns.expanded, position)
+
+    {:noreply, assign(socket, expanded: expanded)}
+  end
+
   defp flip(:desc), do: :asc
   defp flip(:asc), do: :desc
 
@@ -282,11 +315,11 @@ defmodule Atelier.Web.ChainTracesLive do
       subject={@chain && {:chain, @key}}
     >
       <:breadcrumb>
-        <a href={Paths.chains(@prefix)}>Chains</a> /
-        <a :if={@chain} href={Paths.chain(@prefix, @key)}>{@chain.name || @chain.key}</a>
-        <span :if={is_nil(@chain)}>{@key}</span> /
-        <a href={Paths.chain_traces(@prefix, @key)}>Traces</a> /
-        <span class="ab-mono">{Show.short(@run && @run.id || "")}</span>
+        <a href={Paths.chains(@prefix)}>Chains</a>
+        / <a :if={@chain} href={Paths.chain(@prefix, @key)}>{@chain.name || @chain.key}</a>
+        <span :if={is_nil(@chain)}>{@key}</span>
+        / <a href={Paths.chain_traces(@prefix, @key)}>Traces</a>
+        / <span class="ab-mono">{Show.short((@run && @run.id) || "")}</span>
       </:breadcrumb>
 
       <:title_meta :if={@run}>
@@ -328,15 +361,32 @@ defmodule Atelier.Web.ChainTracesLive do
             rel="noopener"
             class="ab-mono"
             title="Open this agent's trace for this run in a new tab"
-          >{step.agent_key}</a>
-          <a
+          >
+            {step.agent_key}
+          </a>
+          <%!-- No trace for this step (e.g. a run older than trace tagging): plain
+                text, not a link, so a linked agent key always means "a trace is
+                one click away" and never leads somewhere unexpected. --%>
+          <span
             :if={step.agent_key && step.traces == []}
-            href={Paths.agent(@prefix, step.agent_key)}
-            class="ab-mono"
-          >{step.agent_key}</a>
+            class="ab-mono ab-desc"
+            title="No trace was captured for this step"
+          >
+            {step.agent_key}
+          </span>
           <span :if={step.pinned} class="ab-pill mute">v{step.pinned}</span>
           <.step_status status={step.status} />
-          <span :if={step.attempts > 1} class="ab-pill warn">{step.attempts} attempts</span>
+          <span
+            :if={length(step.runs) > 1}
+            phx-click="toggle_attempts"
+            phx-value-position={step.position}
+            class="ab-pill warn ab-clickable"
+            role="button"
+            tabindex="0"
+            title="Show every attempt of this step and how each one ended"
+          >
+            {length(step.runs)} attempts {if step.position in @expanded, do: "▾", else: "▸"}
+          </span>
           <span :if={step.gate} class="ab-pill warn">gate: {step.gate}</span>
           <span :if={step.verify} class="ab-pill mute">verify: {step.verify}</span>
         </div>
@@ -356,29 +406,76 @@ defmodule Atelier.Web.ChainTracesLive do
           <span class="ab-facet-label">Answered</span>
           <pre class="ab-prompt">{step.answered}</pre>
         </div>
-        <p :if={step.error} class="ab-mono" style="white-space:pre-wrap;color:var(--ab-err)">{step.error}</p>
+        <p :if={step.error} class="ab-mono" style="white-space:pre-wrap;color:var(--ab-err)">
+          {step.error}
+        </p>
+
+        <%!-- Opened from the "N attempts" pill: each try in order, so a step that
+              only stuck on a retry shows what the earlier ones did wrong. --%>
+        <div :if={step.position in @expanded and length(step.runs) > 1} class="ab-var">
+          <div :for={attempt <- step.attempts_detail} class="ab-attempt">
+            <div class="ab-item-head">
+              <span class="ab-facet-label">Attempt {attempt.number}</span>
+              <Show.status status={attempt.status} />
+              <span :if={attempt.latency_ms} class="ab-mono ab-desc">
+                {Show.format_duration(attempt.latency_ms)}
+              </span>
+              <a
+                :if={attempt.trace}
+                href={trace_path(@prefix, attempt.trace)}
+                target="_blank"
+                rel="noopener"
+                class="ab-mono"
+                title="Open this attempt's trace in a new tab"
+              >
+                Open trace
+              </a>
+            </div>
+            <p
+              :if={attempt.error}
+              class="ab-mono"
+              style="white-space:pre-wrap;color:var(--ab-err)"
+            >
+              {attempt.error}
+            </p>
+            <details :if={attempt.answer not in [nil, ""]} class="ab-var">
+              <summary class="ab-desc">Answer</summary>
+              <pre class="ab-prompt">{attempt.answer}</pre>
+            </details>
+          </div>
+        </div>
 
         <div :if={step.traces != []} class="ab-var">
           <span class="ab-facet-label">Traces</span>
           <ul class="ab-items">
             <li :for={trace <- step.traces}>
               <span class="ab-row">
-                <a href={trace_path(@prefix, trace)}><strong>Open trace</strong> <span class="ab-mono">{Show.short(trace.id)}</span></a>
+                <a href={trace_path(@prefix, trace)}>
+                  <strong>Open trace</strong> <span class="ab-mono">{Show.short(trace.id)}</span>
+                </a>
                 <span :if={trace.attempt} class="ab-pill mute">attempt {trace.attempt}</span>
                 <Show.status status={trace.status} />
-                <span class="ab-mono ab-desc">{trace.interaction_count} turns · {trace.tool_call_count} tool calls · {Show.format_duration(Trace.duration_ms(trace))}</span>
+                <span class="ab-mono ab-desc">
+                  {trace.interaction_count} turns · {trace.tool_call_count} tool calls · {Show.format_duration(
+                    Trace.duration_ms(trace)
+                  )}
+                </span>
               </span>
             </li>
           </ul>
         </div>
-        <p :if={step.traces == [] and step.runs != [] and not @untied?} class="ab-desc" style="padding-left:0">
+        <p
+          :if={step.traces == [] and step.runs != [] and not @untied?}
+          class="ab-desc"
+          style="padding-left:0"
+        >
           No trace was captured for this step — capture may have been off, or the step never reached the model.
         </p>
 
         <%!-- The hand-off: how the next step reads this one. --%>
         <p :if={next_step(@steps, step)} class="ab-desc" style="padding-left:0;margin-top:.6rem">
-          ↓ <strong>{next_step(@steps, step).name}</strong> reads
-          {if next_step(@steps, step).handoff == "last_message",
+          ↓ <strong>{next_step(@steps, step).name}</strong>
+          reads {if next_step(@steps, step).handoff == "last_message",
             do: "only this step's answer",
             else: "the chain's input and every answer so far, this one included"}
           <span class="ab-pill mute">{next_step(@steps, step).handoff}</span>
@@ -392,14 +489,18 @@ defmodule Atelier.Web.ChainTracesLive do
     ~H"""
     <.shell
       title={if @chain, do: "Traces", else: "Chain traces"}
-      subtitle={if @chain, do: "Every run of this chain, step by step.", else: "Every chain run, newest first. Open one to follow it step by step."}
+      subtitle={
+        if @chain,
+          do: "Every run of this chain, step by step.",
+          else: "Every chain run, newest first. Open one to follow it step by step."
+      }
       prefix={@prefix}
       active={if @chain, do: :chain_traces, else: :chains}
       subject={@chain && {:chain, @key}}
     >
       <:breadcrumb>
-        <a href={Paths.chains(@prefix)}>Chains</a> /
-        <a :if={@chain} href={Paths.chain(@prefix, @key)}>{@chain.name || @chain.key}</a>
+        <a href={Paths.chains(@prefix)}>Chains</a>
+        / <a :if={@chain} href={Paths.chain(@prefix, @key)}>{@chain.name || @chain.key}</a>
         <span :if={@chain}>/</span>
         Traces
       </:breadcrumb>
@@ -408,19 +509,31 @@ defmodule Atelier.Web.ChainTracesLive do
         <form phx-change="filter" class="ab-row">
           <select :if={is_nil(@chain)} name="chain">
             <option value="">all chains</option>
-            <option :for={chain <- chains(@chains_by_id)} value={chain.key} selected={@filters["chain"] == chain.key}>
+            <option
+              :for={chain <- chains(@chains_by_id)}
+              value={chain.key}
+              selected={@filters["chain"] == chain.key}
+            >
               {chain.name || chain.key}
             </option>
           </select>
           <select name="status">
             <option value="">any status</option>
-            <option :for={status <- Run.statuses()} value={status} selected={@filters["status"] == status}>
+            <option
+              :for={status <- Run.statuses()}
+              value={status}
+              selected={@filters["status"] == status}
+            >
               {status}
             </option>
           </select>
           <select name="mode">
             <option value="">any mode</option>
-            <option :for={mode <- ~w(replay stubbed integration)} value={mode} selected={@filters["mode"] == mode}>
+            <option
+              :for={mode <- ~w(replay stubbed integration)}
+              value={mode}
+              selected={@filters["mode"] == mode}
+            >
               {mode}
             </option>
           </select>
@@ -449,13 +562,20 @@ defmodule Atelier.Web.ChainTracesLive do
           <tbody id="chain-runs">
             <tr :for={run <- @runs} id={"chain-run-#{run.id}"}>
               <td :if={is_nil(@chain)}>
-                <a :if={@chains_by_id[run.chain_id]} href={Paths.chain(@prefix, @chains_by_id[run.chain_id].key)}>
+                <a
+                  :if={@chains_by_id[run.chain_id]}
+                  href={Paths.chain(@prefix, @chains_by_id[run.chain_id].key)}
+                >
                   {@chains_by_id[run.chain_id].name || @chains_by_id[run.chain_id].key}
                 </a>
                 <span :if={is_nil(@chains_by_id[run.chain_id])} class="ab-empty">—</span>
               </td>
               <td>
-                <a :if={chain_key(@chains_by_id, run, @key)} href={Paths.chain_trace(@prefix, chain_key(@chains_by_id, run, @key), run.id)} class="ab-mono">
+                <a
+                  :if={chain_key(@chains_by_id, run, @key)}
+                  href={Paths.chain_trace(@prefix, chain_key(@chains_by_id, run, @key), run.id)}
+                  class="ab-mono"
+                >
                   <strong>{Show.short(run.id)}</strong>
                 </a>
                 <div class="ab-desc" style="padding-left:0">{run.label}</div>
@@ -464,7 +584,9 @@ defmodule Atelier.Web.ChainTracesLive do
                 <Show.status status={run.status} />
                 <span class="ab-pill mute">{run.mode}</span>
               </td>
-              <td class="ab-mono">{length(run.execution["steps"] || [])}/{length(run.request["steps"] || [])}</td>
+              <td class="ab-mono">
+                {length(run.execution["steps"] || [])}/{length(run.request["steps"] || [])}
+              </td>
               <td class="ab-mono">{Show.format_time(run.inserted_at)}</td>
               <td class="ab-mono">{Show.format_duration(run.latency_ms)}</td>
             </tr>
@@ -485,7 +607,9 @@ defmodule Atelier.Web.ChainTracesLive do
     assigns = assign(assigns, active?: to_string(field) == assigns.by, direction: direction)
 
     ~H"""
-    <button type="button" phx-click="sort" phx-value-by={@by} class="ab-sort">{@label}{arrow(@active?, @direction)}</button>
+    <button type="button" phx-click="sort" phx-value-by={@by} class="ab-sort">
+      {@label}{arrow(@active?, @direction)}
+    </button>
     """
   end
 
