@@ -235,6 +235,10 @@ The same three screens serve every subject in the UI, and a run dialog opens
 from the draft editor, an agent's page, a version, a tool, or a chain without
 leaving it.
 
+Chains have more to them than one line can carry — hand-offs, gates,
+verification and repair, and the review path an arrangement takes to
+production. [docs/chains.md](docs/chains.md) is the whole of it.
+
 ## Traces
 
 Capture is the library's too. Declare the fields a trace should carry from

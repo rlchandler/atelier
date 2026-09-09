@@ -45,6 +45,25 @@ defmodule Atelier.ReadmeTest do
     |> Enum.map_join("\n", &hd/1)
   end
 
+  @docs Path.expand("../../docs", __DIR__)
+
+  test "the docs name modules that exist" do
+    # Prose rots in the same way install instructions do, and a code example
+    # naming a module that has moved is worse than no example: it is read as
+    # current.
+    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+      missing =
+        ~r/`(Atelier(?:\.\w+)*)`/
+        |> Regex.scan(File.read!(path))
+        |> Enum.map(fn [_, name] -> Module.concat([name]) end)
+        |> Enum.uniq()
+        |> Enum.reject(&Code.ensure_loaded?/1)
+
+      assert missing == [],
+             "#{Path.basename(path)} names modules that do not exist: #{inspect(missing)}"
+    end
+  end
+
   test "every module it tells you to write is one that exists" do
     named =
       ~r/`(Atelier(?:\.\w+)*)`/
