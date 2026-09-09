@@ -331,6 +331,39 @@ if Code.ensure_loaded?(Sagents.Agent) do
       # with — and order matters, so it goes where the caller put it.
       (from_definition ++ Keyword.get(opts, :extra_middleware, []))
       |> ensure_capture(definition, opts)
+      |> stamp_chain_step(opts)
+    end
+
+    # The chain-step correlation is the runner's to guarantee, not a caller's to
+    # remember. A host that supplies its own capture middleware through
+    # `extra_middleware` — as the infra-build chain does — builds it without
+    # these fields, and a pre-supplied capture entry skips both `identify` and
+    # `ensure_capture`. So the runner's `chain_run_id`/`step_run_id`/
+    # `step_position`/`step_name` are threaded all the way here (runner.ex sets
+    # them; `Runs.run` mints the `step_run_id`) and then silently dropped,
+    # leaving every chain-step trace unlinked from its run.
+    #
+    # Stamp them onto every capture entry from the run's own opts, last, so the
+    # value the runner passed wins over whatever a host did or forgot — the link
+    # cannot be omitted or set wrong at a construction site. Only the fields the
+    # opts actually carry are applied, so a standalone agent run (no chain opts)
+    # is untouched.
+    @chain_step_fields [:chain_run_id, :step_run_id, :step_position, :step_name]
+
+    defp stamp_chain_step(entries, opts) do
+      case Keyword.take(opts, @chain_step_fields) do
+        [] ->
+          entries
+
+        chain_fields ->
+          Enum.map(entries, fn
+            {Atelier.Middleware.Observability, config} ->
+              {Atelier.Middleware.Observability, Keyword.merge(config, chain_fields)}
+
+            other ->
+              other
+          end)
+      end
     end
 
     # The trace is the library's to guarantee, not a caller's to remember.
