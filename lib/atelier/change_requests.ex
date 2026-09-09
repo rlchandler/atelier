@@ -192,6 +192,11 @@ defmodule Atelier.ChangeRequests do
   Refused for the author, for an actor without the permission, and for anyone
   who is not an identified person — an approval by "whoever held the shared
   secret" is not an approval.
+
+  The author refusal is lifted where `config :atelier, allow_self_approval: true`
+  — a development convenience, so one person can drive a change end to end
+  without a second account. It is off by default and must never be set in a
+  deployed environment: self-approval is exactly the gate this exists to hold.
   """
   @spec approve(ChangeRequest.t(), Actor.t(), String.t() | nil) ::
           {:ok, ChangeRequest.t()} | {:error, term()}
@@ -203,7 +208,7 @@ defmodule Atelier.ChangeRequests do
       not Actor.can?(actor, :approve) ->
         {:error, :forbidden}
 
-      actor.id == change_request.author_id ->
+      actor.id == change_request.author_id and not self_approval_allowed?() ->
         {:error, :author_cannot_approve}
 
       change_request.status not in ["open", "approved"] ->
@@ -213,6 +218,8 @@ defmodule Atelier.ChangeRequests do
         do_approve(change_request, actor, comment)
     end
   end
+
+  defp self_approval_allowed?, do: Application.get_env(:atelier, :allow_self_approval, false)
 
   defp do_approve(change_request, actor, comment) do
     hash = candidate_hash(change_request)
