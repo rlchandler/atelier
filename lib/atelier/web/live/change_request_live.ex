@@ -52,6 +52,16 @@ defmodule Atelier.Web.ChangeRequestLive do
 
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), depth(kind, params))
 
+    # The session's path is the one the *live session* was first loaded on, and
+    # a `push_navigate` within it never updates that — so a screen reached by
+    # one would compute its prefix from another screen's depth and drop a
+    # segment from every link. Recomputed from the live URL on every
+    # navigation, which includes the one that follows mount.
+    socket =
+      attach_hook(socket, :atelier_prefix, :handle_params, fn params, uri, socket ->
+        {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, depth(kind, params)))}
+      end)
+
     {:ok,
      socket
      |> assign(

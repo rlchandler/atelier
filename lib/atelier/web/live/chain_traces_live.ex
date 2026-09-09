@@ -33,6 +33,8 @@ defmodule Atelier.Web.ChainTracesLive do
     key = params["chain_key"]
     chain = key && Chains.get(key)
 
+    socket = attach_hook(socket, :atelier_prefix, :handle_params, &put_prefix/3)
+
     socket =
       assign(socket,
         prefix: prefix,
@@ -47,6 +49,10 @@ defmodule Atelier.Web.ChainTracesLive do
        :run -> load_run(socket, params["run_id"])
        _ -> load_runs(socket)
      end}
+  end
+
+  defp put_prefix(_params, uri, socket) do
+    {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, depth(socket.assigns.live_action)))}
   end
 
   defp depth(:index), do: 2

@@ -35,6 +35,13 @@ defmodule Atelier.Web.ChainDraftLive do
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), 3)
     actor = Atelier.Web.Router.actor_from_session(session)
 
+    # The session's path is the one the *live session* was first loaded on, and
+    # a `push_navigate` within it never updates that — so a screen reached by
+    # one would compute its prefix from another screen's depth and drop a
+    # segment from every link. Recomputed from the live URL on every
+    # navigation, which includes the one that follows mount.
+    socket = attach_hook(socket, :atelier_prefix, :handle_params, &put_prefix/3)
+
     {:ok,
      socket
      |> assign(
@@ -53,6 +60,9 @@ defmodule Atelier.Web.ChainDraftLive do
      |> maybe_auto_open_draft()
      |> Atelier.Web.Assistant.attach(Atelier.Assistant.Surfaces.Chain, actor)}
   end
+
+  defp put_prefix(_params, uri, socket),
+    do: {:cont, assign(socket, prefix: Paths.prefix_from_uri(uri, 3))}
 
   defp load(socket) do
     key = socket.assigns.key
