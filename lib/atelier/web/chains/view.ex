@@ -66,24 +66,24 @@ defmodule Atelier.Web.Chains.View do
     <table>
       <thead>
         <tr>
-          <th>#</th>
+          <th class="ab-col-num">#</th>
           <th>Step</th>
           <th>Agent</th>
-          <th>Pinned</th>
+          <th class="ab-col-ver">Pinned</th>
           <th>Runs as</th>
           <th :if={@editable}>Edit</th>
         </tr>
       </thead>
       <tbody>
         <tr :for={step <- @steps}>
-          <td class="ab-mono">{step["position"]}</td>
+          <td class="ab-mono ab-col-num">{step["position"]}</td>
           <td>{step["name"]}</td>
           <td>
             <a href={Paths.agent(@prefix, step["agent_key"])} class="ab-mono">
               {step["agent_key"]}
             </a>
           </td>
-          <td class="ab-mono">
+          <td class="ab-mono ab-col-ver">
             <span :if={step["agent_version"]}>v{step["agent_version"]}</span>
             <span :if={is_nil(step["agent_version"])} class="ab-pill warn">follows live</span>
             <span :if={step["behind?"]} class="ab-pill warn">
@@ -95,11 +95,11 @@ defmodule Atelier.Web.Chains.View do
             <span class="ab-pill mute">{step["handoff"] || "accumulate"}</span>
             <span :if={step["gate"]} class="ab-pill warn">gate: {step["gate"]}</span>
             <span :if={step["verify"]} class="ab-pill mute">verify: {step["verify"]}</span>
-            <span :if={step["repair"]} class="ab-pill mute">
-              repair ×{step["repair"]["max"] || 1}{if step["repair"]["step"], do: " via #{step["repair"]["step"]}"}
+            <span :if={step["repair"]} class="ab-pill mute ab-clip" title={repair_text(step["repair"])}>
+              {repair_text(step["repair"])}
             </span>
-            <span :if={step["context"] && step["context"] != []} class="ab-mono ab-desc">
-              needs {Enum.join(step["context"], ", ")}
+            <span :if={step["context"] && step["context"] != []} class="ab-mono ab-desc ab-needs">
+              Needs: {Enum.join(step["context"], ", ")}
             </span>
           </td>
           <td :if={@editable}>
@@ -110,9 +110,11 @@ defmodule Atelier.Web.Chains.View do
               <button phx-click="move" phx-value-position={step["position"]} phx-value-direction="down" title="Move down">
                 ↓
               </button>
-              <button phx-click="edit_step" phx-value-position={step["position"]}>Settings…</button>
-              <button phx-click="remove_step" phx-value-position={step["position"]} class="ab-danger">
-                Remove
+              <button phx-click="edit_step" phx-value-position={step["position"]} title="Settings" class="ab-gear">
+                ⚙️
+              </button>
+              <button phx-click="remove_step" phx-value-position={step["position"]} class="ab-danger" title="Remove">
+                ✕
               </button>
             </span>
           </td>
@@ -120,6 +122,13 @@ defmodule Atelier.Web.Chains.View do
       </tbody>
     </table>
     """
+  end
+
+  # The repair policy as one line — retries, and the step they run through — for
+  # both the pill's text and its full-value tooltip when the pill is truncated.
+  defp repair_text(repair) do
+    via = if repair["step"], do: " via #{repair["step"]}", else: ""
+    "repair ×#{repair["max"] || 1}#{via}"
   end
 
   @doc "One step's settings, edited in a dialog and saved to the draft."

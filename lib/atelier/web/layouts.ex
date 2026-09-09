@@ -747,6 +747,13 @@ defmodule Atelier.Web.Layouts do
     th { font-family: var(--ab-mono); font-size: .64rem; text-transform: uppercase;
       letter-spacing: .14em; color: var(--ab-ink-2); white-space: nowrap;
       border-bottom-color: var(--ab-line-2); }
+    /* Narrow columns for a row number and a version: under `table-layout: fixed`
+       content never sizes a column, so these carry an explicit small width and
+       the space they give up goes to the auto columns that carry the names. The
+       version cell wraps (its occasional pills — "follows live" — are longer than
+       "v1"); the number never needs to. */
+    .ab-col-num { width: 2.75rem; white-space: nowrap; }
+    .ab-col-ver { width: 5rem; }
     tbody tr:last-child td { border-bottom: none; }
     tbody tr:hover td { background: rgba(70,104,92,.06); }
     a { color: var(--ab-accent); }
@@ -762,6 +769,17 @@ defmodule Atelier.Web.Layouts do
       padding: .14rem .42rem; line-height: 1.5; }
     .ab-pill.ok { color: var(--ab-ok); } .ab-pill.warn { color: var(--ab-warn); }
     .ab-pill.err { color: var(--ab-err); } .ab-pill.mute { color: var(--ab-ink-2); }
+    /* A pill that would outgrow its column truncates to the column width, with
+       the full value in its `title`. (`inline-block` + `nowrap` are already the
+       pill's own; these add the clip.) */
+    .ab-pill.ab-clip { max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+      cursor: pointer; }
+    /* The settings cog reads small next to the arrows and ✕; nudge it up. */
+    .ab-gear { font-size: 1.05rem; line-height: 1; }
+    /* The step's "Needs:" line sits on its own row under the pills, flush left
+       (`.ab-desc` carries a left padding meant for inline notes; the combined
+       selector out-specifies it so the padding drops here). */
+    .ab-desc.ab-needs { display: block; margin-top: .3rem; padding-left: 0; }
     .ab-empty { color: var(--ab-prose); font-style: italic; }
     .ab-diff { font-family: var(--ab-mono); font-size: .8rem; line-height: 1.6;
       white-space: pre-wrap; word-break: break-word; background: var(--ab-surface);
