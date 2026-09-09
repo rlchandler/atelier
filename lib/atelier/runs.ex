@@ -76,25 +76,49 @@ defmodule Atelier.Runs do
   @doc """
   Chain runs, newest first, across every chain or for one (`:chain_id`).
 
-  Options: `:chain_id`, `:limit` (default 100).
+  Options: `:chain_id`, `:status`, `:mode`, `:limit` (default 100), and
+  `:order` — `{field, :asc | :desc}` over `:started`, `:duration` or
+  `:status`.
+
+  Ordered in the query rather than after it, because the limit is applied
+  first: sorting a page of the newest hundred by duration answers a different
+  question from "the slowest runs there are".
   """
   @spec chain_runs(keyword()) :: [Run.t()]
   def chain_runs(opts \\ []) do
-    query =
-      from(r in Run,
-        where: r.subject == "chain" and is_nil(r.step_position),
-        order_by: [desc: r.inserted_at],
-        limit: ^Keyword.get(opts, :limit, 100)
-      )
-
-    query =
-      case Keyword.get(opts, :chain_id) do
-        nil -> query
-        id -> from(r in query, where: r.chain_id == ^id)
-      end
-
-    repo().all(query)
+    from(r in Run,
+      where: r.subject == "chain" and is_nil(r.step_position),
+      limit: ^Keyword.get(opts, :limit, 100)
+    )
+    |> chain_run_filter(:chain_id, Keyword.get(opts, :chain_id))
+    |> chain_run_filter(:status, Keyword.get(opts, :status))
+    |> chain_run_filter(:mode, Keyword.get(opts, :mode))
+    |> chain_run_order(Keyword.get(opts, :order, {:started, :desc}))
+    |> repo().all()
   end
+
+  defp chain_run_filter(query, _field, value) when value in [nil, ""], do: query
+
+  defp chain_run_filter(query, field, value),
+    do: from(r in query, where: field(r, ^field) == ^value)
+
+  # A run still going has no duration, and a nulls-first sort would put every
+  # one of them ahead of the slowest finished run.
+  defp chain_run_order(query, {:duration, :asc}),
+    do: from(r in query, order_by: [asc_nulls_last: r.latency_ms])
+
+  defp chain_run_order(query, {:duration, :desc}),
+    do: from(r in query, order_by: [desc_nulls_last: r.latency_ms])
+
+  defp chain_run_order(query, {:status, direction}),
+    do: from(r in query, order_by: [{^direction, r.status}, desc: r.inserted_at])
+
+  defp chain_run_order(query, {_started, direction}),
+    do: from(r in query, order_by: [{^direction, r.inserted_at}])
+
+  @doc "The fields `chain_runs/1` can be ordered by."
+  @spec chain_run_orders() :: [atom()]
+  def chain_run_orders, do: [:started, :duration, :status]
 
   @doc "One run by id, or nil."
   @spec get(String.t()) :: Run.t() | nil

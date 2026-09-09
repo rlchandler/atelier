@@ -281,14 +281,17 @@ defmodule Atelier.Web.Layouts do
         <a :if={@has_draft} href={Paths.chain_draft(@prefix, @key)} class={nav_class(@active, :draft)}>
           Draft
         </a>
+        <%!-- Traces are the run record, not a testing artifact, so they sit at
+              the top of the sub-nav — a peer of the global "Traces" link, not a
+              fourth entry inside "testing". --%>
+        <a :if={@kind == :chain} href={Paths.chain_traces(@prefix, @key)} class={nav_class(@active, :chain_traces)}>
+          Traces
+        </a>
         <div class="ab-subnav-group">
           <span class="ab-subnav-head">testing</span>
           <div class="ab-subnav-body">
             <a :for={{label, segment, id} <- testing_nav()} href={Paths.testing(@prefix, @kind, @key, [segment])} class={nav_class(@active, id)}>
               {label}
-            </a>
-            <a :if={@kind == :chain} href={Paths.chain_traces(@prefix, @key)} class={nav_class(@active, :chain_traces)}>
-              Traces
             </a>
           </div>
         </div>
@@ -787,6 +790,13 @@ defmodule Atelier.Web.Layouts do
       overflow-x: auto; }
     .ab-diff > div { padding: 0 .7rem; }
     .ab-diff-eq { color: var(--ab-ink-2); }
+    /* A sortable column header: the header text itself, not a button parked
+       beside it, with an arrow on the column in force. */
+    .ab-sort { border: none; background: none; padding: 0; margin: 0; cursor: pointer;
+      font-family: inherit; font-size: inherit; font-weight: inherit;
+      letter-spacing: inherit; text-transform: inherit; color: inherit; }
+    .ab-sort:hover:not(:disabled) { color: var(--ab-accent); background: none; }
+
     /* The unchanged stretch a diff skipped over: a rule, not a line of text. */
     .ab-diff-skip { border-top: 1px dashed var(--ab-line-2);
       border-bottom: 1px dashed var(--ab-line-2); margin: .3rem 0;

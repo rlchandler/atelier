@@ -11,6 +11,9 @@ defmodule Atelier.Web.ChainTracesLive do
   was captured; a run older than that recording shows its steps from the
   chain run itself and says the traces are not tied to it.
 
+  The lists filter and sort from the URL, so a view of "every infra-build run
+  that failed, slowest first" is a link somebody can send.
+
   Internal. The public API is `Atelier`.
   """
 
@@ -41,13 +44,15 @@ defmodule Atelier.Web.ChainTracesLive do
         key: key,
         chain: chain,
         chains_by_id: Map.new(Chains.list(), &{&1.id, &1}),
+        filters: %{},
+        order: {:started, :desc},
         page_title: title(action, chain, key)
       )
 
     {:ok,
      case action do
        :run -> load_run(socket, params["run_id"])
-       _ -> load_runs(socket)
+       _ -> socket
      end}
   end
 
@@ -64,8 +69,31 @@ defmodule Atelier.Web.ChainTracesLive do
   defp title(_action, chain, _key), do: "Traces · #{chain.name || chain.key}"
 
   defp load_runs(socket) do
-    opts = if socket.assigns.chain, do: [chain_id: socket.assigns.chain.id], else: []
+    filters = socket.assigns.filters
+
+    opts = [
+      chain_id: socket.assigns.chain && socket.assigns.chain.id,
+      status: filters["status"],
+      mode: filters["mode"],
+      order: socket.assigns.order
+    ]
+
+    # The chain filter is on the cross-chain list only; under one chain the
+    # chain is the page.
+    opts =
+      case {socket.assigns.chain, filters["chain"]} do
+        {nil, key} when key not in [nil, ""] ->
+          Keyword.put(opts, :chain_id, chain_id_for(socket.assigns.chains_by_id, key))
+
+        _ ->
+          opts
+      end
+
     assign(socket, runs: Runs.chain_runs(opts))
+  end
+
+  defp chain_id_for(chains_by_id, key) do
+    Enum.find_value(chains_by_id, fn {id, chain} -> chain.key == key && id end)
   end
 
   defp load_run(socket, run_id) do
@@ -182,7 +210,67 @@ defmodule Atelier.Web.ChainTracesLive do
   end
 
   @impl true
-  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+  def handle_params(_params, _uri, %{assigns: %{live_action: :run}} = socket),
+    do: {:noreply, socket}
+
+  def handle_params(params, _uri, socket) do
+    filters =
+      params
+      |> Map.take(~w(status mode chain))
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
+
+    {:noreply,
+     socket
+     |> assign(filters: filters, order: order_from(params))
+     |> load_runs()}
+  end
+
+  # Only what the query can order by, so a hand-edited URL cannot ask for a
+  # column that does not exist.
+  defp order_from(params) do
+    field =
+      Enum.find(Runs.chain_run_orders(), :started, &(to_string(&1) == params["by"]))
+
+    {field, if(params["dir"] == "asc", do: :asc, else: :desc)}
+  end
+
+  @impl true
+  def handle_event("filter", params, socket) do
+    {:noreply, patch_with(socket, Map.take(params, ~w(status mode chain)), socket.assigns.order)}
+  end
+
+  def handle_event("sort", %{"by" => by}, socket) do
+    {current, direction} = socket.assigns.order
+    field = Enum.find(Runs.chain_run_orders(), :started, &(to_string(&1) == by))
+
+    # Clicking the column already sorted turns it around; a new column starts
+    # at the end people mean first — newest, slowest, and errors before the
+    # runs that worked.
+    flipped = if field == current, do: flip(direction), else: :desc
+
+    {:noreply, patch_with(socket, socket.assigns.filters, {field, flipped})}
+  end
+
+  def handle_event("clear_filters", _params, socket),
+    do: {:noreply, patch_with(socket, %{}, socket.assigns.order)}
+
+  defp flip(:desc), do: :asc
+  defp flip(:asc), do: :desc
+
+  defp patch_with(socket, filters, {field, direction}) do
+    query =
+      filters
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Enum.concat(by: to_string(field), dir: to_string(direction))
+      |> Enum.sort()
+      |> URI.encode_query()
+
+    push_patch(socket, to: base_path(socket.assigns) <> "?" <> query)
+  end
+
+  defp base_path(%{chain: nil, prefix: prefix}), do: Paths.chain_traces(prefix)
+  defp base_path(%{key: key, prefix: prefix}), do: Paths.chain_traces(prefix, key)
 
   @impl true
   def render(%{live_action: :run} = assigns) do
@@ -233,7 +321,19 @@ defmodule Atelier.Web.ChainTracesLive do
         <div class="ab-item-head">
           <span class="ab-facet-label">Step {step.position}</span>
           <strong>{step.name}</strong>
-          <a :if={step.agent_key} href={Paths.agent(@prefix, step.agent_key)} class="ab-mono">{step.agent_key}</a>
+          <a
+            :if={step.agent_key && step.traces != []}
+            href={trace_path(@prefix, List.first(step.traces))}
+            target="_blank"
+            rel="noopener"
+            class="ab-mono"
+            title="Open this agent's trace for this run in a new tab"
+          >{step.agent_key}</a>
+          <a
+            :if={step.agent_key && step.traces == []}
+            href={Paths.agent(@prefix, step.agent_key)}
+            class="ab-mono"
+          >{step.agent_key}</a>
           <span :if={step.pinned} class="ab-pill mute">v{step.pinned}</span>
           <.step_status status={step.status} />
           <span :if={step.attempts > 1} class="ab-pill warn">{step.attempts} attempts</span>
@@ -304,8 +404,34 @@ defmodule Atelier.Web.ChainTracesLive do
         Traces
       </:breadcrumb>
 
+      <div class="ab-card ab-wide">
+        <form phx-change="filter" class="ab-row">
+          <select :if={is_nil(@chain)} name="chain">
+            <option value="">all chains</option>
+            <option :for={chain <- chains(@chains_by_id)} value={chain.key} selected={@filters["chain"] == chain.key}>
+              {chain.name || chain.key}
+            </option>
+          </select>
+          <select name="status">
+            <option value="">any status</option>
+            <option :for={status <- Run.statuses()} value={status} selected={@filters["status"] == status}>
+              {status}
+            </option>
+          </select>
+          <select name="mode">
+            <option value="">any mode</option>
+            <option :for={mode <- ~w(replay stubbed integration)} value={mode} selected={@filters["mode"] == mode}>
+              {mode}
+            </option>
+          </select>
+          <span class="ab-desc">{length(@runs)} runs</span>
+          <button :if={@filters != %{}} type="button" phx-click="clear_filters">clear all</button>
+        </form>
+      </div>
+
       <div :if={@runs == []} class="ab-card">
-        <p class="ab-empty">No chain runs yet.</p>
+        <p :if={@filters == %{}} class="ab-empty">No chain runs yet.</p>
+        <p :if={@filters != %{}} class="ab-empty">No chain run matches.</p>
       </div>
 
       <div :if={@runs != []} class="ab-card ab-scroll ab-wide">
@@ -314,10 +440,10 @@ defmodule Atelier.Web.ChainTracesLive do
             <tr>
               <th :if={is_nil(@chain)}>Chain</th>
               <th>Run</th>
-              <th>Status</th>
+              <th><.sort by="status" label="Status" order={@order} /></th>
               <th>Steps</th>
-              <th>Started</th>
-              <th>Duration</th>
+              <th><.sort by="started" label="Started" order={@order} /></th>
+              <th><.sort by="duration" label="Duration" order={@order} /></th>
             </tr>
           </thead>
           <tbody id="chain-runs">
@@ -348,6 +474,27 @@ defmodule Atelier.Web.ChainTracesLive do
     </.shell>
     """
   end
+
+  # A column that sorts: the header itself, with an arrow on the one in force.
+  attr(:by, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:order, :any, required: true)
+
+  defp sort(assigns) do
+    {field, direction} = assigns.order
+    assigns = assign(assigns, active?: to_string(field) == assigns.by, direction: direction)
+
+    ~H"""
+    <button type="button" phx-click="sort" phx-value-by={@by} class="ab-sort">{@label}{arrow(@active?, @direction)}</button>
+    """
+  end
+
+  defp arrow(false, _direction), do: ""
+  defp arrow(true, :asc), do: " ↑"
+  defp arrow(true, :desc), do: " ↓"
+
+  defp chains(chains_by_id),
+    do: chains_by_id |> Map.values() |> Enum.sort_by(&(&1.name || &1.key))
 
   attr(:status, :atom, required: true)
 
