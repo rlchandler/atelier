@@ -45,10 +45,11 @@ defmodule Atelier do
   `invalidate/1`, `invalidate_all/0`.
 
   `definition/2` is the everyday one and the one production calls: it answers
-  *"what should this agent run"* from cache, then the database, then the files in
-  `priv/`, and it never fails. `published_definition/1` asks the narrower
-  question — *"what has this database published"* — and returns `nil` when the
-  answer is nothing.
+  *"what should this agent run"* from cache, then the database, then this node's
+  last-known copy, and then a `:fallback` if you gave it one. Without one it
+  raises rather than running something nobody published.
+  `published_definition/1` asks the narrower question — *"what has this database
+  published"* — and returns `nil` when the answer is nothing.
 
   ### Editing
 
@@ -86,8 +87,7 @@ defmodule Atelier do
   `delete_fixture/1`, `fixture_from_interaction/2`, `test_cases/2`,
   `test_case/1`, `tool_cases/1`, `test_cases_by_class/2`, `blocking_cases/1`,
   `create_test_case/1`, `update_test_case/2`, `retire_test_case/2`,
-  `promote_run/2`, `suite_revision/1`, `run_suite/3`, `run_tool_suite/1`,
-  `drift/1`, `drifted/1`.
+  `promote_run/2`, `suite_revision/1`, `run_suite/3`, `run_tool_suite/1`.
 
   ### Tools and middleware
 
@@ -136,10 +136,11 @@ defmodule Atelier do
   `actor/2`, `anonymous_actor/0`, `can?/2`, `identified?/1`, `permissions/0`,
   `remember_actor/1`, `actor_label/1`, `actor_labels/1`.
 
-  ### Maintenance
+  ### Bundles
 
-  `export_definition/2`, `export_test_cases/2`, `export_tool_contracts/2`,
-  `decode_export/1`, `export_changed?/2`.
+  `export_bundle/1`, `bundle/2`, `import_bundle/2`, `decode_export/1`,
+  `export_changed?/2`. One format for a backup, a restore, a migration's
+  initial import, and a transfer between environments.
 
   ## The names you still have to know
 
@@ -666,12 +667,6 @@ defmodule Atelier do
   @doc "Run every tool case."
   defdelegate run_tool_suite(opts \\ []), to: Tests.Runner
 
-  @doc "Compare exported definitions against what this database holds."
-  defdelegate drift(opts \\ []), to: Tests.Drift, as: :compare
-
-  @doc "The agent keys whose exported definition disagrees with this database."
-  defdelegate drifted(opts \\ []), to: Tests.Drift
-
   @doc "How much this suite would cost to run, before running it."
   defdelegate suite_estimate(test_cases, opts \\ []), to: Tests.Budget, as: :estimate
 
@@ -1067,8 +1062,8 @@ defmodule Atelier do
   @doc """
   The content hash of a definition.
 
-  Deterministic across machines and releases — drift detection, approvals
-  binding to content, and churn-free exports all rest on that.
+  Deterministic across machines and releases — approvals binding to content,
+  and churn-free bundles, both rest on that.
   """
   defdelegate content_hash(definition), to: Definition
 
@@ -1196,12 +1191,6 @@ defmodule Atelier do
 
   # ── Maintenance ────────────────────────────────────────────────────────────
 
-  @doc "A definition as the deterministic JSON that gets committed."
-  defdelegate export_definition(definition, opts \\ []), to: Export, as: :definition
-
-  @doc "Test cases as deterministic JSON."
-  defdelegate export_test_cases(test_cases, opts \\ []), to: Export, as: :test_cases
-
   @doc """
   Everything this database holds, as one bundle.
 
@@ -1232,9 +1221,6 @@ defmodule Atelier do
   @spec import_bundle(String.t() | map(), keyword()) :: {:ok, map()} | {:error, term()}
   def import_bundle(bundle, opts \\ []),
     do: Atelier.Bundle.Writer.write(Atelier.Config.repo!(), bundle, opts)
-
-  @doc "Tool contracts as deterministic JSON."
-  defdelegate export_tool_contracts(contracts, opts \\ []), to: Export, as: :tool_contracts
 
   @doc "Read an exported JSON document back."
   defdelegate decode_export(json), to: Export, as: :decode

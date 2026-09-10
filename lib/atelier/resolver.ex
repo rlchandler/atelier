@@ -76,9 +76,7 @@ defmodule Atelier.Resolver do
         definition
 
       {:error, :not_found} ->
-        # Not an error condition: an agent that has not been adopted yet is the
-        # normal state during migration, and the code path is still authoritative.
-        fallback(agent_key, opts, :not_adopted)
+        fallback(agent_key, opts, :no_such_agent)
 
       {:error, reason} ->
         Logger.error("[atelier] resolve failed for #{agent_key}: #{inspect(reason)}")
@@ -103,16 +101,27 @@ defmodule Atelier.Resolver do
   defp fallback(agent_key, opts, reason) do
     case Keyword.get(opts, :fallback) do
       fun when is_function(fun, 0) ->
-        if reason != :not_adopted do
-          Logger.error("[atelier] falling back to code definition for #{agent_key}")
+        if reason != :no_such_agent do
+          Logger.error("[atelier] falling back for #{agent_key} after #{inspect(reason)}")
         end
 
         fun.()
 
       _ ->
-        raise "no definition for #{inspect(agent_key)} and no :fallback given (#{inspect(reason)})"
+        raise explain(agent_key, reason)
     end
   end
+
+  # Agents arrive by migration, so "no such agent" on a deployed system almost
+  # always means the migrations have not run. Saying that beats a bare
+  # not-found, which sends somebody looking at the agent key.
+  defp explain(agent_key, :no_such_agent) do
+    "no agent #{inspect(agent_key)} in this database — it arrives with the " <>
+      "migration that imports agents, so check that migrations have run"
+  end
+
+  defp explain(agent_key, reason),
+    do: "cannot resolve #{inspect(agent_key)}: #{inspect(reason)}"
 
   defp safe_active_definition(agent_key) do
     case Definitions.active_definition(agent_key) do

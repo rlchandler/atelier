@@ -135,8 +135,8 @@ stores it:
 # without a deploy — the one supported way into a fresh database
 Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
 
-# what should this agent run, right now — cache, then database, then the
-# committed files in priv/, then your fallback. It never fails.
+# what should this agent run, right now — cache, then database, then this
+# node's last-known copy. Raises if none of them can answer.
 Atelier.definition("conversation")
 
 # build the agent your runtime would run, and get it back instead of running it
@@ -194,10 +194,11 @@ its own `MIX_ENV`, which is `:prod` whatever the parent is doing — so what kee
 module's absence. That is the stronger of the two anyway: it fails the build
 with a file and a line.
 
-`use Atelier.Test.Suite` generates one ExUnit test per exported case, read
-from the committed files rather than the database, so your agent suite runs in a
+`use Atelier.Test.Suite` generates one ExUnit test per case in a bundle, read
+from the committed file rather than the database, so your agent suite runs in a
 fresh checkout with no database and no API keys — in the same CI step, with the
-same output, as everything else.
+same output, as everything else. A bundle is frozen, so it checks the cases that
+were frozen, not every case the database now holds.
 
 ### Fixtures, test cases, runs
 
@@ -361,12 +362,18 @@ and a number hardcoded here is a number that makes the library wrong for them.
 ## Mix tasks
 
 ```
-mix atelier.export [--check]        write definitions and cases to priv/, or verify them
+mix atelier.snapshot --out FILE     freeze this database as one bundle
+mix atelier.import FILE             read a bundle in; --on-conflict skip|draft
 mix atelier.test [--live]           every agent, tool, and chain suite
 mix atelier.test --agent KEY        one subject; also --tool NAME, --chain KEY
 mix atelier.pull --from NAME        bring definitions from another environment
 mix atelier.push --to NAME          send one there, where it lands as a draft
 ```
+
+A bundle is the backup, the restore, the migration's initial import, and what
+a transfer moves — one artifact in one format. Neither `import` nor `pull`
+publishes: a change reaches production through a change request, however it
+arrived.
 
 ## The rule this package is built under
 
