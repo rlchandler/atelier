@@ -131,8 +131,9 @@ one module, named for what you are trying to do rather than how the library
 stores it:
 
 ```elixir
-# bring a bundle of agents in from a migration, so they can be edited
-# without a deploy — the one supported way into a fresh database
+# bring agents in from a migration, so they can be edited without a deploy —
+# the one supported way into a fresh database. Chains go in the same way, with
+# Atelier.Migration.import_chains/2.
 Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
 
 # what should this agent run, right now — cache, then database, then this

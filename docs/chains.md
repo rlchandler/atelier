@@ -34,43 +34,58 @@ version**, so the version answers "what did we actually ship" rather than "what
 would run if every step were current". Publishing a step's agent does not change
 a published chain; republishing the chain does.
 
-A chain gets into a database the same way agents do: a bundle, read by a
-migration. The `chains` section carries the steps, and the agents the steps
-name have to be in the same bundle or already there — a step pins an agent
+A chain gets into a database the same way agents do: a migration. Write it out
+in the migration itself, after the agents its steps name — a step pins an agent
 version, and there is nothing to pin to otherwise.
 
-```json
-{
-  "kind": "atelier_bundle",
-  "format_version": 1,
-  "chains": [
-    {
-      "key": "infra_build",
-      "name": "Infrastructure build",
-      "description": "Requirements in, planned infrastructure out.",
-      "steps": [
-        {"position": 1, "name": "Generate Infrastructure List",
-         "agent_key": "infra_build:generate-infrastructure-list", "agent_version": 1},
-        {"position": 2, "name": "Terraform Generator", "agent_key": "infra_build:terraform-generator",
-         "agent_version": 1, "verify": "terraform", "repair": {"max": 3}, "context": ["workdir"]},
-        {"position": 3, "name": "Cost Estimator", "agent_key": "infra_build:cost-estimator",
-         "agent_version": 1, "context": ["workdir"]},
-        {"position": 4, "name": "Run Plan", "agent_key": "infra_build:run-plan", "agent_version": 1,
-         "gate": "approval", "verify": "plan",
-         "repair": {"max": 3, "step": "Terraform Generator"}, "context": ["workdir"]},
-        {"position": 5, "name": "Ensure Data Safety", "agent_key": "infra_build:ensure-data-safety",
-         "agent_version": 1, "context": ["plan_json"]}
+```elixir
+defmodule MyApp.Repo.Migrations.ImportInfraBuild do
+  use Ecto.Migration
+
+  @chains [
+    %{
+      key: "infra_build",
+      name: "Infrastructure build",
+      description: "Requirements in, planned infrastructure out.",
+      steps: [
+        %{name: "Generate Infrastructure List",
+          agent_key: "infra_build:generate-infrastructure-list"},
+        %{name: "Terraform Generator", agent_key: "infra_build:terraform-generator",
+          verify: "terraform", repair: %{max: 3}, context: ["workdir"]},
+        %{name: "Cost Estimator", agent_key: "infra_build:cost-estimator",
+          context: ["workdir"]},
+        %{name: "Run Plan", agent_key: "infra_build:run-plan",
+          gate: "approval", verify: "plan",
+          repair: %{max: 3, step: "Terraform Generator"}, context: ["workdir"]},
+        %{name: "Ensure Data Safety", agent_key: "infra_build:ensure-data-safety",
+          context: ["plan_json"]}
       ]
     }
   ]
-}
+
+  def up, do: Atelier.Migration.import_chains(@chains)
+  def down, do: Atelier.Migration.remove_chains(["infra_build"])
+end
 ```
 
+`position` comes from the order you wrote the steps in, and `agent_version`
+defaults to `1` — the version an import writes. A step that should follow its
+agent's live version says `follow_live: true` instead. A step naming an agent
+the database does not have raises, rather than importing cleanly and failing on
+its first run.
+
+For a database that already has its agents and chains, the other way in is a
+**bundle** — the file `mix atelier.snapshot` writes, carrying the same `chains`
+section as JSON:
+
 ```elixir
-# in a migration
-def up, do: Atelier.Migration.import_bundle(@bundle)
-def down, do: Atelier.Migration.remove_bundle(@bundle)
+def up, do: Atelier.Migration.import_bundle("priv/repo/seeds/agents.json")
+def down, do: Atelier.Migration.remove_bundle("priv/repo/seeds/agents.json")
 ```
+
+Both write the same rows. Choose by where the chain is coming from: a bundle
+when it already exists somewhere, the maps above when you are writing it for the
+first time.
 
 After that the chain is this database's: edited in the builder, published
 through a change request. A later import leaves it alone.

@@ -64,6 +64,32 @@ defmodule Atelier.ReadmeTest do
     end
   end
 
+  test "the docs call functions that exist" do
+    # The module check above misses the thing most likely to be wrong: an
+    # example calling a helper that was never written, or one that has since
+    # been renamed. Arity is not checked, because defaults make it ambiguous
+    # from prose and the name is what rots.
+    #
+    # `String.to_atom/1` over files in this repository, which is not user input.
+    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+      missing =
+        ~r/\b(Atelier(?:\.[A-Z]\w*)*)\.([a-z_][\w?!]*)\(/
+        |> Regex.scan(File.read!(path))
+        |> Enum.map(fn [_, module, fun] ->
+          {Module.concat([module]), String.to_atom(fun)}
+        end)
+        |> Enum.uniq()
+        |> Enum.reject(fn {module, fun} ->
+          Code.ensure_loaded?(module) and
+            Enum.any?(module.__info__(:functions), fn {name, _arity} -> name == fun end)
+        end)
+
+      assert missing == [],
+             "#{Path.basename(path)} calls functions that do not exist: " <>
+               Enum.map_join(missing, ", ", fn {m, f} -> "#{inspect(m)}.#{f}" end)
+    end
+  end
+
   test "every module it tells you to write is one that exists" do
     named =
       ~r/`(Atelier(?:\.\w+)*)`/
