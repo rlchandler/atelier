@@ -149,7 +149,7 @@ defmodule Atelier.Web.TraceShowLive do
         {:noreply,
          assign(socket,
            flash_note:
-             "This trace is not from an agent the builder has adopted, so there is nowhere to put a fixture."
+             "This trace is not from an agent in this database, so there is nowhere to put a fixture."
          )}
     end
   end
@@ -274,7 +274,7 @@ defmodule Atelier.Web.TraceShowLive do
         <ToolView.contract :if={@tool} contract={@tool} href={Paths.tool(@prefix, @tool_name)} />
         <p :if={is_nil(@tool)} class="ab-empty">
           <span class="ab-mono">{@tool_name}</span> isn't in the catalog — the trace
-          named a tool this workspace hasn't adopted, so there's no contract to show.
+          named a tool this workspace has no contract for, so there's nothing to show.
         </p>
         <:footer>
           <button type="button" phx-click="close_tool" class="ab-button">Close</button>

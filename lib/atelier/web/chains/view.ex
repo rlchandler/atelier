@@ -89,7 +89,7 @@ defmodule Atelier.Web.Chains.View do
             <span :if={step["behind?"]} class="ab-pill warn">
               agent is on v{step["live_version"]}
             </span>
-            <span :if={step["missing?"]} class="ab-pill err">agent not adopted</span>
+            <span :if={step["missing?"]} class="ab-pill err">no such agent</span>
           </td>
           <td>
             <span class="ab-pill mute">{step["handoff"] || "accumulate"}</span>

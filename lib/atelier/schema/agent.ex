@@ -25,8 +25,12 @@ defmodule Atelier.Schema.Agent do
     field(:name, :string)
     field(:description, :string)
 
-    # How the host builds this agent today. Kept for the inventory view and for
-    # the adopt path; the library does not dispatch on it.
+    # How this agent got here: `"authored"` for one written in the builder,
+    # `"imported"` for one a bundle brought in — a migration's initial import,
+    # or a restore. Two values, because there are now two ways in. It is for
+    # the inventory view; the library does not dispatch on it. Databases that
+    # predate the import path may still hold `"library"` or a host's own word,
+    # which reads fine and means nothing else.
     field(:construction_path, :string)
 
     field(:active_version_id, :binary_id)

@@ -622,7 +622,7 @@ defmodule Atelier.Web.DraftEditLive do
     ~H"""
     <.shell title={@key} prefix={@prefix} active={:agents}>
       <div class="ab-card">
-        <p class="ab-empty">No agent with that key has been adopted.</p>
+        <p class="ab-empty">There is no agent under that key in this database.</p>
       </div>
     </.shell>
     """

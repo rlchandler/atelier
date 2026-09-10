@@ -42,7 +42,7 @@ defmodule Atelier do
 
   `agents/1`, `agent/1`, `agent!/1`, `definition/2`, `definition!/2`,
   `published_definition/1`, `published_version/1`, `versions/1`, `version/2`,
-  `adopt/2`, `invalidate/1`, `invalidate_all/0`.
+  `invalidate/1`, `invalidate_all/0`.
 
   `definition/2` is the everyday one and the one production calls: it answers
   *"what should this agent run"* from cache, then the database, then the files in
@@ -103,7 +103,7 @@ defmodule Atelier do
 
   ### Chains
 
-  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`, `adopt_chain/3`,
+  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`,
   `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`, `start_chain/3`,
   `advance_chain/2`, `approve_chain/2`, `run_chain/3`, `chain_step_runs/1`.
 
@@ -296,14 +296,6 @@ defmodule Atelier do
 
   @doc "One version of an agent by number, or `nil`."
   defdelegate version(agent_key, number), to: Definitions, as: :get_version
-
-  @doc """
-  Bring a code-defined definition under management as version 1, and make it live.
-
-  Idempotent: an agent that already exists is left alone, which is what makes
-  this safe to call on every boot.
-  """
-  defdelegate adopt(definition, opts \\ []), to: Definitions
 
   @doc "Drop this node's cached definition for an agent, and tell the others to."
   defdelegate invalidate(agent_key), to: Resolver
@@ -547,10 +539,10 @@ defmodule Atelier do
   @doc "Subscribe the caller to a session's events."
   defdelegate assistant_subscribe(session), to: Atelier.Assistant, as: :subscribe
 
-  @doc "The assistant's definition: the adopted `atelier:assistant`, else the baseline."
+  @doc "The assistant's definition: the stored `atelier:assistant`, else the baseline."
   defdelegate assistant_definition(), to: Atelier.Assistant, as: :definition
 
-  @doc "The definition the library ships for the assistant, for a host to adopt."
+  @doc "The definition the library ships for the assistant, before v22 seeded it."
   defdelegate assistant_baseline(), to: Atelier.Assistant.Baseline, as: :definition
 
   @doc "The assistant's agent key."
@@ -600,8 +592,8 @@ defmodule Atelier do
 
   @doc """
   A fixture from a captured turn, with what production answered recorded as
-  a `baseline` run against it. `{:error, :no_agent}` for a trace from nothing
-  the builder has adopted.
+  a `baseline` run against it. `{:error, :no_agent}` for a trace from an agent
+  this database does not have.
   """
   defdelegate fixture_from_trace(trace, event, opts \\ []), to: Fixtures, as: :from_trace
 
@@ -944,11 +936,6 @@ defmodule Atelier do
 
   @doc "The live version of a chain, or `nil`."
   defdelegate chain_version(key), to: Chains, as: :active_version
-
-  @doc false
-  # Retired in favour of `import_bundle/2`; kept only until the initial
-  # snapshot has been frozen from it, then deleted with the rest of adoption.
-  defdelegate adopt_chain(key, steps, opts \\ []), to: Chains, as: :adopt
 
   @doc "Record a new version of a chain."
   defdelegate create_chain_version(chain, steps, opts \\ []), to: Chains, as: :create_version

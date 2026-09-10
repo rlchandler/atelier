@@ -77,61 +77,6 @@ defmodule Atelier.Chains do
   end
 
   @doc """
-  Adopt a chain from code, pinning each step to its agent's live version.
-
-  Byte for byte, like agent adoption: the arrangement that already exists becomes
-  version 1, so nothing changes and the two can be compared. Idempotent.
-  """
-  @spec adopt(String.t(), [map()], keyword()) ::
-          {:ok, Chain.t(), ChainVersion.t()} | {:error, term()}
-  def adopt(key, steps, opts \\ []) when is_binary(key) and is_list(steps) do
-    case get(key) do
-      %Chain{active_version_id: id} = chain when not is_nil(id) ->
-        {:ok, chain, repo().get(ChainVersion, id)}
-
-      existing ->
-        do_adopt(existing, key, steps, opts)
-    end
-  end
-
-  defp do_adopt(existing, key, steps, opts) do
-    repo().transaction(fn ->
-      chain =
-        existing ||
-          %Chain{}
-          |> Chain.changeset(%{
-            key: key,
-            name: Keyword.get(opts, :name, key),
-            description: Keyword.get(opts, :description)
-          })
-          |> repo().insert!()
-
-      version =
-        %ChainVersion{}
-        |> ChainVersion.changeset(%{
-          chain_id: chain.id,
-          version: next_version(chain.id),
-          status: "published",
-          steps: pin_steps(steps),
-          changelog: Keyword.get(opts, :changelog, "Adopted from code"),
-          published_at: DateTime.utc_now()
-        })
-        |> repo().insert!()
-
-      chain =
-        chain
-        |> Chain.changeset(%{active_version_id: version.id})
-        |> repo().update!()
-
-      {chain, version}
-    end)
-    |> case do
-      {:ok, {chain, version}} -> {:ok, chain, version}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  @doc """
   Append a new chain version.
 
   `steps` may carry an explicit `agent_version`; where it does not, the agent's

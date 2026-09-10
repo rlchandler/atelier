@@ -34,26 +34,46 @@ version**, so the version answers "what did we actually ship" rather than "what
 would run if every step were current". Publishing a step's agent does not change
 a published chain; republishing the chain does.
 
-Bring one under management the way you adopt an agent — byte for byte, so
-adopting changes nothing:
+A chain gets into a database the same way agents do: a bundle, read by a
+migration. The `chains` section carries the steps, and the agents the steps
+name have to be in the same bundle or already there — a step pins an agent
+version, and there is nothing to pin to otherwise.
+
+```json
+{
+  "kind": "atelier_bundle",
+  "format_version": 1,
+  "chains": [
+    {
+      "key": "infra_build",
+      "name": "Infrastructure build",
+      "description": "Requirements in, planned infrastructure out.",
+      "steps": [
+        {"position": 1, "name": "Generate Infrastructure List",
+         "agent_key": "infra_build:generate-infrastructure-list", "agent_version": 1},
+        {"position": 2, "name": "Terraform Generator", "agent_key": "infra_build:terraform-generator",
+         "agent_version": 1, "verify": "terraform", "repair": {"max": 3}, "context": ["workdir"]},
+        {"position": 3, "name": "Cost Estimator", "agent_key": "infra_build:cost-estimator",
+         "agent_version": 1, "context": ["workdir"]},
+        {"position": 4, "name": "Run Plan", "agent_key": "infra_build:run-plan", "agent_version": 1,
+         "gate": "approval", "verify": "plan",
+         "repair": {"max": 3, "step": "Terraform Generator"}, "context": ["workdir"]},
+        {"position": 5, "name": "Ensure Data Safety", "agent_key": "infra_build:ensure-data-safety",
+         "agent_version": 1, "context": ["plan_json"]}
+      ]
+    }
+  ]
+}
+```
 
 ```elixir
-{:ok, chain, version} =
-  Atelier.adopt_chain(
-    "infra_build",
-    [
-      %{"name" => "Generate Infrastructure List", "agent_key" => "infra_build:generate-infrastructure-list"},
-      %{"name" => "Terraform Generator", "agent_key" => "infra_build:terraform-generator",
-        "verify" => "terraform", "repair" => %{"max" => 3}, "context" => ["workdir"]},
-      %{"name" => "Cost Estimator", "agent_key" => "infra_build:cost-estimator", "context" => ["workdir"]},
-      %{"name" => "Run Plan", "agent_key" => "infra_build:run-plan",
-        "gate" => "approval", "verify" => "plan",
-        "repair" => %{"max" => 3, "step" => "Terraform Generator"}, "context" => ["workdir"]},
-      %{"name" => "Ensure Data Safety", "agent_key" => "infra_build:ensure-data-safety", "context" => ["plan_json"]}
-    ],
-    name: "Infrastructure build",
-    description: "Requirements in, planned infrastructure out."
-  )
+# in a migration
+def up, do: Atelier.Migration.import_bundle(@bundle)
+def down, do: Atelier.Migration.remove_bundle(@bundle)
+```
+
+After that the chain is this database's: edited in the builder, published
+through a change request. A later import leaves it alone.
 
 Atelier.chains()                    # every chain
 Atelier.chain("infra_build")        # one, or nil
@@ -61,11 +81,11 @@ Atelier.chain_version("infra_build")   # the live version
 Atelier.chain_versions(chain)          # its history
 ```
 
-Adoption is idempotent: adopting a chain that already has a live version returns
-what is there rather than writing a second version saying the same thing.
+Import is idempotent: a chain this database already has is skipped rather than
+given a second version saying the same thing.
 
-Each step's `agent_version` is filled in at write time from the agent's live
-version, unless the step asks to follow live:
+A step written in the builder gets its `agent_version` filled in at save time
+from the agent's live version, unless the step asks to follow live:
 
 ```elixir
 %{"agent_key" => "infra_build:run-plan", "follow_live" => true}
@@ -386,7 +406,7 @@ reads it, and a link to the full trace of every attempt.
 
 | Module | What it does |
 |---|---|
-| `Atelier.Chains` | chains and versions: adopt, author, draft, publish, resolve a step |
+| `Atelier.Chains` | chains and versions: author, draft, publish, resolve a step |
 | `Atelier.Chains.Steps` | editing a step list, as pure functions |
 | `Atelier.Chains.Diff` | what changed between two arrangements, in words |
 | `Atelier.Chains.Runner` | running one: hand-off, gate, verify, repair |

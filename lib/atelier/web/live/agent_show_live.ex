@@ -130,9 +130,8 @@ defmodule Atelier.Web.AgentShowLive do
 
       <div :if={is_nil(@agent)} class="ab-card">
         <p class="ab-empty">
-          <span class="ab-mono">{@key}</span>
-          has not been adopted. It still builds from code — adopting records that
-          code definition as version 1 so the two can be compared.
+          There is no agent under <span class="ab-mono">{@key}</span> in this database.
+          Agents arrive with a migration that imports them, or are written here.
         </p>
       </div>
 

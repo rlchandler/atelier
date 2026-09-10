@@ -2,10 +2,10 @@ defmodule Atelier.Assistant.Baseline do
   @moduledoc """
   The assistant's definition as the library ships it.
 
-  A host adopts it under `atelier:assistant` like any of its own agents, so
-  the prompt is versioned, tested, and published through a change request —
-  the builder's own agent is edited in the builder. Until it is adopted, and
-  whenever the database cannot answer, this is what runs.
+  Migration v22 writes it into the database under `atelier:assistant`, so the
+  prompt is versioned, tested, and published through a change request — the
+  builder's own agent is edited in the builder. This is what runs before that
+  migration, and whenever the database cannot answer.
 
   The model comes from `config :atelier, assistant: [provider:, model:]`,
   because the library does not know which provider a host pays.

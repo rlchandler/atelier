@@ -41,8 +41,7 @@ defmodule Atelier.Migrations.V22 do
         "format_version" => 1,
         "agents" => [%{"definition" => definition()}]
       },
-      prefix: prefix,
-      construction_path: "library"
+      prefix: prefix
     )
     |> case do
       {:ok, _result} -> :ok

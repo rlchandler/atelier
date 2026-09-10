@@ -405,7 +405,7 @@ defmodule Atelier.Web.Layouts do
 
   @doc """
   An agent's display name for headings and breadcrumbs, falling back to its key
-  when the agent has no stored name (e.g. code-defined but not yet adopted).
+  when there is no agent under it, or it has no stored name.
   """
   def agent_display_name(nil), do: nil
 

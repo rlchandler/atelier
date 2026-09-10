@@ -131,8 +131,9 @@ one module, named for what you are trying to do rather than how the library
 stores it:
 
 ```elixir
-# adopt what your code already defines, so it can be edited without a deploy
-Atelier.adopt(definition)
+# bring a bundle of agents in from a migration, so they can be edited
+# without a deploy — the one supported way into a fresh database
+Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
 
 # what should this agent run, right now — cache, then database, then the
 # committed files in priv/, then your fallback. It never fails.
@@ -288,14 +289,16 @@ working copy, a fixture written from a sentence, assertions from "it must
 mention the rollback command", a prompt fix proposed from a bad run. Its
 edits land where the person's would — in the form, unsaved — and it acts as
 the signed-in person with their permissions. It cannot approve, publish, or
-delete, and it is itself an Atelier agent (`atelier:assistant`): adopt the
-baseline and its prompt is yours to edit, test, and publish like any other.
+delete, and it is itself an Atelier agent (`atelier:assistant`): the library's
+own migration writes it into your database, and from then on its prompt is
+yours to edit, test, and publish like any other.
 
 ```elixir
 config :atelier, assistant: [provider: "anthropic", model: "claude-sonnet-5"]
-
-Atelier.adopt(Atelier.assistant_baseline())   # at boot, beside your own agents
 ```
+
+The model is read at migration time, so an environment pointed at another
+provider gets that provider.
 
 A screen of your own gets the assistant by implementing
 `Atelier.Assistant.Surface` — what it can read there, what it may do — and

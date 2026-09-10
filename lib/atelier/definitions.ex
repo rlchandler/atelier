@@ -88,62 +88,6 @@ defmodule Atelier.Definitions do
   end
 
   @doc """
-  Record a code-defined agent as version 1 and make it live.
-
-  Adoption is byte-for-byte: the definition handed in is stored exactly as given,
-  so adopting changes nothing about how the agent behaves. That is the point —
-  it is the step that lets the resolver take over without anyone having to trust
-  that the two paths agree, because the parity check can then compare them.
-
-  Idempotent: adopting an agent that already exists returns the existing row
-  rather than creating a second version that says the same thing.
-  """
-  @spec adopt(Definition.t(), keyword()) :: {:ok, Agent.t(), Version.t()} | {:error, term()}
-  def adopt(%Definition{} = definition, opts \\ []) do
-    case get_agent_by_key(definition.agent_key) do
-      %Agent{active_version_id: id} = agent when not is_nil(id) ->
-        {:ok, agent, repo().get(Version, id)}
-
-      existing ->
-        do_adopt(existing, definition, opts)
-    end
-  end
-
-  defp do_adopt(existing, definition, opts) do
-    repo().transaction(fn ->
-      agent =
-        existing ||
-          insert!(%Agent{}, Agent, %{
-            key: definition.agent_key,
-            name: definition.name || definition.agent_key,
-            description: definition.description,
-            construction_path: Keyword.get(opts, :construction_path)
-          })
-
-      version =
-        insert!(%Version{}, Version, %{
-          agent_id: agent.id,
-          version: next_version_number(agent.id),
-          status: "published",
-          definition: Definition.to_map(definition),
-          content_hash: Definition.content_hash(definition),
-          format_version: definition.format_version,
-          origin: "adopted",
-          changelog: Keyword.get(opts, :changelog, "Adopted from code"),
-          published_at: DateTime.utc_now()
-        })
-
-      agent = insert!(agent, Agent, %{active_version_id: version.id})
-
-      {agent, version}
-    end)
-    |> case do
-      {:ok, {agent, version}} -> {:ok, agent, version}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  @doc """
   Author a new agent: an agent row with no live version, and a version 1 draft
   held by the author.
 

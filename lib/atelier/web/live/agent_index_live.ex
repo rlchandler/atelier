@@ -6,9 +6,9 @@ defmodule Atelier.Web.AgentIndexLive do
   of what an application's agents are made of. It is also where a new one
   starts — **New agent** opens the authoring form.
 
-  Agents that exist in code but have never been adopted show as **unmanaged**,
-  because a list that quietly omits them would be worse than no list: it would
-  read as complete.
+  An agent with no live version says so rather than being left out, because a
+  list that quietly omits one would be worse than no list: it would read as
+  complete.
 
   Internal. The public API is `Atelier`.
   """
@@ -79,10 +79,14 @@ defmodule Atelier.Web.AgentIndexLive do
         <a :if={@may_draft?} href={Paths.new_agent(@prefix)} class="ab-button ab-primary">New agent</a>
       </:actions>
 
+      <%!-- An empty database is almost always a deploy whose migrations have
+      not run, and reading it as "an install with no agents" sends somebody
+      looking in the wrong place. Say which, and say what puts agents here. --%>
       <div :if={@agents == []} class="ab-card">
         <p class="ab-empty">
-          No agents adopted yet. Adopting records each code-defined agent as version 1,
-          byte for byte, which changes no behaviour — it only makes the comparison possible.
+          No agents in this database. Agents arrive with a migration that imports them,
+          so an empty list on a fresh deploy usually means migrations have not run yet.
+          Otherwise, <a href={Paths.new_agent(@prefix)}>write one</a>.
         </p>
       </div>
 
@@ -108,7 +112,7 @@ defmodule Atelier.Web.AgentIndexLive do
               <td>
                 <span :if={agent.version} class="ab-pill ok">v{agent.version}</span>
                 <span :if={is_nil(agent.version) and agent.authored?} class="ab-pill warn">unpublished</span>
-                <span :if={is_nil(agent.version) and not agent.authored?} class="ab-pill warn">unmanaged</span>
+                <span :if={is_nil(agent.version) and not agent.authored?} class="ab-pill warn">no live version</span>
               </td>
               <td class="ab-mono">{agent.model || "—"}</td>
               <td class="ab-mono">{agent.tool_count || 0}</td>

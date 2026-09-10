@@ -91,7 +91,7 @@ defmodule Atelier.Assistant.Surfaces.Trace do
     trace = env.assigns[:trace]
     agent = env.assigns[:agent]
 
-    with %{} <- agent || {:error, "this trace is not from an agent the builder has adopted"},
+    with %{} <- agent || {:error, "this trace is not from an agent in this database"},
          %{type: "llm_interaction"} = event <- event(env, seq) || {:error, "no event ##{seq}"},
          {:ok, fixture} <- Atelier.Fixtures.from_trace(trace, event) do
       {:ok, "kept turn #{seq} as the fixture #{fixture.name}; opening the editor on it",
