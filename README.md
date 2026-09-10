@@ -363,6 +363,8 @@ and a number hardcoded here is a number that makes the library wrong for them.
 
 ```
 mix atelier.snapshot --out FILE     freeze this database as one bundle
+mix atelier.snapshot --agent KEY    one agent, with the contracts it names
+mix atelier.snapshot --chain KEY    one chain, with the agents its steps pin
 mix atelier.import FILE             read a bundle in; --on-conflict skip|draft
 mix atelier.test [--live]           every agent, tool, and chain suite
 mix atelier.test --agent KEY        one subject; also --tool NAME, --chain KEY

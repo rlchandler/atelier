@@ -84,6 +84,14 @@ Atelier.chain_versions(chain)          # its history
 Import is idempotent: a chain this database already has is skipped rather than
 given a second version saying the same thing.
 
+To take one out again — to move it to another environment, or hand it to
+somebody — `mix atelier.snapshot --chain infra_build --out chain.json`. It
+brings the agents its steps name, at the version each step pinned rather than
+whatever is live now, because a chain that travels with its agents' current
+prompts is not the chain that was running. The pins come out as `1`, which is
+the version an import writes; `--no-agents` takes the arrangement alone, for a
+target you know already has them.
+
 A step written in the builder gets its `agent_version` filled in at save time
 from the agent's live version, unless the step asks to follow live:
 

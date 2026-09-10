@@ -16,8 +16,28 @@ defmodule Mix.Tasks.Atelier.Snapshot do
     * **A backup**, taken as often as you like.
 
   Sections default to everything. Naming any (`--agents`, `--chains`,
-  `--tools`, `--middleware`, `--cases`) takes only those, because one agent
-  travelling on its own is a first-class thing.
+  `--tools`, `--middleware`, `--cases`) takes only those; naming one with
+  `--no-` takes everything else.
+
+  ## One agent, or one chain
+
+      mix atelier.snapshot --agent support:triage --out triage.json
+      mix atelier.snapshot --chain infra_build --out chain.json
+
+  Both repeat, and both may be combined. One agent travelling on its own is a
+  first-class thing — "send me your triage agent" and "restore everything" are
+  the same operation at different sizes.
+
+  `--chain` brings the agents its steps name, at the **version each step
+  pinned**: a chain that arrived without them would land as steps pointing at
+  nothing, and one that arrived with whatever is live now is not the chain that
+  was running. `--chain KEY --no-agents` takes the arrangement alone, for a
+  target you know already has the agents.
+
+  A key filter also narrows the tool and middleware contracts to the ones the
+  chosen definitions name, and the cases to the ones belonging to what
+  travelled. A definition whose contracts stayed behind imports fine and then
+  cannot be published, which is a worse place to find out.
   """
 
   use Mix.Task
@@ -28,14 +48,19 @@ defmodule Mix.Tasks.Atelier.Snapshot do
   def run(argv) do
     {opts, _rest} =
       OptionParser.parse!(argv,
-        strict: [out: :string, label: :string] ++ Enum.map(@sections, &{&1, :boolean})
+        strict:
+          [out: :string, label: :string, agent: :keep, chain: :keep] ++
+            Enum.map(@sections, &{&1, :boolean})
       )
 
     Mix.Task.run("app.start")
 
     bundle =
       Atelier.export_bundle(
-        Keyword.take(opts, [:label | @sections]) ++ [environment: to_string(Mix.env())]
+        Keyword.take(opts, [:label | @sections]) ++
+          keys(opts, :agent) ++
+          keys(opts, :chain) ++
+          [environment: to_string(Mix.env())]
       )
 
     case Keyword.get(opts, :out) do
@@ -46,6 +71,36 @@ defmodule Mix.Tasks.Atelier.Snapshot do
         File.mkdir_p!(Path.dirname(path))
         File.write!(path, bundle)
         Mix.shell().info("wrote #{path} (#{byte_size(bundle)} bytes)")
+        describe(bundle)
+    end
+  end
+
+  # `:keep` collects repeats as separate entries; the reader wants one list.
+  defp keys(opts, name) do
+    case Keyword.get_values(opts, name) do
+      [] -> []
+      values -> [{name, values}]
+    end
+  end
+
+  # What actually went in, because "--agent typo" writes a valid empty bundle
+  # and a file that is quietly about nothing is the failure worth catching here.
+  defp describe(bundle) do
+    case Atelier.decode_export(bundle) do
+      {:ok, decoded} ->
+        counts =
+          for section <- ~w(agents chains tools middleware cases),
+              items = decoded[section],
+              is_list(items) and items != [],
+              do: "#{length(items)} #{section}"
+
+        case counts do
+          [] -> Mix.shell().error("  it is empty — nothing matched")
+          counts -> Mix.shell().info("  " <> Enum.join(counts, ", "))
+        end
+
+      _ ->
+        :ok
     end
   end
 end
