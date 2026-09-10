@@ -24,7 +24,12 @@ defmodule Atelier.Bundle.Writer do
   alias Atelier.Bundle
   alias Atelier.Definition
 
-  @type result :: %{written: [String.t()], skipped: [String.t()], drafted: [String.t()]}
+  @type result :: %{
+          written: [String.t()],
+          skipped: [String.t()],
+          drafted: [String.t()],
+          blocked: [String.t()]
+        }
 
   @doc """
   Write every section a decoded bundle carries.
@@ -137,7 +142,7 @@ defmodule Atelier.Bundle.Writer do
   defp write_agent(repo, entry, opts) do
     key = agent_key(entry)
     definition = Map.get(entry, "definition", %{})
-    hash = Map.get(entry, "content_hash") || Definition.content_hash(definition)
+    hash = Map.get(entry, "content_hash") || canonical_hash(definition)
     now = now()
 
     case existing_agent(repo, key, opts) do
@@ -182,9 +187,28 @@ defmodule Atelier.Bundle.Writer do
   # for somebody to review — never over the live version.
   defp conflict(repo, agent, key, definition, hash, opts) do
     cond do
-      Keyword.get(opts, :on_conflict, :skip) != :draft -> %{empty() | skipped: [key]}
-      agent["live_hash"] == hash -> %{empty() | skipped: [key]}
-      true -> draft(repo, agent, key, definition, hash, opts)
+      Keyword.get(opts, :on_conflict, :skip) != :draft ->
+        %{empty() | skipped: [key]}
+
+      agent["live_hash"] == hash ->
+        %{empty() | skipped: [key]}
+
+      # The open draft already says this. Importing the same bundle twice is
+      # ordinary — a restore retried, a sync run on a schedule — and each one
+      # opening another draft version would bury the one somebody is reviewing.
+      agent["draft_hash"] == hash ->
+        %{empty() | skipped: [key]}
+
+      # A draft is open and says something else. Somebody is part-way through
+      # an edit, and moving the agent's draft pointer off it would lose their
+      # work as quietly as publishing over a live version would lose
+      # production's. Reported apart from a plain skip, because the caller
+      # asked for this definition and is not getting it.
+      agent["draft_hash"] ->
+        %{empty() | blocked: [key]}
+
+      true ->
+        draft(repo, agent, key, definition, hash, opts)
     end
   end
 
@@ -215,17 +239,35 @@ defmodule Atelier.Bundle.Writer do
     %{empty() | drafted: [key]}
   end
 
+  # A definition written by hand — in a migration, in a bundle assembled
+  # elsewhere — is hashed through the same constructor a saved one goes
+  # through. Hashing the map as handed over gives a different answer for a
+  # definition that merely omits a field it does not set, and a stored hash
+  # that disagrees with the definition beside it is wrong for everything that
+  # later compares the two: the conflict check here, and an approval bound to
+  # a version's content.
+  defp canonical_hash(definition) do
+    case Definition.from_map(definition) do
+      {:ok, parsed} -> Definition.content_hash(parsed)
+      _ -> Definition.content_hash(definition)
+    end
+  end
+
   defp existing_agent(repo, key, opts) do
     sql = """
-    SELECT a.id, v.content_hash
+    SELECT a.id, live.content_hash, draft.content_hash
     FROM #{table("atelier_agents", opts)} a
-    LEFT JOIN #{table("atelier_agent_versions", opts)} v ON v.id = a.active_version_id
+    LEFT JOIN #{table("atelier_agent_versions", opts)} live ON live.id = a.active_version_id
+    LEFT JOIN #{table("atelier_agent_versions", opts)} draft ON draft.id = a.draft_version_id
     WHERE a.key = $1
     """
 
     case query!(repo, sql, [key]).rows do
-      [[id, hash]] -> %{"id" => load_uuid(id), "live_hash" => hash}
-      _ -> nil
+      [[id, live, draft]] ->
+        %{"id" => load_uuid(id), "live_hash" => live, "draft_hash" => draft}
+
+      _ ->
+        nil
     end
   end
 
@@ -459,13 +501,14 @@ defmodule Atelier.Bundle.Writer do
 
   defp now, do: DateTime.utc_now()
 
-  defp empty, do: %{written: [], skipped: [], drafted: []}
+  defp empty, do: %{written: [], skipped: [], drafted: [], blocked: []}
 
   defp merge(a, b) do
     %{
       written: a.written ++ b.written,
       skipped: a.skipped ++ b.skipped,
-      drafted: a.drafted ++ b.drafted
+      drafted: a.drafted ++ b.drafted,
+      blocked: a.blocked ++ b.blocked
     }
   end
 end

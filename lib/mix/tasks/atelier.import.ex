@@ -12,7 +12,8 @@ defmodule Mix.Tasks.Atelier.Import do
   rewrite what production is running. `--on-conflict draft` lands the incoming
   definition as a draft on the existing agent instead — what promoting from
   another environment wants, and the same restraint a transfer over the network
-  already applies.
+  already applies. An agent someone already has a draft open on is left alone
+  either way and reported separately: their unsaved work is not ours to move.
 
   Neither publishes. A change reaches production through a change request,
   however it arrived.
@@ -49,8 +50,9 @@ defmodule Mix.Tasks.Atelier.Import do
     say("wrote", result.written)
     say("landed as drafts", result.drafted)
     say("skipped, already here", result.skipped)
+    say("not landed, a draft is already open on them", result.blocked)
 
-    if result == %{written: [], skipped: [], drafted: []},
+    if Enum.all?(Map.values(result), &(&1 == [])),
       do: Mix.shell().info("the bundle was empty")
   end
 

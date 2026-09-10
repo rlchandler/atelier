@@ -180,10 +180,16 @@ defmodule Atelier.Migration do
     end
   end
 
+  # Inside a migration the repo is the one the migration is running against,
+  # which is not necessarily the configured one — `mix ecto.migrate -r` names
+  # it, and a release migrating two repos runs the same file twice. Outside
+  # one, `Ecto.Migration.repo/0` raises rather than returning nil, so the check
+  # is for the runner the migration puts in the process dictionary.
   defp migration_repo do
-    if function_exported?(Ecto.Migration, :repo, 0),
-      do: apply(Ecto.Migration, :repo, []),
-      else: Atelier.Config.repo!()
+    case Process.get(:ecto_migration) do
+      %{runner: _} -> apply(Ecto.Migration, :repo, [])
+      _ -> Atelier.Config.repo!()
+    end
   end
 
   defp migration_opts(opts), do: Keyword.take(opts, [:prefix, :on_conflict])

@@ -52,8 +52,14 @@ defmodule Atelier.Bundle do
 
   Options: `:environment` and `:label` for the header.
   """
-  @spec encode(keyword() | map(), keyword()) :: String.t()
-  def encode(parts, opts \\ []) do
+  @spec encode(keyword() | map() | [Definition.t()], keyword()) :: String.t()
+  def encode(parts, opts \\ [])
+
+  # A bare list of definitions is the common case and reads better than
+  # `[agents: definitions]` at every call site that has just built some.
+  def encode([%Definition{} | _] = definitions, opts), do: encode([agents: definitions], opts)
+
+  def encode(parts, opts) do
     parts = Map.new(parts, fn {k, v} -> {to_string(k), v} end)
 
     payload =

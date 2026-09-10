@@ -87,6 +87,23 @@ defmodule Atelier.Config do
   def tool_registry!, do: fetch!(:tool_registry)
 
   @doc """
+  Whether a host-supplied module exports a function.
+
+  `function_exported?/3` answers for **loaded** modules, and a host's module is
+  loaded when something has called it. Asked first, before anything has, it
+  says no — so an optional callback reads as absent, a registry reads as
+  implementing nothing, and the answer depends on what ran earlier in the VM
+  rather than on the module. A check that fails when nothing is wrong is worse
+  than no check, because the first thing anyone does with it is stop believing
+  it. Load it, then ask.
+  """
+  @spec exports?(module() | nil, atom(), arity()) :: boolean()
+  def exports?(nil, _fun, _arity), do: false
+
+  def exports?(module, fun, arity) when is_atom(module) and is_atom(fun) and is_integer(arity),
+    do: Code.ensure_loaded?(module) and function_exported?(module, fun, arity)
+
+  @doc """
   The host's `Atelier.Context.Registry` implementation, or nil.
 
   Optional, unlike the tool registry: without one, `Atelier.Context`

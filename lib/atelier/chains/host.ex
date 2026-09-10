@@ -77,7 +77,7 @@ defmodule Atelier.Chains.Host do
         {:error, "no chain host implements verify #{inspect(name)}"}
 
       module ->
-        if function_exported?(module, :verify, 3),
+        if Atelier.Config.exports?(module, :verify, 3),
           do: module.verify(run, step, name),
           else: {:error, "#{inspect(module)} does not implement verify #{inspect(name)}"}
     end
@@ -104,9 +104,7 @@ defmodule Atelier.Chains.Host do
         default
 
       module ->
-        Code.ensure_loaded?(module)
-
-        if function_exported?(module, fun, length(args)),
+        if Atelier.Config.exports?(module, fun, length(args)),
           do: apply(module, fun, args),
           else: default
     end

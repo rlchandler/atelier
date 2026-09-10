@@ -143,12 +143,7 @@ defmodule Atelier.Runtime do
         {:error, :no_runtime_configured}
 
       runtime ->
-        # `ensure_loaded?` first: `function_exported?/3` answers for *loaded*
-        # modules, so on a cold VM every runtime looks like it cannot build an
-        # agent. A check that fails when nothing is wrong is worse than none.
-        Code.ensure_loaded?(runtime)
-
-        if function_exported?(runtime, :build, 2) do
+        if Atelier.Config.exports?(runtime, :build, 2) do
           runtime.build(definition, opts)
         else
           {:error, :not_supported}

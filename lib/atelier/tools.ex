@@ -187,7 +187,7 @@ defmodule Atelier.Tools do
   def declaration(name) do
     registry = registry()
 
-    if function_exported?(registry, :declaration, 1) do
+    if Config.exports?(registry, :declaration, 1) do
       registry.declaration(name)
     else
       nil

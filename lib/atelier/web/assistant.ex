@@ -110,7 +110,7 @@ defmodule Atelier.Web.Assistant do
     view = socket.view
 
     {socket, answer} =
-      if function_exported?(view, :assistant_apply, 2) do
+      if Atelier.Config.exports?(view, :assistant_apply, 2) do
         case view.assistant_apply(socket, edit) do
           {:ok, socket, summary} -> {socket, {:ok, summary}}
           {:error, why} -> {socket, {:error, why}}
@@ -144,7 +144,7 @@ defmodule Atelier.Web.Assistant do
       {:reload} ->
         view = socket.view
 
-        if function_exported?(view, :assistant_reload, 1),
+        if Atelier.Config.exports?(view, :assistant_reload, 1),
           do: {:noreply, view.assistant_reload(socket)},
           else: {:noreply, socket}
 

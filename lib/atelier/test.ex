@@ -262,8 +262,7 @@ defmodule Atelier.Test do
   def seed_middleware do
     registry = Atelier.config(:middleware_registry)
 
-    if (registry && Code.ensure_loaded?(registry)) and
-         function_exported?(registry, :implementations, 0) do
+    if Atelier.Config.exports?(registry, :implementations, 0) do
       for name <- registry.implementations() do
         Middleware.upsert(%{name: name, changelog: "Seeded for a test"})
       end
