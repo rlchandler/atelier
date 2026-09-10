@@ -93,13 +93,17 @@ defmodule Atelier.Web.AgentIndexLive do
       <div :if={@agents != []} class="ab-card ab-scroll">
         <table>
           <thead>
+            <%!-- `table-layout: fixed` splits the width evenly, and an agent
+            key is the one column here with a long unbreakable value in it. Left
+            to share equally it wrapped mid-token: "infra_build:co st-estimator". --%>
             <tr>
-              <th>Agent</th>
+              <th style="width: 26%">Agent</th>
               <th>Path</th>
-              <th>Live</th>
+              <th style="width: 5rem">Live</th>
               <th>Model</th>
-              <th>Tools</th>
-              <th>Versions</th>
+              <th style="width: 4rem">Tools</th>
+              <th style="width: 5rem">Versions</th>
+              <th style="width: 7rem"></th>
             </tr>
           </thead>
           <tbody>
@@ -117,6 +121,19 @@ defmodule Atelier.Web.AgentIndexLive do
               <td class="ab-mono">{agent.model || "—"}</td>
               <td class="ab-mono">{agent.tool_count || 0}</td>
               <td class="ab-mono">{agent.version_count}</td>
+              <%!-- One agent on its own, with the contracts it names, so
+              handing somebody a single agent does not mean handing them the
+              whole database. --%>
+              <td style="white-space: nowrap">
+                <a
+                  :if={agent.version}
+                  href={Paths.agent_bundle(@prefix, agent.key)}
+                  class="ab-button"
+                  title="Download this agent as a bundle"
+                >
+                  Download
+                </a>
+              </td>
             </tr>
           </tbody>
         </table>

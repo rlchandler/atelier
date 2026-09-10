@@ -204,7 +204,7 @@ defmodule Atelier.Web.TransferLive do
             <select name="on_conflict" phx-change="on_conflict">
               <option value="skip" selected={@on_conflict == :skip}>Leave it alone</option>
               <option value="draft" selected={@on_conflict == :draft}>
-                Land the incoming one as a draft
+                Open a draft for it, or update the draft already open
               </option>
             </select>
           </div>
@@ -220,9 +220,10 @@ defmodule Atelier.Web.TransferLive do
         </form>
 
         <p class="ab-empty">
-          Neither choice publishes, and neither touches an agent somebody has a
-          draft open on. A restored definition reaches production the way every
-          other one does: through a change request here.
+          Neither choice publishes. A restored definition reaches production the
+          way every other one does: through a change request here. Updating a
+          draft somebody already had open does not destroy it — the version it
+          replaces stays in that agent's history.
         </p>
 
         <div :if={@import_result} class="ab-card">
@@ -237,9 +238,12 @@ defmodule Atelier.Web.TransferLive do
             <strong>Already here, left alone:</strong>
             <span class="ab-mono">{Enum.join(@import_result.skipped, ", ")}</span>
           </p>
-          <p :if={@import_result.blocked != []}>
-            <strong>Not read in — a draft is already open on them:</strong>
-            <span class="ab-mono">{Enum.join(@import_result.blocked, ", ")}</span>
+          <p :if={@import_result.replaced != []}>
+            <strong>Landed as drafts, replacing one that was already open:</strong>
+            <span class="ab-mono">{Enum.join(@import_result.replaced, ", ")}</span>
+            <span class="ab-desc">
+              What each replaced is still in that agent's history as a draft version.
+            </span>
           </p>
           <p :if={Enum.all?(Map.values(@import_result), &(&1 == []))} class="ab-empty">
             That bundle was empty.

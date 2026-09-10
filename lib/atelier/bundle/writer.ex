@@ -18,6 +18,11 @@ defmodule Atelier.Bundle.Writer do
   over the network. Restoring a backup must not quietly rewrite what production
   is running.
 
+  Replacing an *open* draft is allowed under `:draft` and reported separately,
+  because a person may have had work open. What it replaces is not destroyed:
+  a draft becomes a new version row and the previous one stays in the agent's
+  history, so their edit is recoverable rather than gone.
+
   Internal. The public API is `Atelier`.
   """
 
@@ -28,7 +33,7 @@ defmodule Atelier.Bundle.Writer do
           written: [String.t()],
           skipped: [String.t()],
           drafted: [String.t()],
-          blocked: [String.t()]
+          replaced: [String.t()]
         }
 
   @doc """
@@ -37,7 +42,8 @@ defmodule Atelier.Bundle.Writer do
   Options:
 
     * `:on_conflict` — `:skip` (default) leaves what is already there alone;
-      `:draft` lands a differing definition as a draft on the existing agent.
+      `:draft` lands a differing definition as a draft on the existing agent,
+      opening one or replacing the one already open.
     * `:prefix` — the schema prefix, for a host that namespaces its tables.
     * `:construction_path` — what an agent records about where it came from,
       `"imported"` unless the caller says otherwise.
@@ -199,13 +205,13 @@ defmodule Atelier.Bundle.Writer do
       agent["draft_hash"] == hash ->
         %{empty() | skipped: [key]}
 
-      # A draft is open and says something else. Somebody is part-way through
-      # an edit, and moving the agent's draft pointer off it would lose their
-      # work as quietly as publishing over a live version would lose
-      # production's. Reported apart from a plain skip, because the caller
-      # asked for this definition and is not getting it.
+      # A draft is open and says something else. The incoming definition
+      # becomes the open draft; the one it replaces stays in the agent's
+      # history as a draft version nobody is pointing at, so somebody's
+      # part-finished edit is recoverable rather than gone. Reported apart from
+      # a plain draft, because a person had work open and now does not.
       agent["draft_hash"] ->
-        %{empty() | blocked: [key]}
+        %{draft(repo, agent, key, definition, hash, opts) | drafted: [], replaced: [key]}
 
       true ->
         draft(repo, agent, key, definition, hash, opts)
@@ -501,14 +507,14 @@ defmodule Atelier.Bundle.Writer do
 
   defp now, do: DateTime.utc_now()
 
-  defp empty, do: %{written: [], skipped: [], drafted: [], blocked: []}
+  defp empty, do: %{written: [], skipped: [], drafted: [], replaced: []}
 
   defp merge(a, b) do
     %{
       written: a.written ++ b.written,
       skipped: a.skipped ++ b.skipped,
       drafted: a.drafted ++ b.drafted,
-      blocked: a.blocked ++ b.blocked
+      replaced: a.replaced ++ b.replaced
     }
   end
 end

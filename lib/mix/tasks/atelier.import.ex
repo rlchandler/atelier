@@ -13,7 +13,10 @@ defmodule Mix.Tasks.Atelier.Import do
   definition as a draft on the existing agent instead — what promoting from
   another environment wants, and the same restraint a transfer over the network
   already applies. An agent someone already has a draft open on is left alone
-  either way and reported separately: their unsaved work is not ours to move.
+  under `skip`; under `draft` the incoming definition becomes the open draft and
+  is reported separately, since a person had work open. What it replaces stays
+  in the agent's history as a draft version nobody points at, so it is
+  recoverable rather than gone.
 
   Neither publishes. A change reaches production through a change request,
   however it arrived.
@@ -50,7 +53,7 @@ defmodule Mix.Tasks.Atelier.Import do
     say("wrote", result.written)
     say("landed as drafts", result.drafted)
     say("skipped, already here", result.skipped)
-    say("not landed, a draft is already open on them", result.blocked)
+    say("landed as drafts, replacing one already open", result.replaced)
 
     if Enum.all?(Map.values(result), &(&1 == [])),
       do: Mix.shell().info("the bundle was empty")

@@ -81,6 +81,14 @@ defmodule Atelier.Web.Paths do
   @spec bundle(String.t()) :: String.t()
   def bundle(prefix), do: join(prefix, ["bundle.json"])
 
+  @doc "One agent as a bundle, with the contracts it names."
+  @spec agent_bundle(String.t(), String.t()) :: String.t()
+  def agent_bundle(prefix, key), do: join(prefix, [encode(key), "bundle.json"])
+
+  @doc "One chain as a bundle, with the agents its steps pin."
+  @spec chain_bundle(String.t(), String.t()) :: String.t()
+  def chain_bundle(prefix, key), do: join(prefix, ["chains", encode(key), "bundle.json"])
+
   @doc "The chain index."
   @spec chains(String.t()) :: String.t()
   def chains(prefix), do: join(prefix, ["chains"])

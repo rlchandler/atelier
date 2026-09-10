@@ -160,7 +160,8 @@ defmodule Atelier.Web.ChainIndexLive do
             <tr>
               <th>Chain</th>
               <th>Live</th>
-              <th>Steps</th>
+              <th style="width: 5rem">Steps</th>
+              <th style="width: 7rem"></th>
             </tr>
           </thead>
           <tbody>
@@ -175,6 +176,19 @@ defmodule Atelier.Web.ChainIndexLive do
                 <span :if={chain.draft?} class="ab-pill warn">draft</span>
               </td>
               <td class="ab-mono">{chain.steps}</td>
+              <%!-- The chain and the agents its steps pin, at the versions they
+              pin — a chain downloaded without them would land elsewhere as
+              steps pointing at nothing. --%>
+              <td style="white-space: nowrap">
+                <a
+                  :if={chain.version}
+                  href={Paths.chain_bundle(@prefix, chain.key)}
+                  class="ab-button"
+                  title="Download this chain and its agents as a bundle"
+                >
+                  Download
+                </a>
+              </td>
             </tr>
           </tbody>
         </table>
