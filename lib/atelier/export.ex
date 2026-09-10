@@ -52,7 +52,7 @@ defmodule Atelier.Export do
   # Two header shapes: a bundle spells its header at the top level, and the
   # older per-file exports nested theirs under "provenance". Both are dropped,
   # because a file written by an earlier build must still compare.
-  @header ~w(provenance frozen_at environment label)
+  @header ~w(provenance frozen_at environment label note)
 
   defp content_of(text) do
     case decode(text) do

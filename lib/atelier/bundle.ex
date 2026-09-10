@@ -35,6 +35,14 @@ defmodule Atelier.Bundle do
 
   @sections ~w(agents chains tools middleware fixtures cases)
 
+  # The first thing in the file, for the person who opened it because they
+  # wanted to change a prompt. Editing here changes nothing that runs: a
+  # database that already has the agent skips it, and every environment past
+  # its first boot already has it.
+  @note "A snapshot of what a database held. Editing this file does not change " <>
+          "any agent — an import skips an agent the database already has. Change " <>
+          "prompts in the builder, where the edit goes through review."
+
   @doc "The bundle format this build writes."
   @spec format_version() :: pos_integer()
   def format_version, do: @format_version
@@ -79,7 +87,8 @@ defmodule Atelier.Bundle do
         "format_version" => @format_version,
         "frozen_at" => Keyword.get(opts, :frozen_at, DateTime.utc_now() |> DateTime.to_iso8601()),
         "environment" => Keyword.get(opts, :environment),
-        "label" => Keyword.get(opts, :label)
+        "label" => Keyword.get(opts, :label),
+        "note" => Keyword.get(opts, :note, @note)
       },
       payload
     )
