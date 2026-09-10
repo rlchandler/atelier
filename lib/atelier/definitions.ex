@@ -134,7 +134,7 @@ defmodule Atelier.Definitions do
             key: key,
             name: blank_to_nil(attrs["name"]) || key,
             description: blank_to_nil(attrs["description"]),
-            construction_path: "authored"
+            origin: "authored"
           })
 
         draft =

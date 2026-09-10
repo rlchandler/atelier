@@ -781,6 +781,16 @@ defmodule Atelier.Web.Layouts do
        "v1"); the number never needs to. */
     .ab-col-num { width: 2.75rem; white-space: nowrap; }
     .ab-col-ver { width: 5rem; }
+    /* The traces table's first column carries a name and three lines of mono
+       detail; without a width `table-layout: fixed` gives it a share too small
+       to hold any of them, and every line wraps character by character into a
+       tower. A real width plus per-line truncation is the same trade the rest of
+       the table makes. */
+    .ab-col-name { width: 15rem; }
+    /* The traces table carries many columns (a correlation field each); let its
+       headers wrap to a second line rather than clip, since they cannot all get
+       a label's width. */
+    .ab-traces th { white-space: normal; }
     tbody tr:last-child td { border-bottom: none; }
     tbody tr:hover td { background: rgba(70,104,92,.06); }
     a { color: var(--ab-accent); }

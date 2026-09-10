@@ -47,8 +47,7 @@ defmodule Atelier.Web.AgentIndexLive do
         %{
           key: agent.key,
           name: agent.name || agent.key,
-          construction_path: agent.construction_path,
-          authored?: agent.construction_path == "authored",
+          authored?: agent.origin == "authored",
           version: active && active.version,
           version_count: length(versions),
           model: active && model_label(active),
@@ -97,8 +96,7 @@ defmodule Atelier.Web.AgentIndexLive do
             key is the one column here with a long unbreakable value in it. Left
             to share equally it wrapped mid-token: "infra_build:co st-estimator". --%>
             <tr>
-              <th style="width: 26%">Agent</th>
-              <th>Path</th>
+              <th style="width: 30%">Agent</th>
               <th style="width: 5rem">Live</th>
               <th>Model</th>
               <th style="width: 4rem">Tools</th>
@@ -112,7 +110,6 @@ defmodule Atelier.Web.AgentIndexLive do
                 <a href={Paths.agent(@prefix, agent.key)}>{agent.name}</a>
                 <div class="ab-mono" style="color: var(--ab-ink-2)">{agent.key}</div>
               </td>
-              <td class="ab-mono">{agent.construction_path || "—"}</td>
               <td>
                 <span :if={agent.version} class="ab-pill ok">v{agent.version}</span>
                 <span :if={is_nil(agent.version) and agent.authored?} class="ab-pill warn">unpublished</span>

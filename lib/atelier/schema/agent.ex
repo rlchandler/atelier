@@ -27,11 +27,13 @@ defmodule Atelier.Schema.Agent do
 
     # How this agent got here: `"authored"` for one written in the builder,
     # `"imported"` for one a bundle brought in — a migration's initial import,
-    # or a restore. Two values, because there are now two ways in. It is for
-    # the inventory view; the library does not dispatch on it. Databases that
-    # predate the import path may still hold `"library"` or a host's own word,
-    # which reads fine and means nothing else.
-    field(:construction_path, :string)
+    # or a restore. Two values, because there are now two ways in. The library
+    # does not dispatch on it.
+    #
+    # It reads alongside `Atelier.Schema.Version`'s `origin`, which answers the
+    # same question about one version: this says how the agent first arrived,
+    # that says how a given version of it did.
+    field(:origin, :string)
 
     field(:active_version_id, :binary_id)
     field(:draft_version_id, :binary_id)
@@ -53,7 +55,7 @@ defmodule Atelier.Schema.Agent do
     :key,
     :name,
     :description,
-    :construction_path,
+    :origin,
     :active_version_id,
     :draft_version_id,
     :draft_held_by,

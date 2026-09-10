@@ -153,7 +153,14 @@ defmodule Atelier.Web.TraceIndexLive do
   defp kind_differs?(%Trace{agent_key: nil}), do: false
 
   defp kind_differs?(%Trace{agent_key: key, kind: kind}),
-    do: kind not in [key, agent_display_name(key)]
+    do: normalize(kind) not in [normalize(key), normalize(agent_display_name(key))]
+
+  # Compare on letters and digits alone. A kind of "infra_build:Ensure Data
+  # Safety" is the same identity as the key "infra_build:ensure-data-safety" and
+  # the name "Ensure Data Safety" — just punctuated and cased differently — so it
+  # says nothing the row does not already show and is not worth a second line.
+  defp normalize(nil), do: ""
+  defp normalize(string), do: String.replace(String.downcase(string), ~r/[^a-z0-9]/, "")
 
   defp trace_path(%{agent_key: nil, prefix: prefix}, trace), do: Paths.trace(prefix, trace.id)
 
@@ -215,14 +222,14 @@ defmodule Atelier.Web.TraceIndexLive do
           <span :if={not @switches.capture.value}>Capture is currently <strong>off</strong> — nothing is being recorded.</span>
         </p>
 
-        <table :if={@count > 0}>
+        <table :if={@count > 0} class="ab-traces">
           <thead>
             <tr>
-              <th>{if @agent_key, do: "Trace", else: "Agent"}</th>
+              <th class="ab-col-name">{if @agent_key, do: "Trace", else: "Agent"}</th>
               <th :for={field <- @filterable}>{field.label}</th>
               <th>Status</th>
-              <th>Turns</th>
-              <th>Tools</th>
+              <th class="ab-col-num">Turns</th>
+              <th class="ab-col-num">Tools</th>
               <th>Duration</th>
               <th>Started</th>
             </tr>
@@ -233,17 +240,17 @@ defmodule Atelier.Web.TraceIndexLive do
                     known, so the row is the trace itself; across agents it is
                     the agent, with the host's own name for the job beneath
                     only when it says something the agent's name does not. --%>
-              <td>
-                <a href={trace_path(assigns, trace)}>
+              <td class="ab-col-name">
+                <a href={trace_path(assigns, trace)} class="ab-truncate">
                   <strong>{if @agent_key, do: Show.short(trace.id), else: trace_agent_label(trace)}</strong>
                 </a>
-                <div :if={is_nil(@agent_key) && kind_differs?(trace)} class="ab-mono ab-desc" title="What the host called this run">
+                <div :if={is_nil(@agent_key) && kind_differs?(trace)} class="ab-mono ab-desc ab-truncate" title={trace.kind}>
                   {trace.kind}
                 </div>
-                <div :if={is_nil(@agent_key) && trace.agent_key} class="ab-mono ab-desc">
-                  <a href={Paths.agent_traces(@prefix, trace.agent_key)} title="All of this agent's traces">{trace.agent_key}</a>
+                <div :if={is_nil(@agent_key) && trace.agent_key} class="ab-mono ab-desc ab-truncate">
+                  <a href={Paths.agent_traces(@prefix, trace.agent_key)} title={"All of this agent's traces: " <> trace.agent_key}>{trace.agent_key}</a>
                 </div>
-                <div class="ab-mono ab-desc">{trace.provider}/{trace.model}</div>
+                <div class="ab-mono ab-desc ab-truncate">{trace.provider}/{trace.model}</div>
               </td>
               <td :for={field <- @filterable}>
                 <Show.correlation field={field.name} value={Map.get(trace, field.name)} filter />
@@ -254,8 +261,8 @@ defmodule Atelier.Web.TraceIndexLive do
                   {trace.dropped_count} dropped
                 </span>
               </td>
-              <td class="ab-mono">{trace.interaction_count}</td>
-              <td class="ab-mono">{trace.tool_call_count}</td>
+              <td class="ab-mono ab-col-num">{trace.interaction_count}</td>
+              <td class="ab-mono ab-col-num">{trace.tool_call_count}</td>
               <td class="ab-mono">{Show.format_duration(Trace.duration_ms(trace))}</td>
               <td class="ab-mono">{Show.format_time(trace.started_at)}</td>
             </tr>

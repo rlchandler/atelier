@@ -59,7 +59,7 @@ defmodule Atelier.Transfer.Landing do
         key: definition.agent_key,
         name: definition.name || definition.agent_key,
         description: definition.description,
-        construction_path: "authored"
+        origin: "authored"
       })
       |> repo().insert()
     else
