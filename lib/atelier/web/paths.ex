@@ -77,6 +77,10 @@ defmodule Atelier.Web.Paths do
   @spec environments(String.t()) :: String.t()
   def environments(prefix), do: join(prefix, ["environments"])
 
+  @doc "This database as one downloadable bundle."
+  @spec bundle(String.t()) :: String.t()
+  def bundle(prefix), do: join(prefix, ["bundle.json"])
+
   @doc "The chain index."
   @spec chains(String.t()) :: String.t()
   def chains(prefix), do: join(prefix, ["chains"])

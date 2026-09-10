@@ -10,6 +10,15 @@ defmodule Atelier.Web.TransferLive do
   So this shows what is here against what is there, marks each row identical,
   differing, or only-on-one-side, and moves what you pick.
 
+  ## A file, as well as a peer
+
+  The same screen downloads this database as one bundle and reads one back.
+  That is the backup somebody can take without shell access, and the restore
+  they can do without one — which is what makes "the database is the only copy
+  of these prompts" a decision rather than a hope. A file and a peer carry the
+  same format and land under the same restraint: an incoming definition becomes
+  a draft, never a publish.
+
   Internal. The public API is `Atelier`.
   """
 
@@ -21,18 +30,34 @@ defmodule Atelier.Web.TransferLive do
   alias Atelier.Transfer.Client
   alias Atelier.Web.Paths
 
+  # A bundle is JSON and is read into memory to be decoded, so the cap is about
+  # what a LiveView process should hold rather than about what is plausible.
+  # A database large enough to exceed it wants `mix atelier.import`.
+  @max_bundle_bytes 20_000_000
+
   @impl true
   def mount(_params, session, socket) do
     prefix = Paths.prefix(Map.fetch!(session, "atelier_path"), 1)
+    actor = Atelier.Web.Router.actor_from_session(session)
 
     {:ok,
-     assign(socket,
+     socket
+     |> assign(
        prefix: prefix,
        page_title: "Environments",
        environments: Environments.list(),
        selected: nil,
        comparison: nil,
-       flash_note: nil
+       flash_note: nil,
+       actor: actor,
+       may_draft?: Atelier.Actor.can?(actor, :draft),
+       on_conflict: :skip,
+       import_result: nil
+     )
+     |> allow_upload(:bundle,
+       accept: ~w(.json),
+       max_entries: 1,
+       max_file_size: @max_bundle_bytes
      )}
   end
 
@@ -95,6 +120,52 @@ defmodule Atelier.Web.TransferLive do
     end
   end
 
+  def handle_event("on_conflict", %{"on_conflict" => value}, socket) do
+    {:noreply, assign(socket, on_conflict: if(value == "draft", do: :draft, else: :skip))}
+  end
+
+  def handle_event("validate_bundle", _params, socket), do: {:noreply, socket}
+
+  # Reading a bundle writes to this database, so it needs the permission that
+  # opening a draft needs. Nothing here can publish either way.
+  def handle_event("import_bundle", _params, %{assigns: %{may_draft?: false}} = socket) do
+    {:noreply, assign(socket, flash_note: "Reading a bundle in needs the draft permission.")}
+  end
+
+  def handle_event("import_bundle", _params, socket) do
+    on_conflict = socket.assigns.on_conflict
+
+    results =
+      consume_uploaded_entries(socket, :bundle, fn %{path: path}, _entry ->
+        {:ok, path |> File.read!() |> Atelier.import_bundle(on_conflict: on_conflict)}
+      end)
+
+    case results do
+      [{:ok, result}] ->
+        {:noreply, assign(socket, import_result: result, flash_note: nil)}
+
+      [{:error, reason}] ->
+        {:noreply, assign(socket, import_result: nil, flash_note: explain(reason))}
+
+      [] ->
+        {:noreply, assign(socket, flash_note: "Choose a bundle file first.")}
+    end
+  end
+
+  defp explain({:unsupported_format, found, known}),
+    do:
+      "That bundle is format v#{found}; this build reads up to v#{known}. " <>
+        "It was written by a newer Atelier, and reading it here would drop what this one does not understand."
+
+  defp explain(:not_a_bundle), do: "That file is not an Atelier bundle."
+  defp explain({:unreadable, _}), do: "That file is not valid JSON."
+  defp explain(reason), do: "Could not read that bundle: #{inspect(reason)}"
+
+  defp upload_error(:too_large), do: "That file is larger than this screen will read."
+  defp upload_error(:not_accepted), do: "A bundle is a .json file."
+  defp upload_error(:too_many_files), do: "One bundle at a time."
+  defp upload_error(other), do: to_string(other)
+
   defp refresh(socket) do
     case Client.compare(socket.assigns.selected) do
       {:ok, comparison} -> assign(socket, comparison: comparison)
@@ -111,6 +182,70 @@ defmodule Atelier.Web.TransferLive do
       </:breadcrumb>
 
       <div :if={@flash_note} class="ab-card"><strong>{@flash_note}</strong></div>
+
+      <div class="ab-card">
+        <h2>A file</h2>
+        <p class="ab-desc">
+          The whole database as one bundle: agents, chains, tool and middleware
+          contracts, fixtures and cases. The same file <span class="ab-mono">mix atelier.snapshot</span>
+          writes, and the same one a migration reads. This is the backup.
+        </p>
+
+        <p>
+          <a href={Paths.bundle(@prefix)} class="ab-button ab-primary">Download bundle</a>
+        </p>
+
+        <h3>Read one in</h3>
+        <form phx-submit="import_bundle" phx-change="validate_bundle">
+          <.live_file_input upload={@uploads.bundle} />
+
+          <div class="ab-facet">
+            <span class="ab-facet-label">An agent this database already has</span>
+            <select name="on_conflict" phx-change="on_conflict">
+              <option value="skip" selected={@on_conflict == :skip}>Leave it alone</option>
+              <option value="draft" selected={@on_conflict == :draft}>
+                Land the incoming one as a draft
+              </option>
+            </select>
+          </div>
+
+          <p :for={entry <- @uploads.bundle.entries} class="ab-mono">
+            {entry.client_name}
+            <span :for={error <- upload_errors(@uploads.bundle, entry)} class="ab-pill err">
+              {upload_error(error)}
+            </span>
+          </p>
+
+          <button type="submit" class="ab-button" disabled={!@may_draft?}>Read it in</button>
+        </form>
+
+        <p class="ab-empty">
+          Neither choice publishes, and neither touches an agent somebody has a
+          draft open on. A restored definition reaches production the way every
+          other one does: through a change request here.
+        </p>
+
+        <div :if={@import_result} class="ab-card">
+          <p :if={@import_result.written != []}>
+            <strong>Written:</strong> <span class="ab-mono">{Enum.join(@import_result.written, ", ")}</span>
+          </p>
+          <p :if={@import_result.drafted != []}>
+            <strong>Landed as drafts:</strong>
+            <span class="ab-mono">{Enum.join(@import_result.drafted, ", ")}</span>
+          </p>
+          <p :if={@import_result.skipped != []}>
+            <strong>Already here, left alone:</strong>
+            <span class="ab-mono">{Enum.join(@import_result.skipped, ", ")}</span>
+          </p>
+          <p :if={@import_result.blocked != []}>
+            <strong>Not read in — a draft is already open on them:</strong>
+            <span class="ab-mono">{Enum.join(@import_result.blocked, ", ")}</span>
+          </p>
+          <p :if={Enum.all?(Map.values(@import_result), &(&1 == []))} class="ab-empty">
+            That bundle was empty.
+          </p>
+        </div>
+      </div>
 
       <div :if={@environments == []} class="ab-card">
         <p class="ab-empty">

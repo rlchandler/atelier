@@ -53,6 +53,7 @@ defmodule Atelier.Web.Router do
         get("/api/tools/:name", Atelier.Web.ToolCatalogController, :show)
         post("/mcp", Atelier.Web.MCPController, :handle)
         get("/traces/:id/export.json", Atelier.Web.TraceController, :export)
+        get("/bundle.json", Atelier.Web.BundleController, :download)
         get("/:agent_key/runs/compare.md", Atelier.Web.RunsController, :compare)
 
         live_session :atelier,
