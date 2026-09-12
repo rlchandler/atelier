@@ -222,59 +222,10 @@ runs in a worker nobody is watching, so a typo should fail the publish.
 
 ## Running one
 
-The runner persists everything, so a chain run is resumable from either side.
-
-```elixir
-# the chain itself: a row, looked up by the key its migration gave it. `nil`
-# means it is not in this database, which on a deployed system means the
-# migrations have not run.
-chain = Atelier.chain("infra_build")
-
-# open a run without running anything. Passing the chain runs its live version;
-# pass `Atelier.chain_version("infra_build")` to pin the run to one instead.
-# The second argument is a fixture, or the input itself.
-{:ok, chain_run} =
-  Atelier.start_chain(chain, %{"messages" => [%{"role" => "user", "content" => "a Phoenix app"}]},
-    mode: :integration,
-    trusted: true
-  )
-
-# one step at a time. These are the primitives; `Atelier.Chains.Driver`
-# below is the loop built on them, and is what a host should reach for.
-case Atelier.advance_chain(chain_run) do
-  {:advanced, chain_run} -> # a step finished; go round again
-  {:gated, chain_run, step} -> # park it and ask somebody about step["name"]
-  {:done, chain_run} -> # nothing left
-  {:failed, chain_run, step, reason} -> # step["name"] failed with reason
-end
-
-# past a gate, once a person has said so
-{:ok, chain_run} = Atelier.approve_chain(chain_run, actor)
-
-# a failed run, reopened: recorded steps stay, the failed one is tried again
-{:ok, chain_run} = Atelier.retry_chain(chain_run)
-```
-
-For the builder, and for tests, one call loops for you:
-
-```elixir
-# runs to the end or to the gate; `approve: true` approves inline, because the
-# person who clicked Run is the person approving
-{:ok, chain_run} =
-  Atelier.run_chain(Atelier.chain("infra_build"), fixture, mode: :stubbed, approve: true)
-```
-
-`fixture` there is a saved input, which is what the builder runs a chain
-against. In production the second argument is usually the input itself, as
-above.
-
-`mode` is `:replay`, `:stubbed` or `:integration`, exactly as for an agent. A
-host's own production run passes `trusted: true`, which is what tells the
-library this is not a person at a screen and the tools are the ones production
-executes.
-
-Most hosts should not write that loop. `Atelier.Chains.Driver` is it, with the
-decisions left to you:
+In production, you implement `Atelier.Chains.Driver` and it runs the chain.
+The loop — advance until something stops you, park at a gate, approve and carry
+on when a person already said yes, reopen the run so a retry resumes at the
+failed step — is the library's. What is left is the decisions:
 
 ```elixir
 defmodule MyApp.BuildDriver do
@@ -312,8 +263,8 @@ end
 ```
 
 It knows nothing about your queue — `drive/2` is an ordinary function call, and
-the second argument is handed to every callback untouched, which is how the job
-above reaches `on_failed/3`:
+its second argument is handed to every callback untouched, which is how the job
+below reaches `on_failed/3`:
 
 ```elixir
 def perform(%Oban.Job{args: %{"run_id" => id}} = job) do
@@ -334,9 +285,65 @@ The host is what happens *inside* a step — the context its prompt reads, the
 options its agent is built with, whether its output verifies. The driver is
 what happens *between* them.
 
-The record of which steps are done lives on the chain run, not in whoever is
-driving, so a run interrupted at step three resumes at step three whether the
-builder or a job worker picks it up.
+### One call, for the builder and for tests
+
+Nothing to implement, and no resuming: it runs to the end or to the gate and
+hands back the run.
+
+```elixir
+# `approve: true` approves inline, because the person who clicked Run is the
+# person approving
+{:ok, chain_run} =
+  Atelier.run_chain(Atelier.chain("infra_build"), fixture, mode: :stubbed, approve: true)
+```
+
+`fixture` there is a saved input, which is what the builder runs a chain
+against. In production the second argument is usually the input itself.
+
+`mode` is `:replay`, `:stubbed` or `:integration`, exactly as for an agent. A
+host's own production run passes `trusted: true`, which is what tells the
+library this is not a person at a screen and the tools are the ones production
+executes.
+
+### Driving it yourself
+
+The driver is built on these, and they are here if you want the loop rather
+than the callbacks — a chain advanced from a LiveView, say, or from something
+that is neither a job nor a test.
+
+```elixir
+# the chain itself: a row, looked up by the key its migration gave it. `nil`
+# means it is not in this database, which on a deployed system means the
+# migrations have not run.
+chain = Atelier.chain("infra_build")
+
+# open a run without running anything. Passing the chain runs its live version;
+# pass `Atelier.chain_version("infra_build")` to pin the run to one instead.
+{:ok, chain_run} =
+  Atelier.start_chain(chain, %{"messages" => [%{"role" => "user", "content" => "a Phoenix app"}]},
+    mode: :integration,
+    trusted: true
+  )
+
+# one step at a time
+case Atelier.advance_chain(chain_run) do
+  {:advanced, chain_run} -> # a step finished; go round again
+  {:gated, chain_run, step} -> # park it and ask somebody about step["name"]
+  {:done, chain_run} -> # nothing left
+  {:failed, chain_run, step, reason} -> # step["name"] failed with reason
+end
+
+# past a gate, once a person has said so
+{:ok, chain_run} = Atelier.approve_chain(chain_run, actor)
+
+# a failed run, reopened: recorded steps stay, the failed one is tried again
+{:ok, chain_run} = Atelier.retry_chain(chain_run)
+```
+
+Whichever way you drive it, the record of which steps are done lives on the
+chain run rather than in whoever is driving — so a run interrupted at step three
+resumes at step three whether the builder, a job worker, or your own loop picks
+it up.
 
 ## What the host supplies
 
@@ -501,6 +508,7 @@ Each step's turns are captured as a trace, and each trace records the chain run
 and step that produced it, so a run reads step by step:
 
 ```elixir
+chain = Atelier.chain("infra_build")
 {:ok, chain_run} = Atelier.run_chain(chain, fixture, mode: :stubbed, approve: true)
 
 Atelier.chain_step_runs(chain_run)      # one run per step attempt, in order
