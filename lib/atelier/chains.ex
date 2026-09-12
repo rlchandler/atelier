@@ -85,14 +85,7 @@ defmodule Atelier.Chains do
   """
   @spec create_version(Chain.t(), [map()], keyword()) ::
           {:ok, ChainVersion.t()} | {:error, term()}
-  def create_version(chain, steps, opts \\ [])
-
-  # A built chain carries its own steps; taking it saves every caller an
-  # `Atelier.Chain.steps/1` that only ever means one thing.
-  def create_version(%Chain{} = chain, %Atelier.Chain{} = built, opts),
-    do: create_version(chain, Atelier.Chain.steps(built), opts)
-
-  def create_version(%Chain{} = chain, steps, opts) when is_list(steps) do
+  def create_version(%Chain{} = chain, steps, opts \\ []) do
     %ChainVersion{}
     |> ChainVersion.changeset(%{
       chain_id: chain.id,

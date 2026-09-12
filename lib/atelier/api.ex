@@ -38,8 +38,7 @@ defmodule Atelier.API do
 
   Three structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition`, `Atelier.Actor`, and
-  `Atelier.Subject` — what a fixture, a case, or a run is about — and
-  `Atelier.Chain`, a chain being described before anything writes it down.
+  `Atelier.Subject` — what a fixture, a case, or a run is about.
 
   Two macro modules, because a macro has to be imported where it expands:
   `Atelier.Router` and `Atelier.Test.Suite`.
@@ -47,7 +46,8 @@ defmodule Atelier.API do
   One runtime adapter a host names in config and may call directly:
   `Atelier.Runtime.Sagents`.
 
-  And `Atelier.Migration`, which a host's migration files reference through
+  And `Atelier.Migration` with `Atelier.Migration.ChainBuilder`, which a host's
+  migration files reference through
   `Atelier.migrate/1` but whose moduledoc is where the version history
   lives.
 
@@ -77,9 +77,9 @@ defmodule Atelier.API do
     Atelier.Definition,
     Atelier.Actor,
     Atelier.Subject,
-    Atelier.Chain,
     Atelier.Router,
     Atelier.Migration,
+    Atelier.Migration.ChainBuilder,
     Atelier.API
   ]
 

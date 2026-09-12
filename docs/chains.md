@@ -42,58 +42,85 @@ version, and there is nothing to pin to otherwise.
 defmodule MyApp.Repo.Migrations.ImportInfraBuild do
   use Ecto.Migration
 
+  alias Atelier.Migration
+  alias Atelier.Migration.ChainBuilder
+
   def up do
-    Atelier.Migration.import_chains([
-      Atelier.new_chain("infra_build",
-        name: "Infrastructure build",
-        description: "Requirements in, planned infrastructure out."
-      )
-      |> Atelier.add_step("Generate Infrastructure List", "infra_build:generate-infrastructure-list")
-      |> Atelier.add_step("Terraform Generator", "infra_build:terraform-generator",
+    infra_build =
+      ChainBuilder.new()
+      |> ChainBuilder.key("infra_build")
+      |> ChainBuilder.name("Infrastructure build")
+      |> ChainBuilder.description("Requirements in, planned infrastructure out.")
+      |> ChainBuilder.add_step(
+           name: "Generate Infrastructure List",
+           agent_key: "infra_build:generate-infrastructure-list")
+      |> ChainBuilder.add_step(
+           name: "Terraform Generator",
+           agent_key: "infra_build:terraform-generator",
            verify: "terraform", repair: %{max: 3}, context: ["workdir"])
-      |> Atelier.add_step("Cost Estimator", "infra_build:cost-estimator", context: ["workdir"])
-      |> Atelier.add_step("Run Plan", "infra_build:run-plan",
-           gate: :approval,
-           verify: "plan",
-           repair: %{max: 3, step: "Terraform Generator"},
+      |> ChainBuilder.add_step(
+           name: "Cost Estimator",
+           agent_key: "infra_build:cost-estimator",
            context: ["workdir"])
-      |> Atelier.add_step("Ensure Data Safety", "infra_build:ensure-data-safety",
+      |> ChainBuilder.add_step(
+           name: "Run Plan",
+           agent_key: "infra_build:run-plan",
+           gate: :approval, verify: "plan",
+           repair: %{max: 3, step: "Terraform Generator"}, context: ["workdir"])
+      |> ChainBuilder.add_step(
+           name: "Ensure Data Safety",
+           agent_key: "infra_build:ensure-data-safety",
            context: ["plan_json"])
-    ])
+      |> ChainBuilder.build()
+
+    Migration.import_chains([infra_build])
   end
 
-  def down, do: Atelier.Migration.remove_chains(["infra_build"])
+  def down, do: Migration.remove_chains(["infra_build"])
 end
 ```
+
+`build/1` returns a plain map, so `import_chains/2` takes maps written out
+directly too — the builder is a front door, not a format:
+
+```elixir
+Atelier.Migration.import_chains([
+  %{key: "infra_build", name: "Infrastructure build",
+    steps: [
+      %{name: "Generate List", agent_key: "infra_build:generate"},
+      %{name: "Run Plan", agent_key: "infra_build:run-plan", gate: :approval}
+    ]}
+])
+```
+
+Both doors run through `ChainBuilder`, so a map gets the same checks.
 
 `position` comes from the order you wrote the steps in, and `agent_version`
 defaults to `1` — the version an import writes. A step that should follow its
 agent's live version says `follow_live: true` instead.
 
-Two classes of mistake are caught rather than stored. `add_step/4` raises on an
-option it does not know and on two steps with one name — `verfy: "plan"` in
-a hand-written map is a step with no verification and no complaint, found when
-a build ships something nobody checked, and a repeated name makes `repair`'s
-`step:` ambiguous about which it means. `import_chains/2` raises on a step
-naming an agent the database does not have, which would otherwise import
-cleanly and fail on its first run.
+Three classes of mistake are caught rather than stored. `add_step/2` raises on
+an option it does not know and on two steps with one name — `verfy: "plan"` is
+a step with no verification and no complaint, found when a build ships
+something nobody checked, and a repeated name makes `repair`'s `step:`
+ambiguous about which it means. `build/1` raises on a chain with no key or no
+steps. `import_chains/2` raises on a step naming an agent the database does not
+have, which would otherwise import cleanly and fail on its first run.
 
-It is a struct and plain functions rather than a macro because a chain is often
-not written out — it comes from configuration, or from a list you are folding
-over, and a macro cannot build one at runtime:
+It is plain functions over a struct rather than a macro because a chain is
+sometimes not written out — it comes from configuration, or from a list you are
+folding over, and a macro cannot build one at runtime:
 
 ```elixir
-Enum.reduce(steps, Atelier.new_chain("infra_build"), fn step, chain ->
-  Atelier.add_step(chain, step.name, step.agent_key)
+Enum.reduce(steps, ChainBuilder.new() |> ChainBuilder.key("infra_build"), fn step, chain ->
+  ChainBuilder.add_step(chain, name: step.name, agent_key: step.agent_key)
 end)
+|> ChainBuilder.build()
 ```
 
-The same value goes to `Atelier.create_chain_version/3` when the chain already
-exists and you are publishing a new arrangement of it, so there is one way to
-say what a chain is rather than one per entry point.
-
-`Atelier.chain_to_map/1` gives the plain shape if you want it — for writing a
-bundle by hand, or comparing two chains.
+It lives under `Atelier.Migration` because that is the only place it is for.
+A chain that already exists is edited on its own page and published through a
+change request; nothing here has a second job at runtime.
 
 For a database that already has its agents and chains, the other way in is a
 **bundle** — the file `mix atelier.snapshot` writes, carrying the same `chains`

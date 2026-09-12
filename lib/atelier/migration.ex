@@ -29,6 +29,8 @@ defmodule Atelier.Migration do
 
   use Ecto.Migration
 
+  alias Atelier.Migration.ChainBuilder
+
   @initial_version 1
   @current_version 24
 
@@ -215,47 +217,39 @@ defmodule Atelier.Migration do
     attrs |> Atelier.Definition.new!() |> Atelier.Definition.to_map()
   end
 
-  @chain_keys ~w(key name description)
-  @step_keys ~w(position name agent_key agent_version handoff gate verify repair context)
-
-  # `Atelier.Chain` has already done this work and checked it; a plain map is
-  # the older shape and still the one a bundle carries.
-  defp normalise_chain(%Atelier.Chain{} = chain), do: Atelier.Chain.to_map(chain)
-
+  # Both front doors run through the builder: a map handed straight to
+  # `import_chains/2` is held to the same checks as one written out with it,
+  # rather than having a second, laxer way in.
   defp normalise_chain(attrs) do
     attrs = stringify(attrs)
 
-    key = Map.get(attrs, "key") || raise ArgumentError, "a chain needs a key: #{inspect(attrs)}"
-
-    attrs
-    |> Map.take(@chain_keys)
-    |> Map.put("key", key)
-    |> Map.put_new("name", key)
-    |> Map.put("steps", attrs |> Map.get("steps", []) |> Enum.with_index(1) |> Enum.map(&step/1))
+    ChainBuilder.new()
+    |> put_key(attrs)
+    |> put_if(:name, attrs["name"])
+    |> put_if(:description, attrs["description"])
+    |> add_steps(Map.get(attrs, "steps", []))
+    |> ChainBuilder.build()
   end
 
-  # A step written by hand says as little as it can get away with. Position
-  # comes from the order it was written in, and the pin defaults to the version
-  # an import writes — a bundle carries one version of each agent, and that is
-  # it. `follow_live: true` is how a step asks not to be pinned at all.
-  defp step({attrs, index}) do
-    attrs = stringify(attrs)
+  defp put_key(chain, %{"key" => key}) when is_binary(key) and key != "",
+    do: ChainBuilder.key(chain, key)
 
-    pin =
-      cond do
-        Map.get(attrs, "follow_live") == true -> nil
-        is_integer(Map.get(attrs, "agent_version")) -> Map.get(attrs, "agent_version")
-        true -> 1
-      end
+  defp put_key(_chain, attrs),
+    do: raise(ArgumentError, "a chain needs a key: #{inspect(attrs)}")
 
-    attrs
-    |> Map.take(@step_keys)
-    |> Map.put_new("position", index)
-    |> Map.put("agent_version", pin)
-  end
+  defp put_if(chain, _fun, nil), do: chain
+  defp put_if(chain, fun, value), do: apply(ChainBuilder, fun, [chain, value])
 
-  defp stringify(map) when is_map(map),
+  defp add_steps(chain, steps) when is_list(steps),
+    do: Enum.reduce(steps, chain, &ChainBuilder.add_step(&2, &1))
+
+  defp add_steps(_chain, other),
+    do: raise(ArgumentError, "a chain's steps must be a list, got: #{inspect(other)}")
+
+  defp stringify(map) when is_map(map) and not is_struct(map),
     do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
+
+  defp stringify(other), do: other
 
   # A step naming an agent nothing has is a chain that imports cleanly and
   # fails on its first run, several deploys from the migration that wrote it.
