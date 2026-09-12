@@ -33,6 +33,25 @@ defmodule Atelier do
         middleware_registry: MyApp.AgentAdapters.Middleware,
         context_registry: MyApp.AgentAdapters.Context
 
+  ## How things are named here
+
+  Two rules, held everywhere, so a name you have not read before is still a
+  name you can guess:
+
+    * **A singular noun fetches one thing and returns `nil` when there is
+      none** — `agent/1`, `chain/1`, `run/1`, `trace/1`, `fixture/1`, `tool/1`.
+      A `!` variant raises instead where one exists.
+    * **A plural noun lists them** — `agents/1`, `chains/0`, `runs/2`.
+
+  There is no `get_` anywhere on this module. The contexts behind it use
+  `get/1` and `get_agent_by_key/1`, because there the word distinguishes a
+  query from the other things a context does; out here everything is a query or
+  a write, so the prefix would be on half the API and would tell you nothing.
+
+  Verbs are used where something happens rather than being read: `create_*`
+  writes a row, `new_*` builds a value and writes nothing, and the rest say what
+  they do — `publish/3`, `approve/3`, `advance_chain/2`.
+
   ## What you can do here
 
   Grouped by what you are trying to do, because sixty functions in alphabetical
