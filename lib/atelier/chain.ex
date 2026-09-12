@@ -1,17 +1,22 @@
 defmodule Atelier.Chain do
   @moduledoc """
-  Build a chain's steps without writing the map shape by hand.
+  A chain being described, before anything writes it down.
 
-      Atelier.Chain.new("infra_build", name: "Infrastructure build")
-      |> Atelier.Chain.step("Generate List", "infra_build:generate")
-      |> Atelier.Chain.step("Terraform Generator", "infra_build:terraform",
+  The shape, not the API: build one through `Atelier.new_chain/2` and
+  `Atelier.add_step/4`, the way a definition is built through
+  `Atelier.new_definition/1`. Everything an application calls goes through
+  `Atelier`.
+
+      Atelier.new_chain("infra_build", name: "Infrastructure build")
+      |> Atelier.add_step("Generate List", "infra_build:generate")
+      |> Atelier.add_step("Terraform Generator", "infra_build:terraform",
            verify: "terraform", repair: %{max: 3}, context: ["workdir"])
-      |> Atelier.Chain.step("Run Plan", "infra_build:run-plan",
+      |> Atelier.add_step("Run Plan", "infra_build:run-plan",
            gate: :approval, verify: "plan")
 
   The result goes anywhere a chain is taken — `Atelier.Migration.import_chains/2`
-  for a migration, `Atelier.create_chain_version/3` for a new version of one that
-  already exists.
+  for a migration, `Atelier.create_chain_version/3` for a new version of one
+  that already exists.
 
   ## Why a struct and not a DSL
 
@@ -19,8 +24,8 @@ defmodule Atelier.Chain do
   environment, or from a list somebody is folding over. Functions over a struct
   build one at runtime; a macro cannot.
 
-      Enum.reduce(steps, Atelier.Chain.new("k"), fn s, chain ->
-        Atelier.Chain.step(chain, s.name, s.agent)
+      Enum.reduce(steps, Atelier.new_chain("k"), fn s, chain ->
+        Atelier.add_step(chain, s.name, s.agent)
       end)
 
   ## What it checks
@@ -28,7 +33,7 @@ defmodule Atelier.Chain do
   A typo in a step option is the failure this exists to prevent: `%{"verfy" =>
   "plan"}` in a hand-written map is a step with no verification and no
   complaint, found when a build ships something nobody checked. So an unknown
-  option raises, and so do a duplicate step name and a step with no agent.
+  option raises, and so do a duplicate step name and a chain with no key.
 
   What it cannot check is whether the agent exists or the verification is
   implemented — that needs a database and a host, and both are checked where
@@ -38,8 +43,10 @@ defmodule Atelier.Chain do
 
   ## Three things called Chain
 
-  This builds one. `Atelier.Schema.Chain` is the row. `Atelier.Chains` is the
-  context that reads and writes them, and is internal.
+  This is one being described. `Atelier.Schema.Chain` is the row it becomes.
+  `Atelier.Chains` is the context that reads and writes them, and is internal.
+  A host names none of them: `Atelier.new_chain/2` returns this, and everything
+  that takes it takes it.
   """
 
   @enforce_keys [:key]

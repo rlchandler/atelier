@@ -103,7 +103,8 @@ defmodule Atelier do
 
   ### Chains
 
-  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`,
+  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`, `new_chain/2`,
+  `add_step/4`, `chain_to_map/1`, `chain_steps/1`,
   `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`, `start_chain/3`,
   `advance_chain/2`, `approve_chain/2`, `run_chain/3`, `chain_step_runs/1`.
 
@@ -175,6 +176,7 @@ defmodule Atelier do
   alias Atelier.Activations
   alias Atelier.Actor
   alias Atelier.Actors
+  alias Atelier.Chain
   alias Atelier.Chains
   alias Atelier.ChangeRequests
   alias Atelier.Config
@@ -932,7 +934,42 @@ defmodule Atelier do
   @doc "The live version of a chain, or `nil`."
   defdelegate chain_version(key), to: Chains, as: :active_version
 
-  @doc "Record a new version of a chain."
+  @doc """
+  Start building a chain's steps.
+
+  Pipe it through `add_step/4` and hand the result to
+  `Atelier.Migration.import_chains/2` or `create_chain_version/3`.
+
+      Atelier.new_chain("infra_build", name: "Infrastructure build")
+      |> Atelier.add_step("Generate List", "infra_build:generate")
+      |> Atelier.add_step("Run Plan", "infra_build:run-plan", gate: :approval)
+
+  Builds a value; writes nothing. `create_chain/2` is the one that writes a row.
+  See `Atelier.Chain` for what a step may carry and what it refuses.
+  """
+  defdelegate new_chain(key, opts \\ []), to: Chain, as: :new
+
+  @doc """
+  Append a step to a chain being built.
+
+  Named `add_step` rather than `chain_step` because `chain_step/2` already
+  means something else: resolving a step's pinned definition out of a chain
+  that exists. One name for two unrelated things, told apart only by arity,
+  is worse than a slightly less symmetrical pair.
+  """
+  defdelegate add_step(chain, name, agent_key, opts \\ []), to: Chain, as: :step
+
+  @doc "A built chain as the plain map a bundle carries."
+  defdelegate chain_to_map(chain), to: Chain, as: :to_map
+
+  @doc "The steps of a built chain, for a caller that wants the list alone."
+  defdelegate chain_steps(chain), to: Chain, as: :steps
+
+  @doc """
+  Record a new version of a chain.
+
+  `steps` is a list of step maps, or a chain built with `new_chain/2`.
+  """
   defdelegate create_chain_version(chain, steps, opts \\ []), to: Chains, as: :create_version
 
   @doc "Make a chain version the live one."

@@ -42,24 +42,22 @@ version, and there is nothing to pin to otherwise.
 defmodule MyApp.Repo.Migrations.ImportInfraBuild do
   use Ecto.Migration
 
-  alias Atelier.Chain
-
   def up do
     Atelier.Migration.import_chains([
-      Chain.new("infra_build",
+      Atelier.new_chain("infra_build",
         name: "Infrastructure build",
         description: "Requirements in, planned infrastructure out."
       )
-      |> Chain.step("Generate Infrastructure List", "infra_build:generate-infrastructure-list")
-      |> Chain.step("Terraform Generator", "infra_build:terraform-generator",
+      |> Atelier.add_step("Generate Infrastructure List", "infra_build:generate-infrastructure-list")
+      |> Atelier.add_step("Terraform Generator", "infra_build:terraform-generator",
            verify: "terraform", repair: %{max: 3}, context: ["workdir"])
-      |> Chain.step("Cost Estimator", "infra_build:cost-estimator", context: ["workdir"])
-      |> Chain.step("Run Plan", "infra_build:run-plan",
+      |> Atelier.add_step("Cost Estimator", "infra_build:cost-estimator", context: ["workdir"])
+      |> Atelier.add_step("Run Plan", "infra_build:run-plan",
            gate: :approval,
            verify: "plan",
            repair: %{max: 3, step: "Terraform Generator"},
            context: ["workdir"])
-      |> Chain.step("Ensure Data Safety", "infra_build:ensure-data-safety",
+      |> Atelier.add_step("Ensure Data Safety", "infra_build:ensure-data-safety",
            context: ["plan_json"])
     ])
   end
@@ -72,8 +70,8 @@ end
 defaults to `1` — the version an import writes. A step that should follow its
 agent's live version says `follow_live: true` instead.
 
-Two classes of mistake are caught rather than stored. `Atelier.Chain` raises on
-an option it does not know and on two steps with one name — `verfy: "plan"` in
+Two classes of mistake are caught rather than stored. `add_step/4` raises on an
+option it does not know and on two steps with one name — `verfy: "plan"` in
 a hand-written map is a step with no verification and no complaint, found when
 a build ships something nobody checked, and a repeated name makes `repair`'s
 `step:` ambiguous about which it means. `import_chains/2` raises on a step
@@ -85,8 +83,8 @@ not written out — it comes from configuration, or from a list you are folding
 over, and a macro cannot build one at runtime:
 
 ```elixir
-Enum.reduce(steps, Chain.new("infra_build"), fn step, chain ->
-  Chain.step(chain, step.name, step.agent_key)
+Enum.reduce(steps, Atelier.new_chain("infra_build"), fn step, chain ->
+  Atelier.add_step(chain, step.name, step.agent_key)
 end)
 ```
 
@@ -94,7 +92,7 @@ The same value goes to `Atelier.create_chain_version/3` when the chain already
 exists and you are publishing a new arrangement of it, so there is one way to
 say what a chain is rather than one per entry point.
 
-`Atelier.Chain.to_map/1` gives the plain shape if you want it — for writing a
+`Atelier.chain_to_map/1` gives the plain shape if you want it — for writing a
 bundle by hand, or comparing two chains.
 
 For a database that already has its agents and chains, the other way in is a
