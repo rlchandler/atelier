@@ -225,8 +225,19 @@ runs in a worker nobody is watching, so a typo should fail the publish.
 The runner persists everything, so a chain run is resumable from either side.
 
 ```elixir
-# open a run without running anything
-{:ok, chain_run} = Atelier.start_chain(chain, fixture, mode: :integration, trusted: true)
+# the chain itself: a row, looked up by the key its migration gave it. `nil`
+# means it is not in this database, which on a deployed system means the
+# migrations have not run.
+chain = Atelier.chain("infra_build")
+
+# open a run without running anything. Passing the chain runs its live version;
+# pass `Atelier.chain_version("infra_build")` to pin the run to one instead.
+# The second argument is a fixture, or the input itself.
+{:ok, chain_run} =
+  Atelier.start_chain(chain, %{"messages" => [%{"role" => "user", "content" => "a Phoenix app"}]},
+    mode: :integration,
+    trusted: true
+  )
 
 # one step at a time — this is the loop a host's job worker writes
 case Atelier.advance_chain(chain_run) do
@@ -248,8 +259,13 @@ For the builder, and for tests, one call loops for you:
 ```elixir
 # runs to the end or to the gate; `approve: true` approves inline, because the
 # person who clicked Run is the person approving
-{:ok, chain_run} = Atelier.run_chain(chain, fixture, mode: :stubbed, approve: true)
+{:ok, chain_run} =
+  Atelier.run_chain(Atelier.chain("infra_build"), fixture, mode: :stubbed, approve: true)
 ```
+
+`fixture` there is a saved input, which is what the builder runs a chain
+against. In production the second argument is usually the input itself, as
+above.
 
 `mode` is `:replay`, `:stubbed` or `:integration`, exactly as for an agent. A
 host's own production run passes `trusted: true`, which is what tells the
