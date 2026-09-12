@@ -239,7 +239,8 @@ chain = Atelier.chain("infra_build")
     trusted: true
   )
 
-# one step at a time — this is the loop a host's job worker writes
+# one step at a time. These are the primitives; `Atelier.Chains.Driver`
+# below is the loop built on them, and is what a host should reach for.
 case Atelier.advance_chain(chain_run) do
   {:advanced, chain_run} -> # a step finished; go round again
   {:gated, chain_run, step} -> # park it and ask somebody about step["name"]
