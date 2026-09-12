@@ -540,9 +540,12 @@ reads it, and a link to the full trace of every attempt.
 | `Atelier.Chains` | chains and versions: author, draft, publish, resolve a step |
 | `Atelier.Chains.Steps` | editing a step list, as pure functions |
 | `Atelier.Chains.Diff` | what changed between two arrangements, in words |
-| `Atelier.Chains.Runner` | running one: hand-off, gate, verify, repair |
-| `Atelier.Chains.Host` | what a host adds around a run (optional) |
+| `Atelier.Chains.Runner` | running one step: hand-off, gate, verify, repair |
+| `Atelier.Chains.Driver` | the loop between steps, with the decisions left to you |
+| `Atelier.Chains.Host` | what a host adds inside a step |
+| `Atelier.Migration.ChainBuilder` | writing a chain out in a migration |
 
-Everything above is reachable from `Atelier`, which is the public API; the
-modules themselves are internal apart from `Atelier.Chains.Host`, which you
-implement.
+Everything above is reachable from `Atelier`, which is the public API. The
+modules themselves are internal apart from the last three: `Chains.Driver` and
+`Chains.Host` are behaviours you implement, and `Migration.ChainBuilder` is
+called from a migration.
