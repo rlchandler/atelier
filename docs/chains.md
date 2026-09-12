@@ -42,37 +42,60 @@ version, and there is nothing to pin to otherwise.
 defmodule MyApp.Repo.Migrations.ImportInfraBuild do
   use Ecto.Migration
 
-  @chains [
-    %{
-      key: "infra_build",
-      name: "Infrastructure build",
-      description: "Requirements in, planned infrastructure out.",
-      steps: [
-        %{name: "Generate Infrastructure List",
-          agent_key: "infra_build:generate-infrastructure-list"},
-        %{name: "Terraform Generator", agent_key: "infra_build:terraform-generator",
-          verify: "terraform", repair: %{max: 3}, context: ["workdir"]},
-        %{name: "Cost Estimator", agent_key: "infra_build:cost-estimator",
-          context: ["workdir"]},
-        %{name: "Run Plan", agent_key: "infra_build:run-plan",
-          gate: "approval", verify: "plan",
-          repair: %{max: 3, step: "Terraform Generator"}, context: ["workdir"]},
-        %{name: "Ensure Data Safety", agent_key: "infra_build:ensure-data-safety",
-          context: ["plan_json"]}
-      ]
-    }
-  ]
+  alias Atelier.Chain
 
-  def up, do: Atelier.Migration.import_chains(@chains)
+  def up do
+    Atelier.Migration.import_chains([
+      Chain.new("infra_build",
+        name: "Infrastructure build",
+        description: "Requirements in, planned infrastructure out."
+      )
+      |> Chain.step("Generate Infrastructure List", "infra_build:generate-infrastructure-list")
+      |> Chain.step("Terraform Generator", "infra_build:terraform-generator",
+           verify: "terraform", repair: %{max: 3}, context: ["workdir"])
+      |> Chain.step("Cost Estimator", "infra_build:cost-estimator", context: ["workdir"])
+      |> Chain.step("Run Plan", "infra_build:run-plan",
+           gate: :approval,
+           verify: "plan",
+           repair: %{max: 3, step: "Terraform Generator"},
+           context: ["workdir"])
+      |> Chain.step("Ensure Data Safety", "infra_build:ensure-data-safety",
+           context: ["plan_json"])
+    ])
+  end
+
   def down, do: Atelier.Migration.remove_chains(["infra_build"])
 end
 ```
 
 `position` comes from the order you wrote the steps in, and `agent_version`
 defaults to `1` — the version an import writes. A step that should follow its
-agent's live version says `follow_live: true` instead. A step naming an agent
-the database does not have raises, rather than importing cleanly and failing on
-its first run.
+agent's live version says `follow_live: true` instead.
+
+Two classes of mistake are caught rather than stored. `Atelier.Chain` raises on
+an option it does not know and on two steps with one name — `verfy: "plan"` in
+a hand-written map is a step with no verification and no complaint, found when
+a build ships something nobody checked, and a repeated name makes `repair`'s
+`step:` ambiguous about which it means. `import_chains/2` raises on a step
+naming an agent the database does not have, which would otherwise import
+cleanly and fail on its first run.
+
+It is a struct and plain functions rather than a macro because a chain is often
+not written out — it comes from configuration, or from a list you are folding
+over, and a macro cannot build one at runtime:
+
+```elixir
+Enum.reduce(steps, Chain.new("infra_build"), fn step, chain ->
+  Chain.step(chain, step.name, step.agent_key)
+end)
+```
+
+The same value goes to `Atelier.create_chain_version/3` when the chain already
+exists and you are publishing a new arrangement of it, so there is one way to
+say what a chain is rather than one per entry point.
+
+`Atelier.Chain.to_map/1` gives the plain shape if you want it — for writing a
+bundle by hand, or comparing two chains.
 
 For a database that already has its agents and chains, the other way in is a
 **bundle** — the file `mix atelier.snapshot` writes, carrying the same `chains`
@@ -208,34 +231,66 @@ host's own production run passes `trusted: true`, which is what tells the
 library this is not a person at a screen and the tools are the ones production
 executes.
 
-Here is the whole of a host's worker loop, from this repository:
+Most hosts should not write that loop. `Atelier.Chains.Driver` is it, with the
+decisions left to you:
 
 ```elixir
-defp advance(run, chain_run, job) do
-  case Atelier.advance_chain(chain_run) do
-    {:advanced, chain_run} ->
-      advance(InfraBuild.get_run!(run.id), chain_run, job)
+defmodule MyApp.BuildDriver do
+  use Atelier.Chains.Driver
 
-    {:gated, chain_run, step} ->
-      run = InfraBuild.get_run!(run.id)
+  # The only required callback: nothing here knows how your rows relate to a
+  # chain run.
+  @impl true
+  def chain_run(build), do: MyApp.Builds.chain_run_for(build)
 
-      if InfraBuild.approved?(run) do
-        {:ok, chain_run} = Atelier.approve_chain(chain_run, %{id: run.approved_by_user_id})
-        advance(run, chain_run, job)
-      else
-        {:ok, _} = InfraBuild.mark_awaiting_approval(run, step["name"])
-        :ok
-      end
+  # A step may have taken minutes; the gate below should read a current row.
+  @impl true
+  def reload(build), do: MyApp.Builds.get!(build.id)
 
-    {:done, _chain_run} ->
-      {:ok, _} = InfraBuild.complete(InfraBuild.get_run!(run.id))
-      :ok
+  @impl true
+  def approved?(%{host: build}), do: MyApp.Builds.approved?(build)
 
-    {:failed, chain_run, step, reason} ->
-      handle_failure(InfraBuild.get_run!(run.id), chain_run, step["name"], reason, job)
+  @impl true
+  def approver(%{host: build}), do: %{id: build.approved_by_user_id}
+
+  @impl true
+  def on_gate(%{host: build}, step), do: MyApp.Builds.awaiting(build, step["name"])
+
+  @impl true
+  def on_done(%{host: build}), do: MyApp.Builds.complete(build)
+
+  # {:retry, _} reopens the chain run so the next drive resumes at the failed
+  # step; {:stop, _} leaves it failed. Either way drive/2 returns {:error, _}.
+  @impl true
+  def on_failed(%{context: %Oban.Job{attempt: n, max_attempts: n}}, _step, reason),
+    do: {:stop, reason}
+
+  def on_failed(_run, _step, reason), do: {:retry, reason}
+end
+```
+
+It knows nothing about your queue — `drive/2` is an ordinary function call, and
+the second argument is handed to every callback untouched, which is how the job
+above reaches `on_failed/3`:
+
+```elixir
+def perform(%Oban.Job{args: %{"run_id" => id}} = job) do
+  case MyApp.Builds.get!(id) |> MyApp.BuildDriver.drive(job) do
+    {:ok, :done} -> :ok
+    {:ok, :gated} -> :ok      # parked for a person; not a failure
+    {:error, message} -> {:error, message}
   end
 end
 ```
+
+Every callback except `chain_run/1` is optional, and the defaults are the
+cautious reading: a gate nobody taught it about holds rather than opening, and
+a failure stops rather than retrying forever.
+
+`Atelier.Chains.Driver` and `Atelier.Chains.Host` divide at the step boundary.
+The host is what happens *inside* a step — the context its prompt reads, the
+options its agent is built with, whether its output verifies. The driver is
+what happens *between* them.
 
 The record of which steps are done lives on the chain run, not in whoever is
 driving, so a run interrupted at step three resumes at step three whether the

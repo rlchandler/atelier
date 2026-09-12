@@ -218,6 +218,10 @@ defmodule Atelier.Migration do
   @chain_keys ~w(key name description)
   @step_keys ~w(position name agent_key agent_version handoff gate verify repair context)
 
+  # `Atelier.Chain` has already done this work and checked it; a plain map is
+  # the older shape and still the one a bundle carries.
+  defp normalise_chain(%Atelier.Chain{} = chain), do: Atelier.Chain.to_map(chain)
+
   defp normalise_chain(attrs) do
     attrs = stringify(attrs)
 

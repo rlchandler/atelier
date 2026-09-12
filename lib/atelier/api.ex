@@ -22,7 +22,8 @@ defmodule Atelier.API do
   implemented" message — one of the most useful things a host gets:
   `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
   `Atelier.Middleware.Registry`, `Atelier.Context.Registry`,
-  `Atelier.Chains.Host` — what a host adds around a chain run — and
+  `Atelier.Chains.Host` — what a host adds around a chain run,
+  `Atelier.Chains.Driver` — the loop between its steps — and
   `Atelier.Correlation.Links`, where a correlation value leads.
 
   One behaviour a host implements to put the assistant on a screen of its
@@ -65,6 +66,8 @@ defmodule Atelier.API do
     Atelier.Middleware.Registry,
     Atelier.Context.Registry,
     Atelier.Chains.Host,
+    Atelier.Chains.Driver,
+    Atelier.Chain,
     Atelier.Correlation.Links,
     Atelier.Correlation.Ambient,
     Atelier.Files,

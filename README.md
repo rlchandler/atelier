@@ -107,7 +107,8 @@ things you get.
 | `Atelier.Tools.Registry` | does this tool name have Elixir behind it, and what module |
 | `Atelier.Middleware.Registry` | the same question for middleware |
 | `Atelier.Context.Registry` | which context variables this application can supply |
-| `Atelier.Chains.Host` | *optional* — what you add around a chain run: context, agent options, checks, step events |
+| `Atelier.Chains.Host` | *optional* — what you add *inside* a chain step: context, agent options, checks, step events |
+| `Atelier.Chains.Driver` | *optional* — the loop *between* steps: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
 
 The builder's pages load **your** LiveView client bundle — the client has to
@@ -230,7 +231,8 @@ subject = Atelier.Subject.agent(agent)
 {:ok, test_run} = Atelier.run_suite(subject, definition)
 {:ok, partial} = Atelier.run_suite(subject, definition, case_ids: [id])
 
-# a chain, through the runner production drives; a host adds context and checks via Atelier.Chains.Host
+# a chain, through the runner production drives; a host adds context and checks
+# via Atelier.Chains.Host, and drives it in production with Atelier.Chains.Driver
 {:ok, chain_run} = Atelier.run_chain(chain, fixture, mode: :stubbed, approve: true)
 ```
 
