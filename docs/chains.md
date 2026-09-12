@@ -138,6 +138,9 @@ first time.
 After that the chain is this database's: edited in the builder, published
 through a change request. A later import leaves it alone.
 
+Reading them back:
+
+```elixir
 Atelier.chains()                    # every chain
 Atelier.chain("infra_build")        # one, or nil
 Atelier.chain_version("infra_build")   # the live version
