@@ -54,6 +54,17 @@ defmodule Atelier.API do
   Everything else — 90-odd modules — is internal. Internal here means *a host
   should not name it*, not *nobody may read it*: every moduledoc stays, and
   `mix docs.internal` publishes all of them.
+
+  ## Records you receive without naming
+
+  A handful of schemas are internal by that rule and still have to be readable:
+  `published_version/1` returns one, a chain driver is handed one, a trace is
+  one. A host never writes `Atelier.Schema.Version` in its own code, and it
+  holds the struct constantly — so `documented_modules/0` publishes them while
+  `public_modules/0`, which is what the boundary test enforces, does not.
+
+  Two different questions, and conflating them made the published docs show
+  `Atelier.Schema.Version.t()` as a return type nobody could click.
   """
 
   @public [
@@ -86,6 +97,46 @@ defmodule Atelier.API do
   @doc "Every module a host application may name."
   @spec public_modules() :: [module()]
   def public_modules, do: @public
+
+  # Structs a host is handed by a public function or callback. Readable, and
+  # still not nameable: they are Ecto schemas, they change with the schema
+  # version, and a host that pattern-matched one would be coupled to a shape
+  # this library reserves the right to move.
+  @value_types [
+    Atelier.Schema.Agent,
+    Atelier.Schema.Version,
+    Atelier.Schema.Chain,
+    Atelier.Schema.ChainVersion,
+    Atelier.Schema.Run,
+    Atelier.Schema.ChangeRequest,
+    Atelier.Schema.Trace,
+    Atelier.Schema.TraceEvent,
+    Atelier.Definition.ContextVariable
+  ]
+
+  # Tasks a host runs from a shell. Not nameable either — nothing should call a
+  # Mix task from application code — and a reader who meets `mix atelier.test`
+  # in the README should be able to click it and find out what it does.
+  @tasks [
+    Mix.Tasks.Atelier.Test,
+    Mix.Tasks.Atelier.Snapshot,
+    Mix.Tasks.Atelier.Import,
+    Mix.Tasks.Atelier.Push,
+    Mix.Tasks.Atelier.Pull
+  ]
+
+  @doc """
+  Everything the published documentation shows.
+
+  The public API, plus the records it hands back and the Mix tasks a host runs.
+  Wider than `public_modules/0` on purpose — see the moduledoc.
+  """
+  @spec documented_modules() :: [module()]
+  def documented_modules, do: @public ++ @value_types ++ @tasks
+
+  @doc "Whether the published documentation shows this module."
+  @spec documented?(module()) :: boolean()
+  def documented?(module) when is_atom(module), do: module in documented_modules()
 
   @doc "Whether a host may name this module."
   @spec public?(module()) :: boolean()

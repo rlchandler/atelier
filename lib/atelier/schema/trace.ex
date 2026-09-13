@@ -7,7 +7,7 @@ defmodule Atelier.Schema.Trace do
   stamps on every event, so events can be written before (or without) the
   parent row existing — the Collector upserts this row as it goes.
 
-  The correlation fields are the host's declaration (`Atelier.Correlation`),
+  The correlation fields are the host's declaration (`config :atelier, correlation:`),
   read at compile time so they are ordinary Ecto fields: changing the
   declaration means recompiling the library beside its migration. They carry
   no foreign keys on purpose: a trace has to outlive the conversation or run

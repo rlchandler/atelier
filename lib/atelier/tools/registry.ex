@@ -30,7 +30,7 @@ defmodule Atelier.Tools.Registry do
 
   The one callback that executes anything, and the reason it is the host's job:
   the library owns no behaviour and should not be able to invoke any. What it can
-  do is *ask*, and only after `Atelier.Tools.invocable?/1` has said the tool
+  do is *ask*, and only after `Atelier.invocable?/1` has said the tool
   declared how it can be run safely.
 
   A host that never wants a tool invoked from the builder can implement this as
@@ -45,7 +45,7 @@ defmodule Atelier.Tools.Registry do
       %{inputs: ["path"], output: %{"type" => "string", "description" => "..."}}
 
   `nil` means it declares nothing, and nothing is not a pass — see
-  `Atelier.Tools.Fulfilment`. The names are the arguments the code actually
+  the fulfilment check. The names are the arguments the code actually
   reads; the output is the shape it returns. Both belong in the implementing
   module, beside the code they describe, where the compiler can require them and
   a reviewer sees them in the same diff as the behaviour.

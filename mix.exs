@@ -90,38 +90,70 @@ defmodule Atelier.MixProject do
   defp public_docs do
     [
       main: "readme",
-      extras: ["README.md", "CHANGELOG.md"],
+      # `docs/chains.md` is published because the README links to it and
+      # because chains are the part of this library least guessable from the
+      # module list.
+      extras: ["README.md", "docs/chains.md", "CHANGELOG.md"],
       # One list, in Atelier.API, drives both what gets published and what
       # the boundary test enforces — so the API cannot be documented as one
       # thing and enforced as another. Resolved inside the closure because
       # `project/0` is evaluated before the app is compiled; `mix docs` runs
       # this after.
       filter_modules: fn module, _metadata ->
-        Code.ensure_loaded?(Atelier.API) and Atelier.API.public?(module)
+        Code.ensure_loaded?(Atelier.API) and Atelier.API.documented?(module)
       end,
+      # Ordered as somebody arriving meets them: what you call, what you have
+      # to build before it works, what you may build after, the values that
+      # cross between you, and how you test the result.
       groups_for_modules: [
-        "The API": [Atelier, Atelier.Test],
-        "Adapters you implement": [
+        "Start here": [Atelier],
+        "Installing it": [
+          Atelier.Migration,
+          Atelier.Router,
+          Atelier.Runtime.Sagents,
+          Atelier.Migration.ChainBuilder
+        ],
+        "Adapters you must implement": [
           Atelier.LLM,
           Atelier.Runtime,
           Atelier.Tools.Registry,
           Atelier.Middleware.Registry,
-          Atelier.Context.Registry,
-          Atelier.Chains.Host,
-          Atelier.Correlation.Links,
-          Atelier.Assistant.Surface
+          Atelier.Context.Registry
         ],
-        "Names you write": [
-          Atelier.Correlation.Ambient,
-          Atelier.Traces.Capture,
+        "Adapters you may implement": [
+          Atelier.Chains.Host,
+          Atelier.Chains.Driver,
+          Atelier.Files,
+          Atelier.Correlation.Links,
+          Atelier.Assistant.Surface,
+          Atelier.Traces.Capture
+        ],
+        "Values you hold": [Atelier.Definition, Atelier.Actor, Atelier.Subject],
+        # Handed to you by the functions above. Readable so a return type can be
+        # clicked; not in `public_modules/0`, so naming one still fails the
+        # boundary test.
+        "Records you receive": [
+          Atelier.Schema.Agent,
+          Atelier.Schema.Version,
+          Atelier.Schema.Chain,
+          Atelier.Schema.ChainVersion,
+          Atelier.Schema.Run,
+          Atelier.Schema.ChangeRequest,
+          Atelier.Schema.Trace,
+          Atelier.Schema.TraceEvent,
+          Atelier.Definition.ContextVariable
+        ],
+        "Mix tasks": [
+          Mix.Tasks.Atelier.Test,
+          Mix.Tasks.Atelier.Snapshot,
+          Mix.Tasks.Atelier.Import,
+          Mix.Tasks.Atelier.Push,
+          Mix.Tasks.Atelier.Pull
+        ],
+        "Testing": [Atelier.Test, Atelier.Test.Suite],
+        "Observability and introspection": [
           Atelier.Middleware.Observability,
-          Atelier.Definition,
-          Atelier.Actor,
-          Atelier.Subject,
-          Atelier.Router,
-          Atelier.Test.Suite,
-          Atelier.Runtime.Sagents,
-          Atelier.Migration,
+          Atelier.Correlation.Ambient,
           Atelier.API
         ]
       ]

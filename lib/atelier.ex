@@ -75,8 +75,10 @@ defmodule Atelier do
   `draft/1`, `draft_definition/1`, `draft_holder/1`, `open_draft/3`,
   `save_draft/3`, `discard_draft/2`.
 
-  One draft per agent, held by whoever opened it. See `Atelier.Drafts` for
-  why that is a convention and not a lock.
+  One draft per agent, held by whoever opened it. `draft_holder/1` says who,
+  and nothing stops somebody else taking it over — a lock nobody can clear is
+  worse than a collision you can see, so this makes the collision visible
+  rather than preventing it.
 
   ### Shipping
 

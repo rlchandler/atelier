@@ -15,7 +15,7 @@ defmodule Atelier.Correlation.Ambient do
   rather than inheriting a stale one. `with/2` is for the cases that want to
   opt in to carrying it across.
 
-  Only declared fields (`Atelier.Correlation`) are accepted, because a value
+  Only fields declared in `config :atelier, correlation:` are accepted, because a value
   nobody declared a column for has nowhere to go and would otherwise vanish
   silently.
   """

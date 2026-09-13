@@ -364,6 +364,10 @@ and a number hardcoded here is a number that makes the library wrong for them.
 
 ## Mix tasks
 
+Each links to its own page: `Mix.Tasks.Atelier.Snapshot`,
+`Mix.Tasks.Atelier.Import`, `Mix.Tasks.Atelier.Test`,
+`Mix.Tasks.Atelier.Pull`, `Mix.Tasks.Atelier.Push`.
+
 ```
 mix atelier.snapshot --out FILE     freeze this database as one bundle
 mix atelier.snapshot --agent KEY    one agent, with the contracts it names

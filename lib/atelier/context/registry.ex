@@ -9,7 +9,7 @@ defmodule Atelier.Context.Registry do
   code, at a call site the library has never seen.
 
   So it asks. `available/1` is the same shape as
-  `Atelier.Tools.Registry.implemented?/1`, and for the same reason — it
+  `c:Atelier.Tools.Registry.implemented?/1`, and for the same reason — it
   turns "this definition asks for something production cannot give it" into a
   problem caught at review, rather than a blank in a prompt discovered later by
   somebody who did not write it.
@@ -24,7 +24,7 @@ defmodule Atelier.Context.Registry do
 
   The difference matters because this is an opt-in check on a gate people already
   depend on. An agent nobody has declared for is not thereby unpublishable — the
-  same reasoning as `Atelier.ChangeRequests.required_tests_pass?/1`, where an
+  same reasoning as `Atelier.required_tests_pass?/1`, where an
   agent with no required cases passes rather than blocks.
 
   ## Keeping the declaration honest

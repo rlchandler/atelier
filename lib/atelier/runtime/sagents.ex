@@ -197,7 +197,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
       * `:chat_model` — a model the caller already built. Wins over the
         definition's spec, for a call site that resolves models through its own
         config layers and must keep doing so.
-      * `:model_opts` — passed through to `Atelier.LLM.chat_model/2`;
+      * `:model_opts` — passed through to `c:Atelier.LLM.chat_model/2`;
         `json_schema` for a structured-output agent, for instance.
       * `:fallback_models` — ordered, already built.
       * `:tools` — already-built functions, replacing the definition's. For a

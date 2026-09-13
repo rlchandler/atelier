@@ -6,7 +6,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     Placed **first** in every stack, so `before_model` sees pre-mutation state
     and `after_model` (which runs in reverse order) sees the final state.
-    Injected by `Atelier.Observability.middleware/1`, which returns `[]` when
+    Injected by `Atelier.observability_middleware/1`, which returns `[]` when
     capture is off — so with the switch off this module is never even
     constructed — and by the runtime for every definition that names it.
 
@@ -30,7 +30,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     Correlation — every declared field — plus `:agent_id`, `:kind`,
     `:agent_key`, `:agent_version_id`, and `:mode`: `:server` (an AgentServer,
-    which calls `on_server_start`) or `:execute` (one-shot `Agent.execute/3`,
+    which calls `on_server_start`) or `:execute` (one-shot `Sagents.Agent.execute/3`,
     which never does, so the trace metadata comes from `before_model`).
     """
 
@@ -79,7 +79,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     def before_model(%State{} = state, config) do
       # On the `:execute` path `on_server_start` never fires, so the trace
       # metadata has to come from here. The paths are disjoint and
-      # `Agent.execute/3` applies before_model exactly once per call.
+      # `Sagents.Agent.execute/3` applies before_model exactly once per call.
       if config.mode == :execute, do: emit_trace_started(state, config)
 
       emit(config, "state_before", snapshot(state))
