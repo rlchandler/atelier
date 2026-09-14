@@ -32,8 +32,11 @@ defmodule Atelier.ConfigTest do
   describe "wiring" do
     test "resolves what the host configured" do
       assert Config.repo!() == Atelier.TestRepo
-      assert Config.llm!() == Atelier.TestLLM
       assert Config.pubsub!() == Atelier.TestPubSub
+
+      # `:llm` is an override now, so nil is the ordinary answer and asking
+      # must not raise the way a missing repo does.
+      assert Config.llm() == Atelier.TestLLM
     end
 
     test "raises naming the missing key rather than failing obscurely later" do

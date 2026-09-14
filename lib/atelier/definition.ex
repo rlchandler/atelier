@@ -24,9 +24,10 @@ defmodule Atelier.Definition do
   ## Shape
 
   Fields carry no provider keys and no host identifiers. `model` names a provider
-  and model; resolving that into a client is the host's job through
-  `Atelier.LLM`, which is what stops an edited or transferred definition
-  redirecting spend.
+  and a model as **strings**, and `config :atelier, providers:` is what turns
+  the first into something that can spend — see `Atelier.Providers`. That table
+  is config, which no definition can reach, so a name it does not hold resolves
+  to nothing rather than to somewhere else to send the money.
   """
 
   alias Atelier.Definition.ContextVariable

@@ -174,8 +174,10 @@ defmodule Atelier do
   alias would hide the compiler's "function required by behaviour X is not
   implemented" message too — one of the most useful things a host gets:
 
-  `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
-  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`.
+  `Atelier.Runtime`, `Atelier.Tools.Registry`, `Atelier.Middleware.Registry`,
+  `Atelier.Context.Registry`. `Atelier.LLM` is a fifth you almost certainly do
+  not need: chat models are built from `config :atelier, providers:`, and that
+  behaviour is the override for a host whose construction is not a lookup.
 
   Two structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition` and `Atelier.Actor`.

@@ -62,9 +62,6 @@ defmodule Atelier.Config do
   @spec llm() :: module() | nil
   def llm, do: Application.get_env(:atelier, :llm)
 
-  @doc "The host's `Atelier.LLM` implementation. Raises when unconfigured."
-  @spec llm!() :: module()
-  def llm!, do: fetch!(:llm)
 
   @doc """
   The host's `Atelier.Middleware.Registry` implementation, or nil.

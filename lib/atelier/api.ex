@@ -20,7 +20,7 @@ defmodule Atelier.API do
   Six behaviours, because `@behaviour` names a module and hiding it behind an
   alias would hide the compiler's "function required by behaviour X is not
   implemented" message — one of the most useful things a host gets:
-  `Atelier.LLM`, `Atelier.Runtime`, `Atelier.Tools.Registry`,
+  `Atelier.LLM` (optional), `Atelier.Runtime`, `Atelier.Tools.Registry`,
   `Atelier.Middleware.Registry`, `Atelier.Context.Registry`,
   `Atelier.Chains.Host` — what a host adds around a chain run,
   `Atelier.Chains.Driver` — the loop between its steps — and
