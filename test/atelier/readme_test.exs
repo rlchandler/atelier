@@ -115,12 +115,18 @@ defmodule Atelier.ReadmeTest do
            "the README points at library internals: #{inspect(internal)}"
   end
 
-  test "the migration it shows is the current one" do
-    [[_, shown]] = Regex.scan(~r/Atelier\.migrate\(to: (\d+)\)/, @readme)
+  test "every migration example shows the current version" do
+    # The README was covered and the `Atelier` moduledoc was not, so the module
+    # page a newcomer starts on drifted eleven versions behind — telling them
+    # to build a database the library had long since moved past.
+    {:docs_v1, _, _, _, %{"en" => facade}, _, _} = Code.fetch_docs(Atelier)
 
-    assert String.to_integer(shown) == Atelier.current_migration_version(),
-           "the README pins migration v#{shown}; the package ships " <>
-             "v#{Atelier.current_migration_version()}"
+    for {where, text} <- [{"README.md", @readme}, {"the Atelier moduledoc", facade}],
+        [_, shown] <- Regex.scan(~r/Atelier\.migrate\(to: (\d+)\)/, text) do
+      assert String.to_integer(shown) == Atelier.current_migration_version(),
+             "#{where} pins migration v#{shown}; the package ships " <>
+               "v#{Atelier.current_migration_version()}"
+    end
   end
 
   test "the mix tasks it lists are tasks that exist" do
