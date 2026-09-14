@@ -19,7 +19,7 @@ defmodule Atelier.ReadmeTest do
 
   test "every config key it names is one the library reads" do
     known =
-      ~w(repo pubsub llm runtime tool_registry middleware_registry context_registry
+      ~w(repo pubsub runtime tool_registry middleware_registry context_registry
          correlation endpoint live_socket_js environment_label req_options
          quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
          transfer_key transfer_read_only secret_key chain_host

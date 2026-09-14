@@ -175,9 +175,7 @@ defmodule Atelier do
   implemented" message too — one of the most useful things a host gets:
 
   `Atelier.Runtime`, `Atelier.Tools.Registry`, `Atelier.Middleware.Registry`,
-  `Atelier.Context.Registry`. `Atelier.LLM` is a fifth you almost certainly do
-  not need: chat models are built from `config :atelier, providers:`, and that
-  behaviour is the override for a host whose construction is not a lookup.
+  `Atelier.Context.Registry`.
 
   Two structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition` and `Atelier.Actor`.
@@ -1157,7 +1155,7 @@ defmodule Atelier do
   defdelegate context_variable_list(list), to: Definition.ContextVariable, as: :normalise_all
 
   @doc """
-  A resolved configuration value: `:repo`, `:pubsub`, `:llm`, `:runtime`,
+  A resolved configuration value: `:repo`, `:pubsub`, `:runtime`, `:providers`,
   `:tool_registry`, `:middleware_registry`, `:context_registry`, `:budget_cap`,
   and any of the tunable settings.
 
@@ -1167,7 +1165,6 @@ defmodule Atelier do
   @spec config(atom()) :: term()
   def config(:repo), do: Config.repo!()
   def config(:pubsub), do: Config.pubsub!()
-  def config(:llm), do: Config.llm()
   def config(:runtime), do: Config.runtime!()
   def config(:tool_registry), do: Config.tool_registry!()
   def config(:middleware_registry), do: Config.middleware_registry()

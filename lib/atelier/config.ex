@@ -53,17 +53,6 @@ defmodule Atelier.Config do
   def repo!, do: fetch!(:repo)
 
   @doc """
-  The host's `Atelier.LLM` implementation, or nil.
-
-  Optional, and nil is the ordinary answer. The library builds chat models from
-  `config :atelier, providers:` — see `Atelier.Providers` — and this is the
-  override for a host whose construction is genuinely unusual.
-  """
-  @spec llm() :: module() | nil
-  def llm, do: Application.get_env(:atelier, :llm)
-
-
-  @doc """
   The host's `Atelier.Middleware.Registry` implementation, or nil.
 
   Optional: a host that has not implemented it gets a builder where no middleware

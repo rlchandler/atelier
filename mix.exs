@@ -115,7 +115,6 @@ defmodule Atelier.MixProject do
           Atelier.Migration.ChainBuilder
         ],
         "Adapters you must implement": [
-          Atelier.LLM,
           Atelier.Runtime,
           Atelier.Tools.Registry,
           Atelier.Middleware.Registry,

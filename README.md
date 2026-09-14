@@ -115,7 +115,6 @@ things you get.
 | `Atelier.Chains.Host` | *optional* — what you add *inside* a chain step: context, agent options, checks, step events |
 | `Atelier.Chains.Driver` | *optional* — the loop *between* steps: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
-| `Atelier.LLM` | *optional* — building a chat model yourself, when `providers:` cannot express how |
 
 The builder's pages load **your** LiveView client bundle — the client has to
 match your `phoenix_live_view` version, so vendoring a copy here would skew the
@@ -346,7 +345,6 @@ publish gate that then depends on a third party being up.
 |---|---|---|
 | `repo` | — | your `Ecto.Repo` (required) |
 | `providers` | `[]` | how to reach each provider: module, credential, endpoint |
-| `llm` | — | your `Atelier.LLM`, only if `providers` cannot express your construction |
 | `runtime` | — | your `Atelier.Runtime` (required to run anything) |
 | `tool_registry` | — | your `Atelier.Tools.Registry` (required) |
 | `middleware_registry` | `nil` | your `Atelier.Middleware.Registry` |

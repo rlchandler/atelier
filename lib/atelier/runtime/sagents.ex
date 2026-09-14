@@ -32,7 +32,6 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     @behaviour Atelier.Runtime
 
-    alias Atelier.Config
     alias Atelier.Definition
     alias Atelier.Providers
     alias Atelier.Request
@@ -199,8 +198,8 @@ if Code.ensure_loaded?(Sagents.Agent) do
         definition's spec, for a call site that resolves models through its own
         config layers and must keep doing so.
       * `:model_opts` — options for the chat model, over the definition's own:
-        `temperature`, `stream`, `json_schema`. Passed to `c:Atelier.LLM.chat_model/2`
-        when a host configures that override, and applied here otherwise;
+        `temperature`, `stream`, `json_schema`. They win over the definition's
+        own, which is how one fixture runs against several models;
         `json_schema` for a structured-output agent, for instance.
       * `:fallback_models` — ordered, already built.
       * `:tools` — already-built functions, replacing the definition's. For a
@@ -255,8 +254,9 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # rather than asking the host to — the provider-to-module mapping is
     # LangChain knowledge and this is the module that has LangChain.
     #
-    # A host with a genuinely unusual construction configures `:llm` and gets
-    # the first word; passing `:chat_model` in opts skips all of it.
+    # A host that needs to construct one differently passes `:chat_model` in
+    # opts, or configures its own `:runtime` and puts one there before
+    # delegating. There is no third mechanism, because two already cover it.
     @doc false
     # Public only so a host can assert what its provider table builds without
     # standing up an agent — every middleware a real definition names would
@@ -270,13 +270,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
           override -> override
         end
 
-      spec = spec || %{}
-      model_opts = Keyword.get(opts, :model_opts, [])
-
-      case Config.llm() do
-        nil -> build_model(spec, definition, model_opts)
-        module -> module.chat_model(spec, model_opts)
-      end
+      build_model(spec || %{}, definition, Keyword.get(opts, :model_opts, []))
     end
 
     defp build_model(spec, definition, model_opts) do
