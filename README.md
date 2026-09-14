@@ -37,14 +37,20 @@ end
 
 Five steps, and then you are done. Each is one line except the config block.
 
-**1. Configure it.** Your repo, your pubsub, and the five adapters below.
+**1. Configure it.** Your repo, your pubsub, the providers you reach, and the
+four adapters below.
 
 ```elixir
 # config/config.exs
 config :atelier,
   repo: MyApp.Repo,
   pubsub: MyApp.PubSub,
-  llm: MyApp.AgentAdapters.LLM,
+  providers: [
+    anthropic: [
+      module: LangChain.ChatModels.ChatAnthropic,
+      api_key: {:system, "ANTHROPIC_API_KEY"}
+    ]
+  ],
   runtime: Atelier.Runtime.Sagents,
   tool_registry: MyApp.AgentAdapters.Tools,
   middleware_registry: MyApp.AgentAdapters.Middleware,
@@ -95,14 +101,13 @@ defmodule MyAppWeb.Router do
 end
 ```
 
-**5. Implement five behaviours** (a sixth if you run chains). These are the names you cannot avoid, because
+**5. Implement four behaviours** (more if you run chains). These are the names you cannot avoid, because
 `@behaviour` names a module and hiding it would hide the compiler's "function
 required by behaviour X is not implemented" message — one of the most useful
 things you get.
 
 | Behaviour | What you supply |
 |---|---|
-| `Atelier.LLM` | build a chat model from a definition's model spec — this is why an edited definition cannot redirect spend |
 | `Atelier.Runtime` | run a definition; `Atelier.Runtime.Sagents` ships and probably does |
 | `Atelier.Tools.Registry` | does this tool name have Elixir behind it, and what module |
 | `Atelier.Middleware.Registry` | the same question for middleware |
@@ -110,6 +115,7 @@ things you get.
 | `Atelier.Chains.Host` | *optional* — what you add *inside* a chain step: context, agent options, checks, step events |
 | `Atelier.Chains.Driver` | *optional* — the loop *between* steps: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
+| `Atelier.LLM` | *optional* — building a chat model yourself, when `providers:` cannot express how |
 
 The builder's pages load **your** LiveView client bundle — the client has to
 match your `phoenix_live_view` version, so vendoring a copy here would skew the
@@ -318,9 +324,13 @@ schema — are data and editable here. Behaviour stays Elixir in your applicatio
 reviewed as code. Arbitrary tool behaviour authored through a browser is remote
 code execution with a nicer UI, and there is no mechanism for it.
 
-**Hold your provider keys.** A definition names a provider; resolving that into
-something that can spend money is your job, through `Atelier.LLM`. This is
-what makes an edited or transferred definition unable to redirect spend.
+**Let a definition choose where the money goes.** A definition names a provider
+as a *string* — it is a row somebody edited in a browser, restored from a
+backup, or pushed from another environment. `providers:` is what turns that
+string into something that can spend, and it lives in config, which no
+definition can reach. A name that is not in the table resolves to nothing
+rather than to an atom minted from a stored value, and the credential is read
+at the moment it is used rather than held.
 
 **Publish anything without a person.** There is no direct publish path, and one
 added "to be gated later" never gets gated. Break-glass exists for incidents and
@@ -335,7 +345,8 @@ publish gate that then depends on a third party being up.
 | Key | Default | What it does |
 |---|---|---|
 | `repo` | — | your `Ecto.Repo` (required) |
-| `llm` | — | your `Atelier.LLM` (required) |
+| `providers` | `[]` | how to reach each provider: module, credential, endpoint |
+| `llm` | — | your `Atelier.LLM`, only if `providers` cannot express your construction |
 | `runtime` | — | your `Atelier.Runtime` (required to run anything) |
 | `tool_registry` | — | your `Atelier.Tools.Registry` (required) |
 | `middleware_registry` | `nil` | your `Atelier.Middleware.Registry` |

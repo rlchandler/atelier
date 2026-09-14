@@ -34,6 +34,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     alias Atelier.Config
     alias Atelier.Definition
+    alias Atelier.Providers
     alias Atelier.Request
     alias Atelier.Tools
     alias LangChain.Function
@@ -247,6 +248,19 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     ## Assembly ---------------------------------------------------------------
 
+    # The definition says which provider and model; `config :atelier, providers:`
+    # says how to reach them. Both are already here, so this builds the model
+    # rather than asking the host to — the provider-to-module mapping is
+    # LangChain knowledge and this is the module that has LangChain.
+    #
+    # A host with a genuinely unusual construction configures `:llm` and gets
+    # the first word; passing `:chat_model` in opts skips all of it.
+    @doc false
+    # Public only so a host can assert what its provider table builds without
+    # standing up an agent — every middleware a real definition names would
+    # have to be satisfiable for that, which is a different test.
+    def chat_model_for(definition, opts), do: chat_model(definition, opts)
+
     defp chat_model(definition, opts) do
       spec =
         case Keyword.get(opts, :model) do
@@ -254,7 +268,81 @@ if Code.ensure_loaded?(Sagents.Agent) do
           override -> override
         end
 
-      Config.llm!().chat_model(spec || %{}, Keyword.get(opts, :model_opts, []))
+      spec = spec || %{}
+      model_opts = Keyword.get(opts, :model_opts, [])
+
+      case Config.llm() do
+        nil -> build_model(spec, definition, model_opts)
+        module -> module.chat_model(spec, model_opts)
+      end
+    end
+
+    defp build_model(spec, definition, model_opts) do
+      provider = Map.get(spec, "provider")
+      model = Map.get(spec, "model")
+
+      case {Providers.config(provider), model} do
+        {nil, _} when is_binary(provider) -> {:error, {:no_provider, provider}}
+        {nil, _} -> {:error, :no_provider}
+        {_settings, nil} -> {:error, :no_model}
+        {settings, model} -> construct(settings, model, spec, definition, model_opts)
+      end
+    end
+
+    defp construct(settings, model, spec, definition, model_opts) do
+      case Keyword.fetch(settings, :module) do
+        {:ok, module} ->
+          attrs = model_attrs(settings, model, spec, definition, model_opts)
+          apply_new(module, attrs)
+
+        :error ->
+          {:error, :no_provider_module}
+      end
+    end
+
+    # Everything the definition already knows, plus what only config can say.
+    # `model_opts` wins over the definition, which is how one fixture runs
+    # against several models without the definition being edited.
+    defp model_attrs(settings, model, spec, definition, model_opts) do
+      settings
+      |> Keyword.drop([:module, :api_key])
+      |> Map.new()
+      |> Map.put(:model, model)
+      |> put_present(:api_key, Providers.api_key(settings))
+      |> put_present(:temperature, model_opts[:temperature] || Map.get(spec, "temperature"))
+      |> put_present(:stream, model_opts[:stream])
+      |> put_structured(model_opts[:json_schema] || definition.output_schema)
+    end
+
+    # A definition that declares an output schema is a definition asking for
+    # structured output, and it is already stored. Making the caller pass it
+    # again through `model_opts` is how a step that works in the builder comes
+    # back as prose in production.
+    defp put_structured(attrs, nil), do: attrs
+
+    defp put_structured(attrs, schema),
+      do: attrs |> Map.put(:json_response, true) |> Map.put(:json_schema, schema)
+
+    defp put_present(attrs, _key, nil), do: attrs
+    defp put_present(attrs, _key, ""), do: attrs
+    defp put_present(attrs, key, value), do: Map.put(attrs, key, value)
+
+    # `new/1` where a chat model offers it, `new!/1` where it does not. A
+    # provider module that raises on bad attrs should not take the run with it:
+    # "this model could not be built" is a result, not an exception.
+    defp apply_new(module, attrs) do
+      cond do
+        Code.ensure_loaded?(module) and function_exported?(module, :new, 1) ->
+          module.new(attrs)
+
+        Code.ensure_loaded?(module) and function_exported?(module, :new!, 1) ->
+          {:ok, module.new!(attrs)}
+
+        true ->
+          {:error, {:unusable_provider_module, module}}
+      end
+    rescue
+      error -> {:error, Exception.message(error)}
     end
 
     # The definition's prompt with its context variables filled — the same

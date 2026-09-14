@@ -15,8 +15,8 @@ defmodule Atelier.Transfer.Validate do
   Internal. The public API is `Atelier`.
   """
 
-  alias Atelier.Config
   alias Atelier.Definition
+  alias Atelier.Providers
   alias Atelier.Definitions
   alias Atelier.Tools
 
@@ -52,18 +52,17 @@ defmodule Atelier.Transfer.Validate do
 
   defp unbuildable_model(%Definition{model: %{"provider" => provider}})
        when is_binary(provider) do
-    if Config.llm!().available?(safe_atom(provider)) do
+    # `Atelier.Providers` answers from config rather than from a host callback,
+    # and a provider nothing configured is unavailable rather than an error —
+    # that is the finding, not a reason to fail the whole validation.
+    if Providers.available?(provider) do
       nil
     else
       %{
         kind: :provider_unavailable,
-        detail: "no API key configured here for provider #{provider}"
+        detail: "provider #{provider} is not configured here, or has no API key"
       }
     end
-  rescue
-    # A provider name this host has never heard of is unavailable, which is the
-    # finding — not a reason to fail the whole validation.
-    _ -> %{kind: :provider_unavailable, detail: "provider #{provider} is not configured here"}
   end
 
   defp unbuildable_model(_definition), do: nil
@@ -84,11 +83,5 @@ defmodule Atelier.Transfer.Validate do
         kind: :missing_subagents,
         detail: "delegates not present here: #{Enum.join(missing, ", ")}"
       }
-  end
-
-  defp safe_atom(value) do
-    String.to_existing_atom(value)
-  rescue
-    ArgumentError -> :__unknown_provider__
   end
 end

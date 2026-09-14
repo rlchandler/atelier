@@ -1,14 +1,15 @@
 defmodule Atelier.LLM do
   @moduledoc """
-  How this library asks its host to build a chat model.
+  Build a chat model yourself, when the ordinary way will not do.
 
-  The library decides *which* model spec an agent version names. It never
-  resolves provider configuration and it never holds a key — an edited,
-  imported, or transferred definition must not be able to redirect spend or
-  exfiltrate a credential, and the cleanest way to guarantee that is for the
-  library to have no mechanism for it at all.
+  **Most hosts do not implement this.** A definition names a provider and a
+  model; `config :atelier, providers:` says how to reach one — see
+  `Atelier.Providers` — and the runtime builds it from those two. That is the
+  whole of it, and there is nothing to write.
 
-  So model construction is the host's job, behind this behaviour:
+  This is the override for a host whose construction genuinely is not a lookup:
+  a credential fetched per request from a vault, a proxy that rewrites the model
+  name, a provider whose client needs assembling rather than configuring.
 
       config :atelier, llm: MyApp.AtelierLLM
 
@@ -16,46 +17,50 @@ defmodule Atelier.LLM do
         @behaviour Atelier.LLM
 
         @impl true
-        def build(agent, opts), do: MyApp.LLM.build(agent, opts)
-
-        @impl true
-        def fallback_models(agent, opts), do: MyApp.LLM.fallback_models(agent, opts)
-
-        @impl true
-        def available?(provider), do: MyApp.LLM.api_key(provider) != ""
+        def chat_model(spec, opts) do
+          {:ok, MyApp.LLM.build(spec["provider"], spec["model"], opts)}
+        end
       end
 
-  `available?/1` is what lets the builder grey out a provider with no key
-  configured on this node, and what makes "this definition names a model this
-  environment cannot build" a validation failure at review time rather than a
-  surprise in production.
+  Configured, it takes over completely: `config :atelier, providers:` is not
+  consulted for construction, and every model in every mode comes from here.
+
+  ## The narrower escape hatch, which is usually the right one
+
+  A single call site that wants a particular model passes one:
+
+      Atelier.build_agent(definition, chat_model: MyApp.LLM.build(:dashboard))
+
+  That is checked before anything else and needs no behaviour at all. It is how
+  a host shares one model between an agent and its middleware, and how a chain
+  step is built with something the step's own code assembled.
+
+  ## What it must return
+
+  `{:ok, model}` where `model` is whatever the configured `Atelier.Runtime`
+  accepts. For the shipped `Atelier.Runtime.Sagents` that means a LangChain
+  chat model struct, because that is what `Sagents.Agent` takes and what
+  `:replay` calls directly.
+
+  That requirement belongs to the runtime rather than to this behaviour, which
+  is why it is stated as a dependency rather than a type: a host on another
+  framework returns whatever that framework wants.
+
+  `{:error, reason}` for a model this node cannot build. An error, not a raise —
+  "no key for this provider here" is an ordinary state of a laptop or a staging
+  box, and it should reach the screen as a sentence.
   """
 
-  @typedoc "The host's key for an agent profile, e.g. `:default` or `:infra_build`."
-  @type agent :: atom()
-
-  @doc "Build the primary chat model for an agent profile."
-  @callback build(agent(), keyword()) :: struct()
-
-  @doc "Build the ordered fallback chat models, dropping any the host cannot construct."
-  @callback fallback_models(agent(), keyword()) :: [struct()]
-
-  @doc "Whether this node can actually build a model for `provider`."
-  @callback available?(provider :: atom()) :: boolean()
-
   @doc """
-  Build a chat model from a definition's own model spec.
+  Build a chat model from a definition's stored model spec.
 
-  `build/2` takes the host's *profile* — `:default`, `:infra_build` — which is
-  what production asks for and what resolves that host's config merge. A
-  definition names something more specific: `%{"provider" => "grok", "model" =>
-  "grok-4.3", "temperature" => 0.2}`, which is the thing somebody edited in the
-  builder and the thing a run has to honour.
+  `spec` is the map off the definition — `%{"provider" => "grok", "model" =>
+  "grok-4.3", "temperature" => 0.2}` — and it came out of a database, so it may
+  have been edited in a browser, restored from a backup, or pushed from another
+  environment. Treat every value in it as input.
 
-  So this is the callback the runtime uses. It is separate from `build/2` rather
-  than replacing it because they answer different questions, and a host that
-  resolves a profile through three layers of config should not have to pretend a
-  spec is a profile to serve one.
+  It may be empty. `opts` is the caller's `:model_opts`, and convention is that
+  the caller wins over the definition.
   """
   @callback chat_model(spec :: map(), opts :: keyword()) :: {:ok, struct()} | {:error, term()}
 end

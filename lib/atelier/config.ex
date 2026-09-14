@@ -20,9 +20,8 @@ defmodule Atelier.Config do
 
       config :atelier,
         repo: MyApp.Repo,
-        llm: MyApp.AtelierLLM,
-        replay: MyApp.AtelierReplay,
         pubsub: MyApp.PubSub,
+        providers: [anthropic: [module: LangChain.ChatModels.ChatAnthropic, ...]],
         correlation: [...],
         quarantine_flips: 3,
         quarantine_max_age_days: 30,
@@ -52,6 +51,16 @@ defmodule Atelier.Config do
   @doc "The host's `Ecto.Repo`. Raises when unconfigured."
   @spec repo!() :: module()
   def repo!, do: fetch!(:repo)
+
+  @doc """
+  The host's `Atelier.LLM` implementation, or nil.
+
+  Optional, and nil is the ordinary answer. The library builds chat models from
+  `config :atelier, providers:` — see `Atelier.Providers` — and this is the
+  override for a host whose construction is genuinely unusual.
+  """
+  @spec llm() :: module() | nil
+  def llm, do: Application.get_env(:atelier, :llm)
 
   @doc "The host's `Atelier.LLM` implementation. Raises when unconfigured."
   @spec llm!() :: module()

@@ -27,11 +27,16 @@ defmodule Atelier do
       config :atelier,
         repo: MyApp.Repo,
         pubsub: MyApp.PubSub,
-        llm: MyApp.AgentAdapters.LLM,
         runtime: Atelier.Runtime.Sagents,
         tool_registry: MyApp.AgentAdapters.Tools,
         middleware_registry: MyApp.AgentAdapters.Middleware,
-        context_registry: MyApp.AgentAdapters.Context
+        context_registry: MyApp.AgentAdapters.Context,
+        providers: [
+          anthropic: [
+            module: LangChain.ChatModels.ChatAnthropic,
+            api_key: {:system, "ANTHROPIC_API_KEY"}
+          ]
+        ]
 
   ## How things are named here
 
@@ -1160,11 +1165,12 @@ defmodule Atelier do
   @spec config(atom()) :: term()
   def config(:repo), do: Config.repo!()
   def config(:pubsub), do: Config.pubsub!()
-  def config(:llm), do: Config.llm!()
+  def config(:llm), do: Config.llm()
   def config(:runtime), do: Config.runtime!()
   def config(:tool_registry), do: Config.tool_registry!()
   def config(:middleware_registry), do: Config.middleware_registry()
   def config(:context_registry), do: Config.context_registry()
+  def config(:providers), do: Atelier.Providers.all()
   def config(:budget_cap), do: Config.budget_cap()
   def config(key) when is_atom(key), do: Config.setting(key)
 

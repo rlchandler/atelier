@@ -108,6 +108,7 @@ defmodule Atelier.MixProject do
       groups_for_modules: [
         "Start here": [Atelier],
         "Installing it": [
+          Atelier.Providers,
           Atelier.Migration,
           Atelier.Router,
           Atelier.Runtime.Sagents,
@@ -150,7 +151,7 @@ defmodule Atelier.MixProject do
           Mix.Tasks.Atelier.Push,
           Mix.Tasks.Atelier.Pull
         ],
-        "Testing": [Atelier.Test, Atelier.Test.Suite],
+        Testing: [Atelier.Test, Atelier.Test.Suite],
         "Observability and introspection": [
           Atelier.Middleware.Observability,
           Atelier.Correlation.Ambient,
