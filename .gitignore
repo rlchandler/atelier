@@ -1,1 +1,8 @@
-doc/
+/_build/
+/deps/
+/cover/
+/doc/
+erl_crash.dump
+*.ez
+atelier-*.tar
+/tmp/
