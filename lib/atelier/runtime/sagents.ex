@@ -721,9 +721,13 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # the latter — and `to_string/1` on a list of structs raises, which took an
     # infra-build run down with "cannot convert the given list to a string"
     # rather than recording the tool's error. Text parts are joined; anything
-    # that is not text is left out.
+    # that is not text is left out — including a reasoning model's thinking
+    # part, which is not what the model said and must not be what the next
+    # chain step is handed or what a caller shows as the answer. The trace
+    # keeps the whole message separately.
     def text_of(nil), do: ""
     def text_of(text) when is_binary(text), do: text
+    def text_of(%{type: :thinking}), do: ""
     def text_of(%{content: content}) when is_binary(content), do: content
 
     def text_of(parts) when is_list(parts),

@@ -13,6 +13,9 @@ exactly what a host has to write, which is:
 | `lib/hello_agent/tools/clock.ex` | the tool's code — the only behaviour a host implements |
 | `lib/hello_agent.ex` | build the agent by key, run it through the framework |
 | `lib/hello_agent_web/live/greet_live.ex` | the page that runs it: a name in, a greeting out, a link to the trace |
+| `priv/repo/migrations/*_import_story.exs` | a two-step chain and its agents, written out with `Atelier.Migration.ChainBuilder` |
+| `lib/hello_agent/story.ex` | drives the chain: start, advance to the gate, approve, advance to the end |
+| `lib/hello_agent_web/live/story_live.ex` | the page that runs it: a topic in, an outline, an approval, a story |
 | `lib/hello_agent_web/router.ex` | `use Atelier.Router` and one `atelier "/atelier"` line |
 | `lib/hello_agent_web/plugs/actor.ex` | who is at the keyboard, as an `Atelier.Actor` — authentication is the host's |
 | `lib/hello_agent_web/endpoint.ex` | an ordinary Phoenix endpoint; nothing in it is for the library |
@@ -41,9 +44,16 @@ mix phx.server                    # http://localhost:4401 — greet somebody
 mix hello Ada                     # the same, from the shell
 ```
 
-The greeting page is the demonstration: a name goes in, the agent runs for
-real, and the reply comes back with a link to the trace of what the model was
-sent and what it did. The builder is at `/atelier`.
+Two pages, kept separate because they are two different things a host does:
+
+- **`/greet`** runs one agent. A name goes in, the agent runs through the
+  framework, and the reply comes back with a link to its trace.
+- **`/story`** runs a chain. A topic goes in, the `Outline` step runs, and
+  the run parks at the `Write` step's gate until you approve the outline.
+  Then the story arrives, with a link to the chain's trace page showing each
+  step, what it was handed, and what it answered.
+
+The builder is at `/atelier`.
 
 There is no sign-in: `HelloAgentWeb.Plugs.Actor` names everyone "developer"
 with every permission, and dev config lets that person approve their own

@@ -30,6 +30,11 @@ on it.
   builder mounted at `/atelier`.
 - **`Atelier.flush_traces/0`** writes buffered capture now, for a script or a
   Mix task that runs one agent and exits before the collector's timer fires.
+- **A reasoning model's thinking is not its answer.** The runtime drops
+  thinking parts when it turns a message into text, so a chain step is handed
+  what the previous step said and not its notes to itself.
+- **`examples/hello_agent` runs a chain too**, on its own page: an outline, a
+  gate, a story.
 
 ### What it does
 

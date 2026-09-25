@@ -24,5 +24,18 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
       assert Sagents.text_of(ContentPart.text!("one")) == "one"
     end
+
+    test "a reasoning model's thinking is not part of what it said" do
+      # Grok answers with a thinking part before its text. Joining every part
+      # handed the next chain step the model's notes to itself, and showed a
+      # greeting that began with a restatement of the prompt.
+      parts = [
+        ContentPart.new!(%{type: :thinking, content: "I will greet them."}),
+        ContentPart.text!("Hello!")
+      ]
+
+      assert Sagents.text_of(parts) == "Hello!"
+      assert Sagents.text_of(ContentPart.new!(%{type: :thinking, content: "notes"})) == ""
+    end
   end
 end

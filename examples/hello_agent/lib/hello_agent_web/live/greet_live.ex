@@ -72,6 +72,7 @@ defmodule HelloAgentWeb.GreetLive do
   def render(assigns) do
     ~H"""
     <main>
+      <nav class="meta"><b>Greeting</b> · <a href="/story">Story</a> · <a href="/atelier">Builder</a></nav>
       <h1>hello_agent</h1>
       <p class="meta">
         The <code>hello</code> agent, built from its live definition and run for real.
@@ -83,7 +84,7 @@ defmodule HelloAgentWeb.GreetLive do
         <button type="submit" disabled={@busy}>{if @busy, do: "Greeting…", else: "Greet me"}</button>
       </form>
 
-      <div :if={@reply} class="reply">{@reply}</div>
+      <div :if={@reply} class="reply text">{@reply}</div>
       <div :if={@error} class="reply error">{@error}</div>
 
       <p :if={@trace_id} class="meta">

@@ -24,8 +24,12 @@ defmodule HelloAgentWeb.Layouts do
           input { flex: 1; font: inherit; padding: .5rem .75rem; border: 1px solid #bbb; border-radius: 4px; }
           button { font: inherit; padding: .5rem 1rem; border: 0; border-radius: 4px; background: #2b5797; color: #fff; }
           button[disabled] { opacity: .5; }
-          .reply { margin-top: 1.5rem; padding: 1rem; background: #f4f4f4; border-radius: 4px; white-space: pre-wrap; }
+          .reply { margin-top: 1.5rem; padding: 1rem; background: #f4f4f4; border-radius: 4px; }
+          .text { white-space: pre-wrap; }
           .error { background: #fbe9e7; }
+          .gate { background: #fff8e1; }
+          nav { margin-bottom: 1rem; }
+          section.reply { margin-top: 1rem; }
           .meta { color: #666; font-size: .9rem; }
           a { color: #2b5797; }
         </style>
