@@ -35,6 +35,8 @@ on it.
   what the previous step said and not its notes to itself.
 - **`examples/hello_agent` runs a chain too**, on its own page: an outline, a
   gate, a story.
+- **…and the same chain through `Atelier.Chains.Driver`**, on a page beside it,
+  so the two ways of driving a chain can be read side by side.
 
 ### What it does
 

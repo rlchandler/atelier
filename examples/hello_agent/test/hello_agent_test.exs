@@ -82,6 +82,51 @@ defmodule HelloAgentTest do
     end
   end
 
+  describe "the story chain, through the driver" do
+    setup do
+      install_stub_runtime(
+        content: fn
+          %{agent_key: "story:outline"}, _input, _opts -> "1. A\n2. B\n3. C"
+          %{agent_key: "story:draft"}, _input, _opts -> "A, then B, then C."
+        end
+      )
+
+      :ok
+    end
+
+    test "one drive reaches the gate; the next, after approval, reaches the end" do
+      request = HelloAgent.Stories.create("a topic")
+
+      assert {:ok, :gated} = HelloAgent.StoryDriver.drive(request)
+
+      request = HelloAgent.Stories.get(request.id)
+      assert request.status == :awaiting_approval
+      assert is_binary(request.run_id)
+      assert HelloAgent.Story.steps(Atelier.run(request.run_id)) |> length() == 1
+
+      HelloAgent.Stories.approve(request.id, author())
+      assert {:ok, :done} = HelloAgent.StoryDriver.drive(HelloAgent.Stories.get(request.id))
+
+      request = HelloAgent.Stories.get(request.id)
+      assert request.status == :done
+
+      assert Enum.map(HelloAgent.Story.steps(Atelier.run(request.run_id)), & &1.output) ==
+               ["1. A\n2. B\n3. C", "A, then B, then C."]
+
+      # Approving was recorded on the chain run, by the driver, from the request.
+      assert Atelier.run(request.run_id).execution["approved_by"] == author().id
+    end
+
+    test "driving again without an approval parks it again, and starts nothing new" do
+      request = HelloAgent.Stories.create("a topic")
+      {:ok, :gated} = HelloAgent.StoryDriver.drive(request)
+      run_id = HelloAgent.Stories.get(request.id).run_id
+
+      assert {:ok, :gated} = HelloAgent.StoryDriver.drive(HelloAgent.Stories.get(request.id))
+      assert HelloAgent.Stories.get(request.id).run_id == run_id
+    end
+  end
+
   describe "running it, with the runtime stubbed" do
     setup do
       install_stub_runtime(content: "Hello Ada! It is noon.")

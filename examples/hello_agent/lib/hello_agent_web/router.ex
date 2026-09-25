@@ -36,6 +36,7 @@ defmodule HelloAgentWeb.Router do
     live_session :pages, root_layout: {HelloAgentWeb.Layouts, :root} do
       live("/greet", HelloAgentWeb.GreetLive, :index)
       live("/story", HelloAgentWeb.StoryLive, :index)
+      live("/story-driver", HelloAgentWeb.StoryDriverLive, :index)
     end
 
     atelier("/atelier")

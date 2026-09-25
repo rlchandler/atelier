@@ -16,6 +16,9 @@ exactly what a host has to write, which is:
 | `priv/repo/migrations/*_import_story.exs` | a two-step chain and its agents, written out with `Atelier.Migration.ChainBuilder` |
 | `lib/hello_agent/story.ex` | drives the chain: start, advance to the gate, approve, advance to the end |
 | `lib/hello_agent_web/live/story_live.ex` | the page that runs it: a topic in, an outline, an approval, a story |
+| `lib/hello_agent/story_driver.ex` | the same chain through `Atelier.Chains.Driver`: the callbacks, with the loop left to the library |
+| `lib/hello_agent/stories.ex` | the host's record of each request — the row a real host would have — which the driver re-reads and asks about approval |
+| `lib/hello_agent_web/live/story_driver_live.ex` | the same page as `/story`, calling `drive/1` instead of the loop |
 | `lib/hello_agent_web/router.ex` | `use Atelier.Router` and one `atelier "/atelier"` line |
 | `lib/hello_agent_web/plugs/actor.ex` | who is at the keyboard, as an `Atelier.Actor` — authentication is the host's |
 | `lib/hello_agent_web/endpoint.ex` | an ordinary Phoenix endpoint; nothing in it is for the library |
@@ -51,7 +54,14 @@ Two pages, kept separate because they are two different things a host does:
 - **`/story`** runs a chain. A topic goes in, the `Outline` step runs, and
   the run parks at the `Write` step's gate until you approve the outline.
   Then the story arrives, with a link to the chain's trace page showing each
-  step, what it was handed, and what it answered.
+  step, what it was handed, and what it answered. The loop — advance, park,
+  approve, advance — is written out in `HelloAgent.Story`.
+- **`/story-driver`** is the same page and the same chain, with the loop
+  handed to `Atelier.Chains.Driver`. `HelloAgent.StoryDriver` implements the
+  callbacks — which run a request is, whether it was approved, what to write
+  on it at the gate and the end — and one `drive/1` call does the rest, on a
+  new request and again after the approval. Read the two modules side by
+  side: that is the whole difference.
 
 The builder is at `/atelier`.
 

@@ -72,7 +72,9 @@ defmodule HelloAgentWeb.GreetLive do
   def render(assigns) do
     ~H"""
     <main>
-      <nav class="meta"><b>Greeting</b> · <a href="/story">Story</a> · <a href="/atelier">Builder</a></nav>
+      <nav class="meta">
+        <b>Greeting</b> · <a href="/story">Story</a> · <a href="/story-driver">Story, driven</a> · <a href="/atelier">Builder</a>
+      </nav>
       <h1>hello_agent</h1>
       <p class="meta">
         The <code>hello</code> agent, built from its live definition and run for real.

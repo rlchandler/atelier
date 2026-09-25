@@ -88,7 +88,9 @@ defmodule HelloAgentWeb.StoryLive do
   def render(assigns) do
     ~H"""
     <main>
-      <nav class="meta"><a href="/greet">Greeting</a> · <b>Story</b> · <a href="/atelier">Builder</a></nav>
+      <nav class="meta">
+        <a href="/greet">Greeting</a> · <b>Story</b> · <a href="/story-driver">Story, driven</a> · <a href="/atelier">Builder</a>
+      </nav>
       <h1>story</h1>
       <p class="meta">
         A two-step chain: <code>Outline</code>, then — once you approve the outline —
