@@ -117,6 +117,10 @@ defmodule Atelier.Tools do
   @spec implementation(String.t()) :: module() | nil
   def implementation(name), do: registry().implementation(name)
 
+  @doc "Every tool name this node has code for."
+  @spec implementations() :: [String.t()]
+  def implementations, do: registry().implementations()
+
   @doc """
   Run a tool for real.
 
@@ -183,7 +187,8 @@ defmodule Atelier.Tools do
     |> Enum.sort()
   end
 
-  @doc false
+  @doc "What the implementation of `name` declares it fulfils, or nil."
+  @spec declaration(String.t()) :: map() | nil
   def declaration(name) do
     registry = registry()
 
@@ -246,6 +251,6 @@ defmodule Atelier.Tools do
     end
   end
 
-  defp registry, do: Config.tool_registry!()
+  defp registry, do: Config.tool_registry()
   defp repo, do: Config.repo!()
 end

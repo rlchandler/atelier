@@ -114,13 +114,12 @@ defmodule Atelier.MixProject do
           Atelier.Runtime.Sagents,
           Atelier.Migration.ChainBuilder
         ],
-        "Adapters you must implement": [
+        "What you write": [Atelier.Tool],
+        "Adapters you may implement": [
           Atelier.Runtime,
           Atelier.Tools.Registry,
           Atelier.Middleware.Registry,
-          Atelier.Context.Registry
-        ],
-        "Adapters you may implement": [
+          Atelier.Context.Registry,
           Atelier.Chains.Host,
           Atelier.Chains.Driver,
           Atelier.Files,

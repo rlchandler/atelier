@@ -74,6 +74,7 @@ defmodule Atelier.API do
     Atelier.Test.Suite,
     Atelier.Runtime,
     Atelier.Runtime.Sagents,
+    Atelier.Tool,
     Atelier.Tools.Registry,
     Atelier.Middleware.Registry,
     Atelier.Context.Registry,

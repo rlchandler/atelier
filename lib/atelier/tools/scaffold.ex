@@ -27,7 +27,7 @@ defmodule Atelier.Tools.Scaffold do
   @spec implementation(ToolContract.t(), keyword()) :: String.t()
   def implementation(%ToolContract{} = contract, opts \\ []) do
     module = Keyword.get(opts, :module, default_module(contract.name))
-    behaviour = Keyword.get(opts, :behaviour, "MyApp.Tool")
+    behaviour = Keyword.get(opts, :behaviour, "Atelier.Tool")
 
     """
     defmodule #{module} do
@@ -43,6 +43,12 @@ defmodule Atelier.Tools.Scaffold do
       def name, do: "#{contract.name}"
 
       @impl true
+      def inputs, do: #{inspect(argument_names(contract))}
+
+      @impl true
+      def output, do: %{"type" => "string", "description" => "TODO: what this returns."}
+
+      @impl true
       def run(args, _context) do
     #{argument_comment(contract)}
         _ = args
@@ -54,7 +60,7 @@ defmodule Atelier.Tools.Scaffold do
   end
 
   @doc """
-  The line to add to the host's tool registry.
+  The config line that registers the module.
 
   Registration is a separate step from writing the module, and forgetting it
   produces a module that exists and a tool that does not — which is confusing
@@ -63,8 +69,13 @@ defmodule Atelier.Tools.Scaffold do
   @spec registration(ToolContract.t(), keyword()) :: String.t()
   def registration(%ToolContract{} = contract, opts \\ []) do
     module = Keyword.get(opts, :module, default_module(contract.name))
-    ~s(  "#{contract.name}" => #{module},)
+    "config :atelier, tools: [#{module}]  # add to the list"
   end
+
+  defp argument_names(%ToolContract{input_schema: %{"properties" => props}}) when is_map(props),
+    do: props |> Map.keys() |> Enum.sort()
+
+  defp argument_names(_contract), do: []
 
   @doc "A suggested module name for a tool, in the host's namespace."
   @spec default_module(String.t()) :: String.t()

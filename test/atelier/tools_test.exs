@@ -26,8 +26,13 @@ defmodule Atelier.Tools.ScaffoldTest do
 
     assert source =~ "defmodule MyApp.Tools.RunInfracost do"
     assert source =~ ~s(def name, do: "run_infracost")
-    assert source =~ "@behaviour MyApp.Tool"
+    assert source =~ "@behaviour Atelier.Tool"
     assert source =~ "def run(args, _context)"
+  end
+
+  test "declares the schema's arguments as inputs, so the fulfilment check has something to read" do
+    assert Scaffold.implementation(contract()) =~ ~s(def inputs, do: ["format", "path"])
+    assert Scaffold.implementation(contract()) =~ "def output, do:"
   end
 
   test "carries the description into the moduledoc" do
@@ -53,8 +58,9 @@ defmodule Atelier.Tools.ScaffoldTest do
     assert Scaffold.implementation(contract()) =~ "is not implemented yet"
   end
 
-  test "generates the registry line, because a module nobody registered is not a tool" do
-    assert Scaffold.registration(contract()) =~ ~s("run_infracost" => MyApp.Tools.RunInfracost,)
+  test "generates the config line, because a module nobody listed is not a tool" do
+    assert Scaffold.registration(contract()) =~
+             "config :atelier, tools: [MyApp.Tools.RunInfracost]"
   end
 
   test "the module name is overridable for a host with its own namespace" do

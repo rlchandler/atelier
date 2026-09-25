@@ -176,7 +176,7 @@ defmodule Atelier.Tools.Invocation do
 
   defp invoke(contract, fixture_id, args, schema) do
     started = System.monotonic_time(:millisecond)
-    result = Config.tool_registry!().invoke(contract.name, args, %{})
+    result = Config.tool_registry().invoke(contract.name, args, %{})
     elapsed = System.monotonic_time(:millisecond) - started
 
     case result do

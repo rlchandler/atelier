@@ -32,10 +32,14 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     @behaviour Atelier.Runtime
 
+    require Logger
+
+    alias Atelier.Config
     alias Atelier.Definition
     alias Atelier.Providers
     alias Atelier.Request
     alias Atelier.Tools
+    alias Atelier.Tools.Modules
     alias LangChain.Function
     alias LangChain.Message
     alias Sagents.Agent
@@ -209,6 +213,13 @@ if Code.ensure_loaded?(Sagents.Agent) do
         agent whose prompt the host assembles at runtime; such an agent should
         also be saying so in the UI, because the builder does not own it.
       * `:tool_context` — handed to tool implementations as their second argument.
+      * `:context` — values for the prompt's declared context variables. A
+        required variable with no value renders empty and is logged at
+        `:error`, naming the agent and the variable; the agent still builds.
+      * `:mode` — `:integration` (the default here) binds each tool to its
+        implementation; `:stubbed` answers from `:tool_stubs` instead. `run/3`
+        sets this itself, so only a host building an agent to run in
+        production meets the default, and production runs real tools.
       * `:extra_middleware` — appended to the definition's, already in
         `{module, config}` form. For middleware configured with runtime values —
         a conversation id, a lazily-resolved correlation — which a stored
@@ -344,26 +355,75 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # The definition's prompt with its context variables filled — the same
     # substitution production does, through the same code, so an experiment and a
     # deploy cannot render the prompt differently.
+    #
+    # A required variable nothing filled renders empty and is logged, rather
+    # than raising or substituting a different prompt. Raising takes a
+    # conversation down over a configuration gap; substituting ships something
+    # nobody published and reads, from outside, as the edit not having taken.
+    # A visible hole plus a loud log is the failure that gets diagnosed.
     defp system_prompt(definition, opts) do
       context = Keyword.get(opts, :context, %{})
 
-      {prompt, _missing} = Request.render_system_leniently(definition, context)
-      prompt
+      case Request.render_system_leniently(definition, context) do
+        {prompt, []} ->
+          prompt
+
+        {prompt, missing} ->
+          Logger.error(
+            "[atelier] #{definition.agent_key}: no value for " <>
+              "#{Enum.join(missing, ", ")} — rendered blank"
+          )
+
+          prompt
+      end
     end
 
     # Schemas from the catalog, behaviour from the host. A named tool with no
     # contract or no implementation is dropped rather than sent as a hole:
     # publishing already refuses that definition, and a run may be more forgiving
     # than a publish.
+    #
+    # `:integration` unless told otherwise: `run/3` always says which mode it
+    # wants, so the default is met only by a host building an agent for
+    # production, and production runs real tools. It used to default to
+    # `:stubbed`, which handed a host that forgot to say otherwise an agent whose
+    # every tool answered "no stub" — an error that reads as the tool's own.
     defp tools(definition, opts) do
       stubs = Keyword.get(opts, :tool_stubs, %{})
-      mode = Keyword.get(opts, :mode, :stubbed)
+      mode = Keyword.get(opts, :mode, :integration)
 
       definition.tools
       |> List.wrap()
       |> Enum.map(&{&1, Tools.get(&1)})
       |> Enum.reject(fn {_name, contract} -> is_nil(contract) end)
       |> Enum.map(fn {name, contract} -> function(name, contract, mode, stubs) end)
+    end
+
+    # An implementation that exports `build/1` shapes its own function; the
+    # rest get one wrapped around `run/2`, with the contract's required
+    # arguments checked before the code sees them.
+    defp function(name, contract, :integration, _stubs) do
+      module = Tools.implementation(name)
+
+      if Config.exports?(module, :build, 1) do
+        module.build(%{
+          "name" => name,
+          "description" => contract.description,
+          "input_schema" => contract.input_schema
+        })
+      else
+        Function.new!(%{
+          name: name,
+          description: contract.description || "",
+          parameters_schema: contract.input_schema,
+          function: fn args, context ->
+            case Modules.check_args(args, contract.input_schema) do
+              :ok -> Tools.invoke(name, args, context)
+              {:error, message} -> {:error, message}
+            end
+          end
+        })
+      end
     end
 
     defp function(name, contract, mode, stubs) do
@@ -375,10 +435,9 @@ if Code.ensure_loaded?(Sagents.Agent) do
       })
     end
 
-    # The whole safety story in one function. `:integration` runs the real thing
-    # through the host's registry; `:stubbed` never does, and answers from the
-    # case's stubs or says plainly that there was none.
-    defp invoke(name, args, context, :integration, _stubs), do: Tools.invoke(name, args, context)
+    # The whole safety story in one function: `:stubbed` never runs the real
+    # thing, and answers from the case's stubs or says plainly that there was
+    # none.
 
     defp invoke(name, _args, _context, _mode, stubs) do
       case Map.get(stubs, name) || Map.get(stubs, to_string(name)) do
@@ -485,7 +544,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
          agent_id: Keyword.get(opts, :agent_id),
          agent_key: definition.agent_key,
          agent_version_id: Keyword.get(opts, :version_id),
-         kind: Keyword.get(opts, :kind, "atelier:#{Keyword.get(opts, :mode, :replay)}"),
+         kind: Keyword.get(opts, :kind, "atelier:#{Keyword.get(opts, :mode, :integration)}"),
          mode: :execute,
          # A chain step's trace names its run and step, so a chain run can
          # be followed trace by trace.

@@ -53,14 +53,15 @@ defmodule Atelier.Config do
   def repo!, do: fetch!(:repo)
 
   @doc """
-  The host's `Atelier.Middleware.Registry` implementation, or nil.
+  The `Atelier.Middleware.Registry` in use.
 
-  Optional: a host that has not implemented it gets a builder where no middleware
-  is ever `implemented?`, which reads as "nothing here backs any of this" rather
-  than as a crash.
+  `Atelier.Middleware.Modules` unless a host names its own: the shipped one
+  knows the framework's middleware and reads the host's additions from
+  `config :atelier, middleware:`, so most hosts never implement the behaviour.
   """
-  @spec middleware_registry() :: module() | nil
-  def middleware_registry, do: Application.get_env(:atelier, :middleware_registry)
+  @spec middleware_registry() :: module()
+  def middleware_registry,
+    do: Application.get_env(:atelier, :middleware_registry, Atelier.Middleware.Modules)
 
   @doc """
   The `Atelier.Runtime` implementation, or nil.
@@ -77,9 +78,15 @@ defmodule Atelier.Config do
   @spec runtime!() :: module()
   def runtime!, do: fetch!(:runtime)
 
-  @doc "The host's `Atelier.Tools.Registry` implementation. Raises when unconfigured."
-  @spec tool_registry!() :: module()
-  def tool_registry!, do: fetch!(:tool_registry)
+  @doc """
+  The `Atelier.Tools.Registry` in use.
+
+  `Atelier.Tools.Modules` unless a host names its own: the shipped one reads
+  `config :atelier, tools:`, a list of modules implementing `Atelier.Tool`,
+  which is all a host has to write.
+  """
+  @spec tool_registry() :: module()
+  def tool_registry, do: Application.get_env(:atelier, :tool_registry, Atelier.Tools.Modules)
 
   @doc """
   Whether a host-supplied module exports a function.
@@ -196,9 +203,8 @@ defmodule Atelier.Config do
 
         config :atelier,
           repo: MyApp.Repo,
-          llm: MyApp.AtelierLLM,
-          replay: MyApp.AtelierReplay,
-          pubsub: MyApp.PubSub
+          pubsub: MyApp.PubSub,
+          runtime: Atelier.Runtime.Sagents
     """
   end
 end

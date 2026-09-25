@@ -127,6 +127,52 @@ defmodule Atelier.Migration do
     |> import_decoded(opts)
   end
 
+  @doc """
+  Import tool contracts written out in the migration itself.
+
+  The catalog half of a tool: name, description, and the input schema the
+  model sees. The other half is a module implementing `Atelier.Tool`, listed
+  under `config :atelier, tools:`. Literal values only, for the same reason as
+  `import_definitions/2`; string keys throughout, because that is how the
+  schema is stored and sent.
+
+      def up do
+        Atelier.Migration.import_tools([
+          %{
+            name: "clock",
+            description: "The current time, in UTC.",
+            input_schema: %{"type" => "object", "properties" => %{}},
+            output: %{"type" => "string"}
+          }
+        ])
+      end
+
+  A contract already present under a name is left alone.
+  """
+  @spec import_tools([map()], keyword()) :: map()
+  def import_tools(tools, opts \\ []) when is_list(tools) do
+    tools = Enum.map(tools, &normalise_contract/1)
+
+    %{"kind" => "atelier_bundle", "format_version" => 1, "tools" => tools}
+    |> import_decoded(opts)
+  end
+
+  @doc "Remove tool contracts by name, for a migration that imported them inline."
+  @spec remove_tools([String.t()], keyword()) :: :ok
+  def remove_tools(names, opts \\ []) when is_list(names) do
+    table =
+      case Keyword.get(opts, :prefix) do
+        nil -> ~s("atelier_tool_contracts")
+        prefix -> ~s("#{prefix}"."atelier_tool_contracts")
+      end
+
+    for name <- names do
+      Ecto.Adapters.SQL.query!(migration_repo(), "DELETE FROM #{table} WHERE name = $1", [name])
+    end
+
+    :ok
+  end
+
   @doc "Remove what `import_bundle/2` wrote, so `down` is real."
   @spec remove_bundle(String.t(), keyword()) :: map()
   def remove_bundle(path_or_json, opts \\ []) do
@@ -215,6 +261,30 @@ defmodule Atelier.Migration do
   # landing a definition nothing can build.
   defp normalise_definition(attrs) do
     attrs |> Atelier.Definition.new!() |> Atelier.Definition.to_map()
+  end
+
+  # A contract goes through the schema's own changeset, so a migration that
+  # misspells a field fails there rather than writing a row nothing can read.
+  defp normalise_contract(attrs) do
+    attrs = stringify(attrs)
+    changeset = Atelier.Schema.ToolContract.changeset(%Atelier.Schema.ToolContract{}, attrs)
+
+    if changeset.valid? do
+      # What the changeset derived — the content hash, an input schema built
+      # from `inputs` — travels with the row, the way it does in a bundle.
+      contract = Ecto.Changeset.apply_changes(changeset)
+
+      Map.merge(attrs, %{
+        "input_schema" => contract.input_schema,
+        "inputs" => contract.inputs,
+        "content_hash" => contract.content_hash,
+        "status" => contract.status,
+        "version" => contract.version
+      })
+    else
+      raise ArgumentError,
+            "invalid tool contract #{inspect(attrs["name"])}: #{inspect(changeset.errors)}"
+    end
   end
 
   # Both front doors run through the builder: a map handed straight to
@@ -346,7 +416,15 @@ defmodule Atelier.Migration do
         :down -> from..to |> Enum.to_list()
       end
 
+    # Ecto queues a migration's DDL and runs it at the end, or at `flush/0`.
+    # A version that reads or writes rows — v22 seeds the assistant through the
+    # bundle writer — needs the tables the versions before it created to exist
+    # by then, which one `Atelier.migrate(to: N)` spanning both did not
+    # guarantee: the host had only ever migrated one version per file, and the
+    # README's single call failed on a fresh database with "relation
+    # atelier_agents does not exist".
     for step <- steps do
+      flush()
       apply(module_for(step), direction, [opts])
     end
 

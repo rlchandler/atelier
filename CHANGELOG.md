@@ -6,6 +6,31 @@ The first version. Not published yet: the definition format becomes a public API
 the moment it is, and it should survive real use here before anyone else builds
 on it.
 
+### Since the last note
+
+- **A host writes tools, not registries.** `Atelier.Tool` is the behaviour a
+  tool implements, and `config :atelier, tools: [...]` is the registry. The
+  shipped `Atelier.Tools.Modules` answers every question the library used to
+  ask a host's `Atelier.Tools.Registry`, which is now something to implement
+  only when a list of modules cannot describe your tools.
+- **Middleware likewise.** The framework's middleware is registered by the
+  library; a host adds its own under `config :atelier, middleware:`.
+  `Atelier.seed_middleware_contracts/0` writes the catalog entries.
+- **`Atelier.build_agent/2` takes a key.** It resolves the live definition —
+  or with `chain:` the version a chain pins — fills the prompt from `context:`,
+  and builds. A host no longer resolves, renders, and swaps the prompt itself.
+  `Atelier.definition/2` takes `chain:` too.
+- **An agent built by a host runs real tools.** `Atelier.Runtime.Sagents.build/2`
+  defaults to `:integration`; `run/3` still names its mode. It used to default
+  to `:stubbed`, so a host that forgot to pass its own functions got tools that
+  answered "no stub".
+- **A missing context value is logged** by the runtime, at `:error`, naming
+  the agent and the variable, rather than by every host.
+- **`examples/hello_agent`** — the smallest host: one agent, one tool, and the
+  builder mounted at `/atelier`.
+- **`Atelier.flush_traces/0`** writes buffered capture now, for a script or a
+  Mix task that runs one agent and exits before the collector's timer fires.
+
 ### What it does
 
 - **Definitions in the database.** An agent's prompt, tools, model, output

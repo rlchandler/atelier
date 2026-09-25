@@ -45,10 +45,31 @@ defmodule Atelier.Resolver do
 
   `:fallback` is a zero-arity function returning the host's code-defined
   `Definition` for this agent. It is called only when both the database and the
-  cache have failed to answer.
+  cache have failed to answer. `:chain` names a chain whose live version pins
+  the agent version to use — see `resolve_pinned/3`.
   """
   @spec resolve(String.t(), keyword()) :: Definition.t()
   def resolve(agent_key, opts \\ []) when is_binary(agent_key) do
+    case Keyword.get(opts, :chain) do
+      nil -> resolve_live(agent_key, opts)
+      chain_key -> resolve_pinned(chain_key, agent_key, opts)
+    end
+  end
+
+  # `chain:` asks for the version the chain's live version pins for this
+  # agent, so a step changes when the chain is republished rather than when
+  # somebody publishes the step's agent on its own. A chain that has no such
+  # step, or no live version, falls through to the agent's own live
+  # definition: a chain is an additional layer of intent, not an additional
+  # way to fail.
+  defp resolve_pinned(chain_key, agent_key, opts) do
+    case Atelier.Chains.step_definition(chain_key, agent_key) do
+      {:ok, definition} -> definition
+      _ -> resolve_live(agent_key, opts)
+    end
+  end
+
+  defp resolve_live(agent_key, opts) do
     case cached(agent_key) do
       {:ok, definition} ->
         definition

@@ -5,9 +5,8 @@ defmodule Atelier do
 
   **This module is the API.** A host application should be able to write its
   whole integration naming `Atelier` and nothing else. Where that is
-  impossible — behaviours you implement, structs you pattern-match — the
-  exceptions are listed under "The names you still have to know", and there are
-  eight of them.
+  impossible — the behaviour each tool implements, structs you pattern-match —
+  the exceptions are listed under "The names you still have to know".
 
   ## Setting up
 
@@ -22,21 +21,23 @@ defmodule Atelier do
       use Atelier.Router
       atelier "/agents"
 
-  and one config block naming the repo, the pubsub, and the five adapters:
+  and one config block naming the repo, the pubsub, the runtime, the providers
+  you reach, and the tools you wrote:
 
       config :atelier,
         repo: MyApp.Repo,
         pubsub: MyApp.PubSub,
         runtime: Atelier.Runtime.Sagents,
-        tool_registry: MyApp.AgentAdapters.Tools,
-        middleware_registry: MyApp.AgentAdapters.Middleware,
-        context_registry: MyApp.AgentAdapters.Context,
         providers: [
           anthropic: [
             module: LangChain.ChatModels.ChatAnthropic,
             api_key: {:system, "ANTHROPIC_API_KEY"}
           ]
-        ]
+        ],
+        tools: [MyApp.Tools.Weather]
+
+  A tool is a module implementing `Atelier.Tool`; listing it is what registers
+  it. Nothing else has to be implemented to build and run an agent.
 
   ## How things are named here
 
@@ -170,12 +171,16 @@ defmodule Atelier do
 
   ## The names you still have to know
 
-  Five behaviours, because `@behaviour` names a module and hiding it behind an
-  alias would hide the compiler's "function required by behaviour X is not
-  implemented" message too — one of the most useful things a host gets:
+  One behaviour you write for each tool: `Atelier.Tool`.
 
-  `Atelier.Runtime`, `Atelier.Tools.Registry`, `Atelier.Middleware.Registry`,
-  `Atelier.Context.Registry`.
+  Four you may implement when the shipped defaults do not fit, because
+  `@behaviour` names a module and hiding it behind an alias would hide the
+  compiler's "function required by behaviour X is not implemented" message
+  too — one of the most useful things a host gets: `Atelier.Runtime` (shipped
+  as `Atelier.Runtime.Sagents`), `Atelier.Tools.Registry` and
+  `Atelier.Middleware.Registry` (shipped, reading `config :atelier, tools:`
+  and `middleware:`), and `Atelier.Context.Registry` (optional, for the
+  publish gate on context variables).
 
   Two structs, because a pattern match names its module and Elixir has no
   mechanism to change that: `Atelier.Definition` and `Atelier.Actor`.
@@ -284,9 +289,14 @@ defmodule Atelier do
   @doc """
   The definition this agent should run.
 
-  Cache first, then the database, then the exported files in `priv/`, then a
+  Cache first, then the database, then this node's last-known copy, then a
   `:fallback` you supply. It always returns a definition — an agent that cannot
   be resolved is an outage, and this library's job is to not be the cause of one.
+
+  `chain: "key"` asks instead for the version that chain's live version pins
+  for this agent, so a step changes when the chain is republished rather than
+  when the step's agent is. A chain without that step falls through to the
+  agent's own live definition.
   """
   @spec definition(String.t(), keyword()) :: Definition.t()
   defdelegate definition(agent_key, opts \\ []), to: Resolver, as: :resolve
@@ -519,12 +529,22 @@ defmodule Atelier do
   @doc """
   Build the agent your runtime would run, and hand it back instead of running it.
 
-  Under the shipped Sagents adapter this is a `%Sagents.Agent{}` with the
-  definition's model, prompt, tools and middleware already assembled — which is
-  the point: production and the builder run the same agent because they build it
-  the same way.
+  Takes an agent key or a definition. A key resolves through `definition/2`
+  — the live version, or with `chain:` the one that chain pins — which is what
+  production wants; a definition builds exactly that one, which is what the
+  builder wants for a draft or a candidate nothing has published yet.
+
+      {:ok, agent} = Atelier.build_agent("support", agent_id: conversation_id,
+        context: %{"customer" => name})
+
+  `context:` fills the prompt's declared variables. The rest of the options
+  are the runtime's; under the shipped adapter see
+  `Atelier.Runtime.Sagents.build/2`. The result is a `%Sagents.Agent{}` with
+  the definition's model, prompt, tools and middleware already assembled —
+  which is the point: production and the builder run the same agent because
+  they build it the same way.
   """
-  defdelegate build_agent(definition, opts \\ []), to: Runtime, as: :build
+  defdelegate build_agent(definition_or_key, opts \\ []), to: Runtime, as: :build
 
   @doc "The run modes this runtime supports."
   defdelegate modes(), to: Runtime
@@ -792,6 +812,16 @@ defmodule Atelier do
   @doc "A trace and its events as a JSON-safe map."
   defdelegate export_trace(trace_id), to: Traces, as: :export
 
+  @doc """
+  Write every buffered trace event now.
+
+  Capture is buffered and written on a short timer, which a long-running node
+  never notices. A script or a Mix task that runs one agent and exits does:
+  the VM halts before the timer fires, and the trace stops mid-run. Call this
+  before exiting.
+  """
+  defdelegate flush_traces(), to: Traces.Collector, as: :flush
+
   @doc "Delete traces older than `days`. When this runs is the host's."
   defdelegate prune_traces(days), to: Traces, as: :prune
 
@@ -856,6 +886,27 @@ defmodule Atelier do
 
   @doc "The module implementing a tool, or `nil`."
   defdelegate tool_implementation(name), to: Tools, as: :implementation
+
+  @doc "Every tool name this node has code for."
+  defdelegate tool_implementations(), to: Tools, as: :implementations
+
+  @doc """
+  What the implementation of a tool declares it fulfils, or `nil`.
+
+  `%{inputs: [...], output: %{...}}` from the module's `inputs/0` and
+  `output/0`; nil when nothing implements the name or the implementation
+  declares nothing.
+  """
+  defdelegate tool_declaration(name), to: Tools, as: :declaration
+
+  @doc """
+  Modules listed under `config :atelier, tools:` that cannot serve as tools.
+
+  Empty when every listed module implements `Atelier.Tool` under a name no
+  other module claims. For a host's own test: a module that is listed and not
+  loadable is a tool that looks registered and is not.
+  """
+  defdelegate tool_problems(), to: Tools.Modules, as: :problems
 
   @doc "Whether the code behind a contract matches it."
   defdelegate tool_fulfilment(contract), to: Tools, as: :fulfilment
@@ -931,6 +982,15 @@ defmodule Atelier do
 
   @doc "The names in a definition's middleware list."
   defdelegate middleware_names(entries), to: Middleware, as: :names
+
+  @doc """
+  Write a contract for every registered middleware that has none.
+
+  The shipped registry knows the framework's middleware and the host's
+  additions; this gives each a catalog entry. Idempotent, and it never
+  overwrites a contract somebody has edited.
+  """
+  defdelegate seed_middleware_contracts(), to: Middleware.Modules, as: :seed
 
   # ── Chains ─────────────────────────────────────────────────────────────────
 
@@ -1166,7 +1226,7 @@ defmodule Atelier do
   def config(:repo), do: Config.repo!()
   def config(:pubsub), do: Config.pubsub!()
   def config(:runtime), do: Config.runtime!()
-  def config(:tool_registry), do: Config.tool_registry!()
+  def config(:tool_registry), do: Config.tool_registry()
   def config(:middleware_registry), do: Config.middleware_registry()
   def config(:context_registry), do: Config.context_registry()
   def config(:providers), do: Atelier.Providers.all()

@@ -38,7 +38,7 @@ end
 Five steps, and then you are done. Each is one line except the config block.
 
 **1. Configure it.** Your repo, your pubsub, the providers you reach, and the
-four adapters below.
+tools you wrote.
 
 ```elixir
 # config/config.exs
@@ -52,14 +52,14 @@ config :atelier,
     ]
   ],
   runtime: Atelier.Runtime.Sagents,
-  tool_registry: MyApp.AgentAdapters.Tools,
-  middleware_registry: MyApp.AgentAdapters.Middleware,
-  context_registry: MyApp.AgentAdapters.Context,
-  chain_host: MyApp.AgentAdapters.ChainHost,   # optional; only if you run chains
-  correlation: [
-    account_id: [type: :binary_id, label: "Account", filter: true, index: true]
-  ]
+  tools: [MyApp.Tools.Weather]
 ```
+
+A tool is a module implementing `Atelier.Tool` — a name, the arguments it
+reads, what it returns, and `run/2`. Listing it is what registers it: the
+publish gate, the catalog, and the runtime all read that list. Middleware
+works the same way when you have your own (`middleware: [Audit: MyApp.Audit]`);
+the framework's own middleware is registered already.
 
 **2. Add it to your supervision tree**, after the repo and the pubsub — it
 starts the subscriber that drops a cached definition when another node
@@ -101,20 +101,27 @@ defmodule MyAppWeb.Router do
 end
 ```
 
-**5. Implement four behaviours** (more if you run chains). These are the names you cannot avoid, because
-`@behaviour` names a module and hiding it would hide the compiler's "function
-required by behaviour X is not implemented" message — one of the most useful
-things you get.
+**5. Write your tools.** One module per tool, implementing `Atelier.Tool`,
+listed in config. That is the only behaviour an ordinary host writes.
 
-| Behaviour | What you supply |
+Everything else has a shipped default or is optional. These are the names you
+meet when the default does not fit, because `@behaviour` names a module and
+hiding it would hide the compiler's "function required by behaviour X is not
+implemented" message — one of the most useful things you get.
+
+| Behaviour | When you would implement it |
 |---|---|
-| `Atelier.Runtime` | run a definition; `Atelier.Runtime.Sagents` ships and probably does |
-| `Atelier.Tools.Registry` | does this tool name have Elixir behind it, and what module |
-| `Atelier.Middleware.Registry` | the same question for middleware |
-| `Atelier.Context.Registry` | which context variables this application can supply |
+| `Atelier.Tool` | **always** — one per tool |
+| `Atelier.Runtime` | never, usually: `Atelier.Runtime.Sagents` ships. A host wraps it to add policy, such as refusing to spend on a node that should not |
+| `Atelier.Tools.Registry` | tools discovered some way other than a list of modules |
+| `Atelier.Middleware.Registry` | middleware discovered some way other than `config :atelier, middleware:` |
+| `Atelier.Context.Registry` | *optional* — which context variables each agent's call site supplies, so publishing refuses a prompt that asks for one it cannot get |
 | `Atelier.Chains.Host` | *optional* — what you add *inside* a chain step: context, agent options, checks, step events |
 | `Atelier.Chains.Driver` | *optional* — the loop *between* steps: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
+
+The smallest working host is in `examples/hello_agent`: one agent, one tool,
+and the builder's screens on a port.
 
 The builder's pages load **your** LiveView client bundle — the client has to
 match your `phoenix_live_view` version, so vendoring a copy here would skew the
@@ -142,12 +149,15 @@ stores it:
 # Atelier.Migration.import_chains/2.
 Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
 
-# what should this agent run, right now — cache, then database, then this
-# node's last-known copy. Raises if none of them can answer.
-Atelier.definition("conversation")
+# build the agent your runtime would run, and get it back instead of running
+# it: the live definition, resolved through the cache, its prompt's variables
+# filled from `context:`, its tools bound to the modules you listed
+{:ok, agent} = Atelier.build_agent("conversation",
+  agent_id: conversation_id, context: %{"customer" => name})
 
-# build the agent your runtime would run, and get it back instead of running it
-{:ok, agent} = Atelier.build_agent(definition, agent_id: conversation_id)
+# the definition itself, when you want to look at it — cache, then database,
+# then this node's last-known copy. Raises if none of them can answer.
+Atelier.definition("conversation")
 
 # the review path: nothing reaches production any other way
 {:ok, draft} = Atelier.open_draft(agent, actor)
@@ -345,9 +355,11 @@ publish gate that then depends on a third party being up.
 |---|---|---|
 | `repo` | — | your `Ecto.Repo` (required) |
 | `providers` | `[]` | how to reach each provider: module, credential, endpoint |
-| `runtime` | — | your `Atelier.Runtime` (required to run anything) |
-| `tool_registry` | — | your `Atelier.Tools.Registry` (required) |
-| `middleware_registry` | `nil` | your `Atelier.Middleware.Registry` |
+| `runtime` | — | your `Atelier.Runtime` (required to run anything; `Atelier.Runtime.Sagents` ships) |
+| `tools` | `[]` | the modules implementing `Atelier.Tool` |
+| `middleware` | `[]` | your own middleware, by name: `[Audit: MyApp.Audit]` or `[Audit: [module: ..., description: ..., options: [...]]]` |
+| `tool_registry` | shipped | your `Atelier.Tools.Registry`, if a list of modules does not describe your tools |
+| `middleware_registry` | shipped | your `Atelier.Middleware.Registry`, likewise |
 | `context_registry` | `nil` | your `Atelier.Context.Registry` |
 | `pubsub` | — | your `Phoenix.PubSub` (required) |
 | `correlation` | `[]` | declared trace correlation fields |
