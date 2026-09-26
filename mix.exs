@@ -14,6 +14,7 @@ defmodule Atelier.MixProject do
       elixirc_options: [warnings_as_errors: true],
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      aliases: aliases(),
       description: @description,
       package: package(),
       docs: docs(),
@@ -22,8 +23,26 @@ defmodule Atelier.MixProject do
     ]
   end
 
+  def cli do
+    [preferred_envs: [precommit: :test]]
+  end
+
   def application do
     [extra_applications: [:logger]]
+  end
+
+  # The check before a push. There is no CI: this, on the developer's
+  # machine, is where the library is proved, and the host runs its own
+  # `mix precommit` against a tagged library afterwards.
+  defp aliases do
+    [
+      precommit: [
+        "compile --warnings-as-errors",
+        "deps.unlock --unused",
+        "format",
+        "test"
+      ]
+    ]
   end
 
   # Every dependency here is one a consumer inherits, so each is argued for when
