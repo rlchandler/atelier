@@ -157,6 +157,62 @@ defmodule Atelier.Migration do
     |> import_decoded(opts)
   end
 
+  @doc """
+  Change published definitions from a migration.
+
+  For a change every environment must make the same way — a model that moved,
+  a middleware option that became a context variable. `changes` is a list of
+  `{agent_key, fields}`, and `fields` is a map of definition fields to set on
+  top of the agent's live definition: `model`, `fallback_models`,
+  `context_variables`, `middleware`, `system_prompt`, any of them.
+
+      def up do
+        Atelier.Migration.update_definitions(
+          [{"support", %{model: %{"provider" => "anthropic", "model" => "claude-sonnet-4-6"}}}],
+          changelog: "Support answers on Sonnet now"
+        )
+      end
+
+  Each agent gets a new **published** version, origin `"migration"`, carrying
+  `:changelog`, and it becomes live. That is a publish with no change request,
+  which the library refuses at runtime; from a migration file in a reviewed
+  commit it is the same trust as the import that put the agent there. An agent
+  the database does not have raises, because a migration that silently skips
+  one environment's agent is how environments drift.
+  """
+  @spec update_definitions([{String.t(), map()}], keyword()) :: [{String.t(), pos_integer()}]
+  def update_definitions(changes, opts \\ []) when is_list(changes) do
+    ensure_tables!(opts)
+    changelog = Keyword.get(opts, :changelog, "Updated by a migration")
+
+    for {key, fields} <- changes do
+      agent =
+        Atelier.Definitions.get_agent_by_key(key) ||
+          raise ArgumentError, "no agent #{inspect(key)} in this database to update"
+
+      {:ok, live, current} = Atelier.Definitions.active_definition(key)
+
+      definition =
+        Atelier.Definition.new!(Map.merge(Atelier.Definition.to_map(live), stringify(fields)))
+
+      {:ok, version} =
+        Atelier.Definitions.create_version(agent, definition,
+          status: "published",
+          origin: "migration",
+          changelog: changelog,
+          parent_version_id: current.id
+        )
+
+      agent
+      |> Atelier.Schema.Agent.changeset(%{active_version_id: version.id})
+      |> Atelier.Config.repo!().update!()
+
+      Atelier.Activations.activate(agent.id, version.id, actor_id: "migration", reason: changelog)
+      Atelier.Resolver.invalidate(key)
+      {key, version.version}
+    end
+  end
+
   @doc "Remove tool contracts by name, for a migration that imported them inline."
   @spec remove_tools([String.t()], keyword()) :: :ok
   def remove_tools(names, opts \\ []) when is_list(names) do

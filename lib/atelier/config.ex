@@ -125,6 +125,35 @@ defmodule Atelier.Config do
   @spec chain_host() :: module() | nil
   def chain_host, do: Application.get_env(:atelier, :chain_host)
 
+  @doc """
+  Whether this node may spend on a provider for a run that is not the host's own.
+
+      config :atelier, spend: {MyApp.Switches, :replay_enabled?, []}
+
+  A function, an MFA, or a boolean; unset means yes. Consulted before every
+  builder run and every assistant turn that is not `trusted: true` — a host's
+  own production run is not a person at a screen, and this switch is about
+  what a person at a screen may cost. Reading a definition and calling a
+  provider are separately bought, and a deployment with the builder on
+  should not start spending because somebody opened it.
+  """
+  @spec spend?() :: boolean()
+  def spend? do
+    case Application.get_env(:atelier, :spend) do
+      nil ->
+        true
+
+      {module, fun, args} when is_atom(module) and is_atom(fun) ->
+        apply(module, fun, args) == true
+
+      fun when is_function(fun, 0) ->
+        fun.() == true
+
+      value ->
+        value == true
+    end
+  end
+
   @doc "The host's `Atelier.Correlation.Links` implementation, or nil."
   @spec correlation_links() :: module() | nil
   def correlation_links, do: Application.get_env(:atelier, :correlation_links)

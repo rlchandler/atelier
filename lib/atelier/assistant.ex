@@ -123,11 +123,16 @@ defmodule Atelier.Assistant do
     agent_id = "atelier-assistant-#{session.id}"
 
     result =
-      case Config.runtime() do
-        nil ->
+      cond do
+        Config.runtime() == nil ->
           {:error, "no runtime is configured, so the assistant cannot run here"}
 
-        runtime ->
+        not Config.spend?() ->
+          {:error, :spend_disabled}
+
+        true ->
+          runtime = Config.runtime()
+
           runtime.run(definition, %{"messages" => session.transcript},
             mode: :integration,
             tools: tools,
@@ -199,8 +204,8 @@ defmodule Atelier.Assistant do
     Phoenix.PubSub.broadcast(Config.pubsub!(), topic(id), {:atelier_assistant, id, event})
   end
 
-  defp explain(:replay_disabled),
-    do: "This node may not spend on the assistant: the host's replay switch is off."
+  defp explain(:spend_disabled),
+    do: "This node may not spend on the assistant: the host's spend switch is off."
 
   defp explain(reason) when is_binary(reason), do: reason
   defp explain(reason), do: inspect(reason)

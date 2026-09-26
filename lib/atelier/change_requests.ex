@@ -370,7 +370,23 @@ defmodule Atelier.ChangeRequests do
   defp add_subject_blockers(blockers, change_request) do
     blockers
     |> add_context_blocker(change_request)
+    |> add_placeholder_blocker(change_request)
     |> add_tool_blocker(change_request)
+  end
+
+  # A middleware option naming a variable the definition does not declare
+  # would reach the middleware unfilled.
+  defp add_placeholder_blocker(blockers, change_request) do
+    case candidate(change_request) do
+      nil ->
+        blockers
+
+      definition ->
+        case Context.undeclared_placeholders(definition) do
+          [] -> blockers
+          names -> [{:undeclared_middleware_variables, names} | blockers]
+        end
+    end
   end
 
   # A chain whose step names an agent nothing can resolve would run as far as

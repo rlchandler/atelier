@@ -136,6 +136,21 @@ defmodule Atelier.Request do
     {interpolate(definition.system_prompt, values), missing}
   end
 
+  @doc """
+  Fill `text`'s `{{name}}` placeholders from `context`, by the definition's
+  declared variables.
+
+  The substitution the prompt gets, on any other string: a middleware option
+  whose value is `"{{conversation_id}}"` is filled from the same context, by
+  the same rules, so the two cannot disagree about a missing value. Names the
+  definition does not declare are left as written.
+  """
+  @spec fill(Definition.t(), map(), String.t()) :: String.t()
+  def fill(%Definition{} = definition, context, text) when is_map(context) and is_binary(text) do
+    {values, _missing} = resolve(definition, context)
+    interpolate(text, values)
+  end
+
   # Every declared variable's value, and the names of the required ones that
   # have none. Shared so the two renderers cannot drift on what "missing" means.
   defp resolve(definition, context) do

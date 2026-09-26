@@ -74,7 +74,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
       started = System.monotonic_time(:millisecond)
 
       with {:ok, request} <- Request.build(definition, input, opts),
-           {:ok, model} <- chat_model(definition, opts) do
+           {:ok, model} <- definition_model(definition, opts) do
         messages = replay_messages(request)
         tools = replay_tools(request)
 
@@ -240,7 +240,10 @@ if Code.ensure_loaded?(Sagents.Agent) do
             tool_context: Keyword.get(opts, :tool_context, %{}),
             middleware: middleware(definition, opts)
           }
-          |> put_optional(:fallback_models, Keyword.get(opts, :fallback_models))
+          |> put_optional(
+            :fallback_models,
+            Keyword.get(opts, :fallback_models) || fallback_models(definition, opts)
+          )
           |> put_optional(:mode, Keyword.get(opts, :agent_mode))
           |> put_optional(:max_runs, Keyword.get(opts, :max_turns))
 
@@ -253,7 +256,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     defp resolve_model(definition, opts) do
       case Keyword.get(opts, :chat_model) do
-        nil -> chat_model(definition, opts)
+        nil -> definition_model(definition, opts)
         model -> {:ok, model}
       end
     end
@@ -272,9 +275,55 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # Public only so a host can assert what its provider table builds without
     # standing up an agent — every middleware a real definition names would
     # have to be satisfiable for that, which is a different test.
-    def chat_model_for(definition, opts), do: chat_model(definition, opts)
+    def chat_model_for(definition, opts), do: definition_model(definition, opts)
 
-    defp chat_model(definition, opts) do
+    @doc """
+    A chat model from a spec, and no agent.
+
+    For a caller that wants one provider call and nothing else — a structured
+    extraction, a one-off classification — and would otherwise keep a model
+    constructor of its own beside the library's. `spec` is what a definition's
+    `model` holds: `%{"provider" => "grok", "model" => "grok-3"}`, with
+    optional `"temperature"` and `"stream"`. `:model_opts` are as for
+    `build/2`: `temperature`, `stream`, `json_schema`.
+
+        {:ok, model} = Atelier.chat_model(%{"provider" => "grok", "model" => "grok-3"},
+          model_opts: [json_schema: schema, temperature: 0.0])
+    """
+    @spec chat_model(map(), keyword()) :: {:ok, struct()} | {:error, term()}
+    def chat_model(spec, opts \\ []) when is_map(spec) do
+      spec = Map.new(spec, fn {k, v} -> {to_string(k), v} end)
+      build_model(spec, %Definition{agent_key: "chat_model"}, Keyword.get(opts, :model_opts, []))
+    end
+
+    # The definition's own fallbacks, built the way its model is. One that
+    # cannot be built here — a provider this node has no key for — is left
+    # out rather than failing the agent: a backup that is not available is
+    # not a reason the primary cannot run.
+    defp fallback_models(definition, opts) do
+      model_opts = Keyword.get(opts, :model_opts, [])
+
+      case definition.fallback_models |> List.wrap() do
+        [] ->
+          nil
+
+        specs ->
+          specs
+          |> Enum.map(&Map.new(&1, fn {k, v} -> {to_string(k), v} end))
+          |> Enum.flat_map(fn spec ->
+            case build_model(spec, definition, model_opts) do
+              {:ok, model} -> [model]
+              {:error, _reason} -> []
+            end
+          end)
+          |> case do
+            [] -> nil
+            models -> models
+          end
+      end
+    end
+
+    defp definition_model(definition, opts) do
       spec =
         case Keyword.get(opts, :model) do
           nil -> definition.model
@@ -317,7 +366,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
       |> Map.put(:model, model)
       |> put_present(:api_key, Providers.api_key(settings))
       |> put_present(:temperature, model_opts[:temperature] || Map.get(spec, "temperature"))
-      |> put_present(:stream, model_opts[:stream])
+      |> put_present(:stream, first_present(model_opts[:stream], Map.get(spec, "stream")))
       |> put_structured(model_opts[:json_schema] || definition.output_schema)
     end
 
@@ -329,6 +378,10 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     defp put_structured(attrs, schema),
       do: attrs |> Map.put(:json_response, true) |> Map.put(:json_schema, schema)
+
+    # `||` would lose an explicit `false`, and "do not stream" is a real answer.
+    defp first_present(nil, fallback), do: fallback
+    defp first_present(value, _fallback), do: value
 
     defp put_present(attrs, _key, nil), do: attrs
     defp put_present(attrs, _key, ""), do: attrs
@@ -462,10 +515,12 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
       entries = overrides || definition.middleware || []
 
+      context = Keyword.get(opts, :context, %{})
+
       from_definition =
         entries
         |> Enum.filter(&enabled?/1)
-        |> Enum.map(&entry/1)
+        |> Enum.map(&entry(&1, definition, context))
         |> Enum.reject(&is_nil/1)
         |> Enum.map(&identify(&1, definition, opts))
 
@@ -562,26 +617,37 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     # A definition names middleware; the host says which module that is. An entry
     # naming something unregistered is dropped here and refused at the gate.
-    defp entry(%{"name" => name} = spec) do
+    defp entry(%{"name" => name} = spec, definition, context) do
       case Atelier.Middleware.implementation(name) do
         nil -> nil
-        module -> {module, config_for(spec)}
+        module -> {module, config_for(spec, definition, context)}
       end
     end
 
     # Definitions written before middleware had contracts name a module directly.
-    defp entry(%{"module" => module} = spec) when is_binary(module) do
+    defp entry(%{"module" => module} = spec, definition, context) when is_binary(module) do
       case safe_module(module) do
         nil -> nil
-        resolved -> {resolved, config_for(spec)}
+        resolved -> {resolved, config_for(spec, definition, context)}
       end
     end
 
-    defp entry(_spec), do: nil
+    defp entry(_spec, _definition, _context), do: nil
 
-    defp config_for(spec) do
-      spec |> Map.get("config", %{}) |> Enum.map(fn {k, v} -> {safe_key(k), v} end)
+    # A stored option may be `"{{name}}"`: a value the call site supplies, filled
+    # from the same context the prompt renders from. This is how a definition
+    # carries middleware that needs a conversation id without the call site
+    # rebuilding its stack by hand.
+    defp config_for(spec, definition, context) do
+      spec
+      |> Map.get("config", %{})
+      |> Enum.map(fn {k, v} -> {safe_key(k), fill(v, definition, context)} end)
     end
+
+    defp fill(value, definition, context) when is_binary(value),
+      do: Request.fill(definition, context, value)
+
+    defp fill(value, _definition, _context), do: value
 
     defp safe_key(key) when is_atom(key), do: key
 

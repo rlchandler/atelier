@@ -303,6 +303,11 @@ defmodule Atelier.Web.ChangeRequestLive do
       "it would render blank on every request"
   end
 
+  defp explain({:undeclared_middleware_variables, names}) do
+    "middleware options refer to #{Enum.join(names, ", ")}, which the definition does not " <>
+      "declare as context variables — declare them, or write the values in"
+  end
+
   defp explain({:unimplemented_tools, names}) do
     "#{Enum.join(names, ", ")} #{if length(names) == 1, do: "has", else: "have"} " <>
       "no implementation here — the model would be offered a tool that cannot run"
