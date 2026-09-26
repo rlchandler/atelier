@@ -216,6 +216,66 @@ defmodule Atelier.Migration do
     end
   end
 
+  @doc """
+  Re-pin chains to their agents' live versions, from a migration.
+
+  A published chain pins an agent version per step, so a step's agent moving
+  — through `update_definitions/2`, say — changes nothing the chain runs
+  until the chain is republished. This is that republish: a new **published**
+  chain version whose steps pin each agent's current live version (a step
+  that follows live keeps following), made live, with `:changelog`.
+
+      def up do
+        Atelier.Migration.update_definitions([...], changelog: "Steps stream")
+        Atelier.Migration.repin_chains(["infra_build"], changelog: "Steps stream")
+      end
+
+  A chain the database does not have, or one with no live version, raises.
+  """
+  @spec repin_chains([String.t()], keyword()) :: [{String.t(), pos_integer()}]
+  def repin_chains(keys, opts \\ []) when is_list(keys) do
+    ensure_tables!(opts)
+    changelog = Keyword.get(opts, :changelog, "Re-pinned by a migration")
+
+    for key <- keys do
+      chain =
+        Atelier.Chains.get(key) ||
+          raise ArgumentError, "no chain #{inspect(key)} in this database to re-pin"
+
+      live =
+        Atelier.Chains.active_version(key) ||
+          raise ArgumentError, "chain #{inspect(key)} has no live version to re-pin"
+
+      # Dropping the pin is what makes `create_version/3` pin to the agent's
+      # live version; a step that follows live carries no pin either way.
+      steps =
+        Enum.map(live.steps, fn step ->
+          case step do
+            %{"agent_version" => nil} ->
+              step |> Map.delete("agent_version") |> Map.put("follow_live", true)
+
+            _ ->
+              Map.delete(step, "agent_version")
+          end
+        end)
+
+      {:ok, version} =
+        Atelier.Chains.create_version(chain, steps, status: "published", changelog: changelog)
+
+      version =
+        version
+        |> Atelier.Schema.ChainVersion.changeset(%{
+          published_at: DateTime.utc_now(),
+          published_by: "migration"
+        })
+        |> Atelier.Config.repo!().update!()
+
+      {:ok, _chain} = Atelier.Chains.activate(chain, version)
+      Enum.each(version.steps, &Atelier.Resolver.invalidate_local(&1["agent_key"]))
+      {key, version.version}
+    end
+  end
+
   @doc "Remove tool contracts by name, for a migration that imported them inline."
   @spec remove_tools([String.t()], keyword()) :: :ok
   def remove_tools(names, opts \\ []) when is_list(names) do

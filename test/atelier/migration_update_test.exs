@@ -45,3 +45,47 @@ defmodule Atelier.MigrationUpdateTest do
     end
   end
 end
+
+defmodule Atelier.MigrationRepinTest do
+  @moduledoc "A migration can republish a chain against its agents' current versions."
+
+  use Atelier.DataCase, async: false
+
+  alias Atelier.Migration
+  alias Atelier.Seed
+
+  setup do
+    Seed.seed()
+    :ok
+  end
+
+  test "pins every step to the live version, and the chain resolves the new one" do
+    key = Seed.infra_build_key("Terraform Generator")
+    before = Atelier.chain_version(Seed.chain_key())
+    assert Enum.all?(before.steps, &(&1["agent_version"] == 1))
+
+    Migration.update_definitions([{key, %{model: %{"provider" => "grok", "model" => "grok-3"}}}])
+    # Not yet: the chain still pins version 1.
+    assert Atelier.definition(key, chain: Seed.chain_key()).model["model"] == "grok-4.3"
+
+    assert [{"infra_build", n}] =
+             Migration.repin_chains([Seed.chain_key()], changelog: "Re-pinned")
+
+    assert n == before.version + 1
+
+    after_ = Atelier.chain_version(Seed.chain_key())
+    assert after_.status == "published"
+    assert after_.changelog == "Re-pinned"
+    assert Enum.map(after_.steps, & &1["name"]) == Enum.map(before.steps, & &1["name"])
+
+    pins = Map.new(after_.steps, &{&1["agent_key"], &1["agent_version"]})
+    assert pins[key] == 2
+    assert Enum.all?(Map.delete(pins, key), fn {_k, v} -> v == 1 end)
+
+    assert Atelier.definition(key, chain: Seed.chain_key()).model["model"] == "grok-3"
+  end
+
+  test "an unknown chain raises" do
+    assert_raise ArgumentError, ~r/no chain "ghost"/, fn -> Migration.repin_chains(["ghost"]) end
+  end
+end
