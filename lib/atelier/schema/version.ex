@@ -27,7 +27,9 @@ defmodule Atelier.Schema.Version do
   @timestamps_opts [type: :utc_datetime_usec]
 
   @statuses ~w(draft proposed published retired)
-  @origins ~w(authored adopted transferred imported)
+  # `migration`: written by `Atelier.Migration.update_definitions/2`, a change
+  # every environment makes the same way, reviewed as the commit that carries it.
+  @origins ~w(authored adopted transferred imported migration)
 
   schema "atelier_agent_versions" do
     field(:agent_id, :binary_id)

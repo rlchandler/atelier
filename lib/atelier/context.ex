@@ -48,6 +48,46 @@ defmodule Atelier.Context do
   end
 
   @doc """
+  Variables a definition's middleware config refers to that it does not declare.
+
+  A middleware option may be `"{{name}}"`, filled at build time from the
+  agent's context. A name the definition does not declare is never filled —
+  the runtime only substitutes declared variables — so the option reaches the
+  middleware as four characters and a word. Knowable at publish time, so
+  refused there.
+  """
+  @spec undeclared_placeholders(Definition.t()) :: [String.t()]
+  def undeclared_placeholders(%Definition{} = definition) do
+    declared = MapSet.new(definition.context_variables, & &1.name)
+
+    definition.middleware
+    |> List.wrap()
+    |> Enum.flat_map(&placeholders_in(Map.get(&1, "config") || Map.get(&1, :config) || %{}))
+    |> Enum.reject(&MapSet.member?(declared, &1))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp placeholders_in(config) when is_map(config) do
+    config
+    |> Map.values()
+    |> Enum.flat_map(fn
+      value when is_binary(value) ->
+        ~r/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/
+        |> Regex.scan(value)
+        |> Enum.map(fn [_, name] -> name end)
+
+      value when is_map(value) ->
+        placeholders_in(value)
+
+      _other ->
+        []
+    end)
+  end
+
+  defp placeholders_in(_config), do: []
+
+  @doc """
   What the call site for `agent_key` supplies, or `:unknown`.
 
   `:unknown` when no registry is configured, so the check is inert until a host

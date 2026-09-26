@@ -8,6 +8,25 @@ on it.
 
 ### Since the last note
 
+- **The library's tests live here.** A repo, an endpoint and a seed under
+  `test/support` stand in for a host, and the 557 tests that used to prove
+  the library from inside its first host run in `mix precommit` in this
+  repository.
+- **`config :atelier, spend:`** is where a host says whether this node may
+  call a provider for a builder run or an assistant turn. A host used to wrap
+  the runtime in a behaviour of its own to say so.
+- **The definition decides the model.** `fallback_models` on a definition are
+  built and handed to the agent — they were stored and ignored — and a model
+  spec's `"stream"` is honoured beside `"temperature"`.
+- **`Atelier.chat_model/2`** builds a chat model from a spec and no agent, for
+  a one-off provider call, so a host keeps no model constructor of its own.
+- **`Atelier.Migration.update_definitions/2`** changes published definitions
+  from a migration, the same way in every environment, as a version with
+  origin `migration` and a changelog.
+- **A middleware option may be `"{{name}}"`**, filled at build time from the
+  agent's context by the same rules as the prompt. A placeholder the
+  definition does not declare blocks publishing.
+
 - **A host writes tools, not registries.** `Atelier.Tool` is the behaviour a
   tool implements, and `config :atelier, tools: [...]` is the registry. The
   shipped `Atelier.Tools.Modules` answers every question the library used to

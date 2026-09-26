@@ -392,18 +392,31 @@ defmodule Atelier.Runs do
   happen at all, and whether these particular tools may ever be executed.
   """
   @spec refuse(Definition.t(), atom(), keyword()) :: String.t() | nil
-  def refuse(definition, :integration, opts) do
+  def refuse(definition, mode, opts) do
+    # A host's own production run — a chain worker driving the runner — is
+    # not a person at a screen, and the tools it executes are the tools
+    # production executes. The host says so by passing `trusted: true`,
+    # which nothing in the builder ever does. Nothing below applies to it.
+    if Keyword.get(opts, :trusted, false) == true do
+      nil
+    else
+      spend_refusal() || mode_refusal(definition, mode, opts)
+    end
+  end
+
+  @doc "The sentence a run gets when this node may not spend, or nil."
+  @spec spend_refusal() :: String.t() | nil
+  def spend_refusal do
+    if Config.spend?(),
+      do: nil,
+      else: "this node may not spend on a provider: the host's spend switch is off"
+  end
+
+  defp mode_refusal(definition, :integration, opts) do
     actor = Keyword.get(opts, :actor)
     dangerous = Tools.not_invocable(definition.tools)
 
     cond do
-      # A host's own production run — a chain worker driving the runner — is
-      # not a person at a screen, and the tools it executes are the tools
-      # production executes. The host says so by passing `trusted: true`,
-      # which nothing in the builder ever does.
-      Keyword.get(opts, :trusted, false) == true ->
-        nil
-
       not Actor.can?(actor, :execute) ->
         "running tools for real needs the execute permission"
 
@@ -417,7 +430,7 @@ defmodule Atelier.Runs do
     end
   end
 
-  def refuse(_definition, _mode, _opts), do: nil
+  defp mode_refusal(_definition, _mode, _opts), do: nil
 
   defp dispatch(base, definition, input, request, mode, opts) do
     case Config.runtime() do

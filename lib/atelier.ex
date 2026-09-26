@@ -555,6 +555,19 @@ defmodule Atelier do
   @doc "Turn a definition and a context map into a request the runtime can run."
   defdelegate request(definition, context, opts \\ []), to: Request, as: :build
 
+  @doc """
+  A chat model from a model spec, for a provider call that is not an agent.
+
+  Under the shipped runtime; see `Atelier.Runtime.Sagents.chat_model/2`.
+  `{:error, :no_runtime}` when Sagents is not present.
+  """
+  @spec chat_model(map(), keyword()) :: {:ok, struct()} | {:error, term()}
+  def chat_model(spec, opts \\ []) when is_map(spec) do
+    if Code.ensure_loaded?(Atelier.Runtime.Sagents),
+      do: Atelier.Runtime.Sagents.chat_model(spec, opts),
+      else: {:error, :no_runtime}
+  end
+
   @doc "Render a definition's system prompt, failing on an unsatisfied variable."
   defdelegate system_prompt(definition, context), to: Request, as: :render_system
 
@@ -1165,6 +1178,11 @@ defmodule Atelier do
   @doc "The variables a definition needs that nothing supplies."
   def unsatisfiable_context(%Definition{} = definition),
     do: Context.unsatisfiable(definition)
+
+  @doc "Variables a definition's middleware config refers to that it does not declare."
+  defdelegate undeclared_middleware_variables(definition),
+    to: Context,
+    as: :undeclared_placeholders
 
   def unsatisfiable_context(%Schema.ChangeRequest{} = change_request),
     do: ChangeRequests.unsatisfiable_context(change_request)

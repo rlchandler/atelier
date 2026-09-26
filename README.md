@@ -361,6 +361,7 @@ publish gate that then depends on a third party being up.
 | `tool_registry` | shipped | your `Atelier.Tools.Registry`, if a list of modules does not describe your tools |
 | `middleware_registry` | shipped | your `Atelier.Middleware.Registry`, likewise |
 | `context_registry` | `nil` | your `Atelier.Context.Registry` |
+| `spend` | `true` | whether this node may call a provider for a builder run or an assistant turn: a boolean, a zero-arity function, or an MFA. A host's own `trusted: true` runs are not asked |
 | `pubsub` | — | your `Phoenix.PubSub` (required) |
 | `correlation` | `[]` | declared trace correlation fields |
 | `correlation_links` | `nil` | your `Atelier.Correlation.Links`: where a correlation value leads |
