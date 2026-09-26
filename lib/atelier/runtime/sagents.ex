@@ -238,7 +238,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
               Keyword.get(opts, :system_prompt) || system_prompt(definition, opts),
             tools: Keyword.get(opts, :tools) || tools(definition, opts),
             tool_context: Keyword.get(opts, :tool_context, %{}),
-            middleware: middleware(definition, opts)
+            middleware: middleware(definition, opts, model)
           }
           |> put_optional(
             :fallback_models,
@@ -510,7 +510,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
       end
     end
 
-    defp middleware(definition, opts) do
+    defp middleware(definition, opts, model) do
       overrides = Keyword.get(opts, :middleware)
 
       entries = overrides || definition.middleware || []
@@ -522,6 +522,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
         |> Enum.filter(&enabled?/1)
         |> Enum.map(&entry(&1, definition, context))
         |> Enum.reject(&is_nil/1)
+        |> Enum.map(&with_model(&1, model))
         |> Enum.map(&identify(&1, definition, opts))
 
       # Appended rather than merged: a call site's middleware carries runtime
@@ -633,6 +634,16 @@ if Code.ensure_loaded?(Sagents.Agent) do
     end
 
     defp entry(_spec, _definition, _context), do: nil
+
+    # The agent's model, for middleware that makes its own provider calls.
+    # The framework injects it as `:model`; `Sagents.Middleware.ConversationTitle`
+    # reads `:chat_model`. Both names, unless the definition set one, so a
+    # definition naming either runs it without the call site handing the model
+    # over a second time.
+    defp with_model({module, config}, model) when is_list(config),
+      do: {module, Keyword.put_new(config, :chat_model, model)}
+
+    defp with_model(entry, _model), do: entry
 
     # A stored option may be `"{{name}}"`: a value the call site supplies, filled
     # from the same context the prompt renders from. This is how a definition
