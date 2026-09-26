@@ -112,7 +112,7 @@ implemented" message — one of the most useful things you get.
 | Behaviour | When you would implement it |
 |---|---|
 | `Atelier.Tool` | **always** — one per tool |
-| `Atelier.Runtime` | never, usually: `Atelier.Runtime.Sagents` ships. A host wraps it to add policy, such as refusing to spend on a node that should not |
+| `Atelier.Runtime` | never, usually: `Atelier.Runtime.Sagents` ships. Whether a node may spend is `config :atelier, spend:`, not a runtime of your own |
 | `Atelier.Tools.Registry` | tools discovered some way other than a list of modules |
 | `Atelier.Middleware.Registry` | middleware discovered some way other than `config :atelier, middleware:` |
 | `Atelier.Context.Registry` | *optional* — which context variables each agent's call site supplies, so publishing refuses a prompt that asks for one it cannot get |
