@@ -529,8 +529,21 @@ if Code.ensure_loaded?(Sagents.Agent) do
       # values a stored definition cannot hold, so there is nothing to merge it
       # with — and order matters, so it goes where the caller put it.
       (from_definition ++ Keyword.get(opts, :extra_middleware, []))
+      |> capture_first()
       |> ensure_capture(definition, opts)
       |> stamp_chain_step(opts)
+    end
+
+    # Capture sees state before anything else mutates it, wherever the caller
+    # put it. A host that supplies its own capture entry through
+    # `extra_middleware` — because its correlation is resolved lazily — used to
+    # get it appended after the definition's stack, which recorded the state
+    # after Summarization had rewritten it.
+    defp capture_first(entries) do
+      {capture, rest} =
+        Enum.split_with(entries, &match?({Atelier.Middleware.Observability, _}, &1))
+
+      capture ++ rest
     end
 
     # The chain-step correlation is the runner's to guarantee, not a caller's to

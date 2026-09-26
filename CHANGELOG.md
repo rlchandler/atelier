@@ -23,6 +23,9 @@ on it.
 - **`Atelier.Migration.update_definitions/2`** changes published definitions
   from a migration, the same way in every environment, as a version with
   origin `migration` and a changelog.
+- **Middleware a definition names gets the agent's model** under both names
+  the framework's middleware read, and a host's own capture entry runs first
+  wherever it was handed over.
 - **A middleware option may be `"{{name}}"`**, filled at build time from the
   agent's context by the same rules as the prompt. A placeholder the
   definition does not declare blocks publishing.
