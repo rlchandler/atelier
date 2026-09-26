@@ -208,7 +208,10 @@ defmodule Atelier.Migration do
       |> Atelier.Config.repo!().update!()
 
       Atelier.Activations.activate(agent.id, version.id, actor_id: "migration", reason: changelog)
-      Atelier.Resolver.invalidate(key)
+      # This node's cache only. A migration runs before the nodes that would
+      # hear a broadcast are up — and without PubSub running, which is where
+      # a broadcast would fail.
+      Atelier.Resolver.invalidate_local(key)
       {key, version.version}
     end
   end
