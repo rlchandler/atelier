@@ -6,3 +6,4 @@ erl_crash.dump
 *.ez
 atelier-*.tar
 /tmp/
+/config/*_local.exs

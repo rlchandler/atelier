@@ -6,20 +6,23 @@ defmodule Atelier.CorrelationTest do
 
   describe "the configured declaration" do
     test "normalises what the host declared, in declaration order" do
-      assert Correlation.names() == [:account_id, :run_id, :job_id]
+      assert Correlation.names() ==
+               [:account_id, :conversation_id, :project_id, :run_id, :oban_job_id]
     end
 
     test "keeps column_type distinct from field type where they differ" do
-      assert %Field{field_type: :integer, column_type: :bigint} = Correlation.fetch(:job_id)
+      assert %Field{field_type: :integer, column_type: :bigint} = Correlation.fetch(:oban_job_id)
     end
 
     test "reports only the fields that asked for an index" do
-      assert Enum.map(Correlation.indexed(), & &1.name) == [:account_id, :job_id]
-      refute :run_id in Enum.map(Correlation.indexed(), & &1.name)
+      assert Enum.map(Correlation.indexed(), & &1.name) ==
+               [:account_id, :conversation_id, :run_id, :oban_job_id]
+
+      refute :project_id in Enum.map(Correlation.indexed(), & &1.name)
     end
 
     test "carries index options through, so a partial index survives" do
-      assert %Field{index: [where: "job_id IS NOT NULL"]} = Correlation.fetch(:job_id)
+      assert %Field{index: [where: "oban_job_id IS NOT NULL"]} = Correlation.fetch(:oban_job_id)
     end
   end
 
@@ -67,7 +70,8 @@ defmodule Atelier.CorrelationTest do
 
   describe "filterable/0" do
     test "returns only the fields that opted in" do
-      assert Enum.map(Correlation.filterable(), & &1.name) == [:account_id, :run_id, :job_id]
+      assert Enum.map(Correlation.filterable(), & &1.name) ==
+               [:account_id, :conversation_id, :project_id, :run_id, :oban_job_id]
     end
   end
 end

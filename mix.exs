@@ -11,6 +11,7 @@ defmodule Atelier.MixProject do
       version: @version,
       elixir: "~> 1.15",
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
+      elixirc_paths: elixirc_paths(Mix.env()),
       elixirc_options: [warnings_as_errors: true],
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -31,11 +32,17 @@ defmodule Atelier.MixProject do
     [extra_applications: [:logger]]
   end
 
+  # The test support — a repo, an endpoint, the seed, stub tools — compiles
+  # only for the library's own suite. A host never sees it.
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_env), do: ["lib"]
+
   # The check before a push. There is no CI: this, on the developer's
   # machine, is where the library is proved, and the host runs its own
   # `mix precommit` against a tagged library afterwards.
   defp aliases do
     [
+      test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       precommit: [
         "compile --warnings-as-errors",
         "deps.unlock --unused",
@@ -77,7 +84,14 @@ defmodule Atelier.MixProject do
 
       # Docs only. `mix docs` publishes the public API and `mix docs.internal`
       # publishes everything; both need it, neither ships it.
-      {:ex_doc, "~> 0.34", only: :dev, runtime: false}
+      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
+
+      # The library's own suite runs against a database and a bare endpoint,
+      # the way a host does. None of these reach a host: a host brings its
+      # own adapter, server and HTML parser.
+      {:postgrex, ">= 0.0.0", only: :test},
+      {:bandit, "~> 1.0", only: :test},
+      {:lazy_html, ">= 0.1.0", only: :test}
     ]
   end
 
