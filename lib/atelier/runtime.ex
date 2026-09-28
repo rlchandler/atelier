@@ -114,7 +114,25 @@ defmodule Atelier.Runtime do
   """
   @callback build(Definition.t(), opts :: keyword()) :: {:ok, term()} | {:error, term()}
 
-  @optional_callbacks build: 2
+  @doc """
+  The middleware this framework ships, for the catalog.
+
+  **Optional.** Middleware is a framework's own idea — one framework's stack of
+  wrappers around a turn is another's graph node, and some have no equivalent at
+  all — so the list of what exists belongs to the adapter rather than to this
+  library. `Atelier.Middleware.Modules` merges what this returns with whatever
+  the host registered under `config :atelier, middleware:`.
+
+  Each entry is `{name, module, description, mutates_state?, options}`, where
+  `name` is what a definition says and a person reads: `"Summarization"`, not
+  the module's full name. An adapter whose framework has no middleware
+  concept does not implement this.
+  """
+  @callback middleware_catalog() :: [
+              {String.t(), module(), String.t(), boolean(), [map()]}
+            ]
+
+  @optional_callbacks build: 2, middleware_catalog: 0
 
   @doc "Every mode the library understands."
   @spec modes() :: [mode()]

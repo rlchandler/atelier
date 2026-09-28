@@ -62,8 +62,8 @@ defmodule Atelier.Observability do
   end
 
   def middleware(opts) when is_list(opts) do
-    if capture?(opts) and Code.ensure_loaded?(Atelier.Middleware.Observability),
-      do: [{Atelier.Middleware.Observability, Keyword.merge(Ambient.get(), opts)}],
+    if capture?(opts) and Code.ensure_loaded?(Atelier.Runtime.Sagents.Observability),
+      do: [{Atelier.Runtime.Sagents.Observability, Keyword.merge(Ambient.get(), opts)}],
       else: []
   end
 

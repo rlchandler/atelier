@@ -7,7 +7,7 @@ if Code.ensure_loaded?(Sagents.State) do
 
     use ExUnit.Case, async: true
 
-    alias Atelier.Middleware.Observability, as: Capture
+    alias Atelier.Runtime.Sagents.Observability, as: Capture
     alias Sagents.State
 
     defp state(agent_id), do: State.new!(%{agent_id: agent_id, metadata: %{}})

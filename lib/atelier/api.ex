@@ -33,7 +33,7 @@ defmodule Atelier.API do
   Two modules a host calls from where it sees things happen:
   `Atelier.Correlation.Ambient`, for correlation the process carries, and
   `Atelier.Traces.Capture`, for a host that captures traces on a framework
-  the library has no middleware for. And `Atelier.Middleware.Observability`,
+  the library has no middleware for. And `Atelier.Runtime.Sagents.Observability`,
   the shipped capture middleware a host's registry names.
 
   Three structs, because a pattern match names its module and Elixir has no
@@ -84,7 +84,7 @@ defmodule Atelier.API do
     Atelier.Correlation.Ambient,
     Atelier.Files,
     Atelier.Traces.Capture,
-    Atelier.Middleware.Observability,
+    Atelier.Runtime.Sagents.Observability,
     Atelier.Assistant.Surface,
     Atelier.Definition,
     Atelier.Actor,

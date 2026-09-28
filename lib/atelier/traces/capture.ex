@@ -5,7 +5,7 @@ defmodule Atelier.Traces.Capture do
   An adapter calls these from wherever it sees model requests and tool calls,
   and gets storage, redaction, ordering, the timeline and the screens for
   nothing. The shipped Sagents middleware
-  (`Atelier.Middleware.Observability`) is one caller and has no privileges the
+  (`Atelier.Runtime.Sagents.Observability`) is one caller and has no privileges the
   others lack.
 
   What an event's payload must contain is `Atelier.Traces.Payload`. This module

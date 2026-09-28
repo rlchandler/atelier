@@ -29,7 +29,7 @@ defmodule Atelier.CaptureOrderTest do
         replace_default_middleware: true
       )
 
-    assert [Atelier.Middleware.Observability, Elixir.Sagents.Middleware.Summarization] =
+    assert [Atelier.Runtime.Sagents.Observability, Elixir.Sagents.Middleware.Summarization] =
              Enum.map(agent.middleware, & &1.module)
   end
 end

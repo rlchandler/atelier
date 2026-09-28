@@ -3,7 +3,7 @@ defmodule Atelier.Traces do
   Captured agent traces: reads for the screens, the write path the Collector
   uses, export, and retention.
 
-  Capture itself happens in `Atelier.Middleware.Observability` and is gated by
+  Capture itself happens in `Atelier.Runtime.Sagents.Observability` and is gated by
   `Atelier.Observability` — nothing here decides *whether* to record, only how
   records are stored and read.
 

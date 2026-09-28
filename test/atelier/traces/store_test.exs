@@ -121,7 +121,7 @@ defmodule Atelier.TracesStoreTest do
       Atelier.Correlation.Ambient.put(oban_job_id: 42)
       on_exit(&Atelier.Correlation.Ambient.clear/0)
 
-      assert [{Atelier.Middleware.Observability, opts}] =
+      assert [{Atelier.Runtime.Sagents.Observability, opts}] =
                Atelier.observability_middleware(agent_id: "a", kind: "k")
 
       assert opts[:oban_job_id] == 42

@@ -30,6 +30,18 @@ defmodule Atelier.Test.StubRuntime do
   def build(definition, opts \\ []), do: Atelier.Runtime.Sagents.build(definition, opts)
 
   @impl Atelier.Runtime
+  # Likewise delegated, and for the same reason. A stub stands in for a real
+  # runtime; it does not stand in for a different *framework*. The definitions
+  # under test name that framework's middleware and the publish gate checks
+  # those names, so reporting an empty catalog here would block publishing
+  # everything in every test that installs this.
+  def middleware_catalog do
+    if Code.ensure_loaded?(Atelier.Runtime.Sagents),
+      do: Atelier.Runtime.Sagents.middleware_catalog(),
+      else: []
+  end
+
+  @impl Atelier.Runtime
   def run(definition, input, opts \\ []) do
     mode = Keyword.get(opts, :mode, :replay)
 

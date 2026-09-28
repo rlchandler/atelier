@@ -271,6 +271,52 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # A host that needs to construct one differently passes `:chat_model` in
     # opts, or configures its own `:runtime` and puts one there before
     # delegating. There is no third mechanism, because two already cover it.
+
+    @doc """
+    The middleware Sagents ships, plus this library's capture middleware.
+
+    `Atelier.Middleware.Modules` reads this; the names are what a definition
+    says. See `c:Atelier.Runtime.middleware_catalog/0`.
+    """
+    @impl Atelier.Runtime
+    @observability {"Observability", Atelier.Runtime.Sagents.Observability,
+                    "Records every model request, response and tool call as a trace. " <>
+                      "Added to every agent the runtime builds, whether or not it is named here.",
+                    false, []}
+
+    # name, module, description, mutates_state, options
+    @sagents [
+      {"ConversationTitle", Sagents.Middleware.ConversationTitle,
+       "Names the conversation from its first message. Spawns a second model call to do it, " <>
+         "so it costs money beyond the turn itself.", true, []},
+      {"Summarization", Sagents.Middleware.Summarization,
+       "Rewrites the message history when it grows too long to send.", true, []},
+      {"TodoList", Sagents.Middleware.TodoList,
+       "Gives the agent a working task list, and a tool to manage it.", true, []},
+      {"HumanInTheLoop", Sagents.Middleware.HumanInTheLoop,
+       "Pauses before a named tool runs, so somebody can approve, edit or reject it.", false,
+       [
+         %{
+           "name" => "interrupt_on",
+           "type" => "map",
+           "required" => true,
+           "description" => "Which tools to pause on, and which decisions are allowed."
+         }
+       ]},
+      {"SubAgent", Sagents.Middleware.SubAgent,
+       "Gives the agent a `task` tool that runs another agent.", true, []},
+      {"FileSystem", Sagents.Middleware.FileSystem,
+       "A virtual filesystem, with tools to read and write it.", true, []},
+      {"AskUserQuestion", Sagents.Middleware.AskUserQuestion,
+       "Lets the agent ask the person a structured question mid-turn.", false, []},
+      {"PatchToolCalls", Sagents.Middleware.PatchToolCalls,
+       "Repairs malformed tool calls before they are executed.", false, []},
+      {"DebugLog", Sagents.Middleware.DebugLog,
+       "Logs each step of the agent loop, for development.", false, []}
+    ]
+
+    def middleware_catalog, do: [@observability | @sagents]
+
     @doc false
     # Public only so a host can assert what its provider table builds without
     # standing up an agent — every middleware a real definition names would
@@ -541,7 +587,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # after Summarization had rewritten it.
     defp capture_first(entries) do
       {capture, rest} =
-        Enum.split_with(entries, &match?({Atelier.Middleware.Observability, _}, &1))
+        Enum.split_with(entries, &match?({Atelier.Runtime.Sagents.Observability, _}, &1))
 
       capture ++ rest
     end
@@ -569,8 +615,8 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
         chain_fields ->
           Enum.map(entries, fn
-            {Atelier.Middleware.Observability, config} ->
-              {Atelier.Middleware.Observability, Keyword.merge(config, chain_fields)}
+            {Atelier.Runtime.Sagents.Observability, config} ->
+              {Atelier.Runtime.Sagents.Observability, Keyword.merge(config, chain_fields)}
 
             other ->
               other
@@ -589,7 +635,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # conversation this is can say so, and that entry is richer than one built
     # from the options alone.
     defp ensure_capture(entries, definition, opts) do
-      if Enum.any?(entries, &match?({Atelier.Middleware.Observability, _}, &1)) do
+      if Enum.any?(entries, &match?({Atelier.Runtime.Sagents.Observability, _}, &1)) do
         entries
       else
         capture_opts = Keyword.take(opts, [:kind | Atelier.Correlation.names()])
@@ -607,8 +653,8 @@ if Code.ensure_loaded?(Sagents.Agent) do
     # definition that is; the runtime does, and the trace is what needs it.
     # Skipped entirely when capture is off, so a run costs what it costs
     # without the feature.
-    defp identify({Atelier.Middleware.Observability, config}, definition, opts) do
-      {Atelier.Middleware.Observability,
+    defp identify({Atelier.Runtime.Sagents.Observability, config}, definition, opts) do
+      {Atelier.Runtime.Sagents.Observability,
        Keyword.merge(config,
          agent_id: Keyword.get(opts, :agent_id),
          agent_key: definition.agent_key,

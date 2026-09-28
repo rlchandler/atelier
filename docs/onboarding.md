@@ -135,7 +135,7 @@ nothing implements.
 | `Atelier.Middleware` | The middleware an agent runs, as data. |
 | `Atelier.Middleware.Modules` | The registry: what the framework ships plus what the host adds. |
 | `Atelier.Middleware.Registry` **public** | The host-implemented alternative. |
-| `Atelier.Middleware.Observability` **public** | The shipped capture middleware. Added to **every** agent the runtime builds, named or not. |
+| `Atelier.Runtime.Sagents.Observability` **public** | The shipped capture middleware. Added to **every** agent the runtime builds, named or not. |
 
 A middleware option may be `"{{name}}"`, filled at build time from the same
 context the prompt is rendered from. An undeclared placeholder blocks publishing.

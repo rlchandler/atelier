@@ -1,5 +1,5 @@
 if Code.ensure_loaded?(Sagents.Agent) do
-  defmodule Atelier.Middleware.Observability do
+  defmodule Atelier.Runtime.Sagents.Observability do
     @moduledoc """
     Captures everything a Sagents agent does and records it through
     `Atelier.Traces.Capture`.

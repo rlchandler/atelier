@@ -166,7 +166,7 @@ defmodule Atelier.AssistantTest do
 
     # The stub runtime records no trace itself; what the turn asked for is
     # the middleware entry the real runtime would run.
-    assert [{Atelier.Middleware.Observability, opts}] =
+    assert [{Atelier.Runtime.Sagents.Observability, opts}] =
              Atelier.observability_middleware(
                agent_id: "atelier-assistant-#{session.id}",
                agent_key: "atelier:assistant",

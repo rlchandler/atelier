@@ -11,7 +11,7 @@ defmodule Atelier.CaptureTest do
   use Atelier.ObservabilityCase
 
   alias Atelier.Correlation.Ambient
-  alias Atelier.Middleware.Observability, as: Middleware
+  alias Atelier.Runtime.Sagents.Observability, as: Middleware
   alias LangChain.Chains.LLMChain
   alias LangChain.ChatModels.ChatOpenAI
   alias LangChain.Function

@@ -17,7 +17,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     use ExUnit.Case, async: true
 
     alias Atelier.Definition
-    alias Atelier.Middleware.Observability
+    alias Atelier.Runtime.Sagents.Observability
     alias Atelier.Runtime.Sagents
 
     setup do
