@@ -299,11 +299,17 @@ meaningful even when execution is parallel.
 `chain_id` becomes `composition_id`. Three values, not one per pattern — the
 pattern lives on the composition, not on everything that points at one.
 
-**Move framework fields out of `Definition`.** Keep neutral: prompt, model,
-tools, output schema, context variables, `max_turns`. Move `middleware` into an
-`extensions` map keyed by adapter (`%{"sagents" => %{"middleware" => [...]}}`),
-so a definition stays portable and an adapter reads its own section. The publish
-gate validates a section only when that adapter is configured.
+**Keep `Definition` neutral — which it already nearly is.** Prompt, model,
+tools, output schema, context variables and `max_turns` are portable as they
+stand. So, on inspection, is `middleware`: an entry is a name and a config map,
+and turning that name into a module is the adapter's job through
+`c:Atelier.Runtime.middleware_catalog/0`. An adapter whose framework has no
+middleware declares an empty catalog, and the publish gate then refuses a
+definition that names any — which is the right answer, not a gap.
+
+An `extensions` map keyed by adapter, for settings with no neutral meaning at
+all, is **deferred until an adapter actually needs one**. Adding a jsonb column
+later is a small migration; designing an escape hatch against a guess is not.
 
 **Assertions need path claims.** With routing and supervision, "did it reach the
 right specialist" is the assertion that matters, and today's assertion kinds are

@@ -16,6 +16,7 @@ them. Revisiting one means revisiting the phases that depend on it.
 | Second adapter | **LangChain-Elixir, without Sagents.** | Phase 4 is cheap; see the blind spot it leaves, below. |
 | Host during the rebuild | **ai_teammate goes dark after phase 1**, fixed once at the end. | The library's own suite is the only safety net from phase 2 on. |
 | Naming | **Composition and Pattern only.** Run, Review, Agent, Tool, Version stay literal. | Both new words are already atelier terms, so no glossary is needed. |
+| `Definition.middleware` | **Stays neutral. No `extensions` field yet.** | Decided during phase 1, reversing this plan's original item 1.5 — see below. |
 | First release scope | **Four patterns:** chain, graph, router, parallel+judge. | Covers linear, branching, conditional, concurrent. The rest are additive. |
 | Who is building it | **One person with Claude Code sessions.** | Changes how work items are shaped — see "Working method" below. |
 
@@ -106,12 +107,36 @@ at speed.
 | 1.2 | Define the stored trace payload format from Spike B; make `Traces.Serializer` an adapter concern behind it | `lib/atelier/traces/` has no LangChain reference |
 | 1.3 | Strip LangChain from `Timeline`, `Middleware.Observability`, `Providers`, `Tool`, `Assistant.Tools` | `grep -rl LangChain lib` returns only the adapter |
 | 1.4 | Strip Sagents from the other 13 modules; `Providers` keeps the table and hands construction to the adapter | `grep -rl Sagents lib` returns only the adapter |
-| 1.5 | `Definition.middleware` → `Definition.extensions`, keyed by adapter; publish gate validates a section only when that adapter is configured | Definition hash changes; seeds regenerated; suite green |
+| ~~1.5~~ | ~~`Definition.middleware` → `Definition.extensions`~~ — **cancelled, see below** | — |
 | 1.6 | Resolve the two disagreeing `text_of` implementations into one | One implementation, tested for the thinking-part case |
 
-**Host impact:** the definition format changes at 1.5. This is the last phase
-before ai_teammate goes dark, so tag `v0.3.0` and update the host one final
-time, then let it sit.
+### Why item 1.5 was cancelled
+
+The plan assumed `middleware` was Sagents-shaped and had to move into an
+adapter-keyed `extensions` map. Implementing 1.3 showed otherwise: a middleware
+entry is `%{"name" => "Summarization", "config" => %{}}` — a neutral name and a
+config map, with nothing framework-shaped stored — and after 1.3 the resolution
+of a name to a module is already the adapter's job through
+`c:Atelier.Runtime.middleware_catalog/0`. A definition naming middleware the
+configured runtime cannot supply is refused by the publish gate, which is the
+correct behaviour and already works.
+
+Moving it would have cost the gate's middleware blocker, the diff's middleware
+rendering and the draft editor's middleware panel, all rebuilt against an
+opaque blob, in exchange for nothing the neutral reading does not already give.
+
+**`extensions` is deferred rather than rejected.** Some adapter will eventually
+want to store something with no neutral meaning — a LangGraph checkpointer, an
+Assistants thread id — and there is nowhere for it today. The decision is not
+to design that hatch against a guess.
+
+**The risk this accepts:** phase 4's second adapter may discover the need after
+the schema is frozen in phase 2. **Phase 4 owns watching for it**, and if it
+appears, adding a jsonb column to `atelier_agent_versions` is a small migration
+while nothing is released — which is the same bet the rest of this plan makes.
+
+**Host impact:** none, now that the definition format is unchanged. Tag
+`v0.3.0` and update ai_teammate one final time before it goes dark.
 
 ---
 
