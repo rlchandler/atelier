@@ -49,17 +49,27 @@ defmodule Atelier.Tool do
   `args` is the map the model sent, with string keys, already checked for the
   contract's required arguments. `context` is whatever the call site passed as
   `:tool_context` when it built the agent — a conversation id, a working
-  directory. The return is what a `LangChain.Function` returns: `{:ok, result}`
-  to show the model `result`; `{:ok, result, processed}` to also hand the
-  application `processed`; `{:error, message}` to tell the model it failed.
+  directory. Answer `{:ok, result}` to show the model `result`;
+  `{:ok, result, processed}` to also hand the application `processed`;
+  `{:error, message}` to tell the model it failed.
 
   ## `build/1`, when the function itself needs shaping
 
-  Optional. A tool that must hand-craft its `LangChain.Function` — a custom
-  `display_text`, `async: true` — exports `build/1` and receives the contract as
-  a map with `"name"`, `"description"` and `"input_schema"`. When present it is
-  used and `run/2` is not called by the runtime, though `run/2` is still what
-  a tool experiment invokes, so keep it honest.
+  Optional, and **the one part of this behaviour that is not portable.** A tool
+  that must hand-craft the runtime's own callable type — to set a custom
+  display string, or to run asynchronously, or anything else only that
+  framework offers — exports `build/1` and receives the contract as a map with
+  `"name"`, `"description"` and `"input_schema"`. It returns whatever the
+  configured adapter expects: under the shipped Sagents adapter, a
+  `LangChain.Function`.
+
+  Because the return type is the adapter's, a tool that exports `build/1` runs
+  only on adapters that understand it. A tool that implements `run/2` and
+  nothing else runs everywhere. Reach for `build/1` when you need the escape
+  hatch and accept what it costs.
+
+  When it is present the adapter uses it and does not call `run/2`, though
+  `run/2` is still what a tool experiment invokes, so keep it honest.
   """
 
   @doc "The tool's name. Must equal the contract's."
@@ -75,7 +85,10 @@ defmodule Atelier.Tool do
   @doc "The shape of what `run/2` shows the model."
   @callback output() :: map()
 
-  @doc "Optional: a fully built `LangChain.Function` instead of one wrapped around `run/2`."
+  @doc """
+  Optional: the adapter's own callable type, instead of one wrapped around
+  `run/2`. Not portable between adapters — see the moduledoc.
+  """
   @callback build(contract :: map()) :: struct()
 
   @optional_callbacks build: 1

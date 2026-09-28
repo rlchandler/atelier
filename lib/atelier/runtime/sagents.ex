@@ -875,23 +875,14 @@ if Code.ensure_loaded?(Sagents.Agent) do
 
     @doc false
     # A message's or a tool result's content as text. LangChain carries content
-    # as a string, or as a list of ContentParts — a tool that fails answers with
+    # as a string or as a list of ContentParts — a tool that fails answers with
     # the latter — and `to_string/1` on a list of structs raises, which took an
     # infra-build run down with "cannot convert the given list to a string"
-    # rather than recording the tool's error. Text parts are joined; anything
-    # that is not text is left out — including a reasoning model's thinking
-    # part, which is not what the model said and must not be what the next
-    # chain step is handed or what a caller shows as the answer. The trace
-    # keeps the whole message separately.
-    def text_of(nil), do: ""
-    def text_of(text) when is_binary(text), do: text
-    def text_of(%{type: :thinking}), do: ""
-    def text_of(%{content: content}) when is_binary(content), do: content
-
-    def text_of(parts) when is_list(parts),
-      do: parts |> Enum.map(&text_of/1) |> Enum.reject(&(&1 == "")) |> Enum.join("\n")
-
-    def text_of(_other), do: ""
+    # rather than recording the tool's error.
+    #
+    # One implementation, in the serializer, so that what a run reports as the
+    # answer and what its trace records are the same sentence.
+    defdelegate text_of(content), to: Atelier.Runtime.Sagents.Serializer
 
     defp middleware_name({module, _config}), do: inspect(module)
     defp middleware_name(module) when is_atom(module), do: inspect(module)

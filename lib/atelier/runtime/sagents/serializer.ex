@@ -195,11 +195,27 @@ if Code.ensure_loaded?(Sagents.Agent) do
       }
     end
 
-    @doc "The plain-text content of a message, flattening ContentPart lists."
-    @spec text_of(struct() | nil) :: String.t()
-    def text_of(nil), do: ""
+    @doc """
+    The plain text of a message, a content part, or a list of either.
 
-    def text_of(%{content: content}), do: content_text(content)
+    The one implementation of "what was said" in this adapter.
+    `Atelier.Runtime.Sagents.text_of/1` delegates here, because a run's answer
+    and the trace of that same run disagreeing about what the model said is a
+    bug that is very hard to see and very easy to create.
+
+    A reasoning model's thinking is not its answer, so thinking parts read as
+    nothing. Parts are joined by line: two text parts are two things the model
+    said, not one word split in half.
+    """
+    @spec text_of(term()) :: String.t()
+    def text_of(nil), do: ""
+    def text_of(text) when is_binary(text), do: text
+    def text_of(%{type: :thinking}), do: ""
+    def text_of(%{content: content}), do: text_of(content)
+
+    def text_of(parts) when is_list(parts),
+      do: parts |> Enum.map(&text_of/1) |> Enum.reject(&(&1 == "")) |> Enum.join("\n")
+
     def text_of(_), do: ""
 
     @doc "Serialize token usage from a `%LangChain.TokenUsage{}`."
@@ -234,20 +250,6 @@ if Code.ensure_loaded?(Sagents.Agent) do
     end
 
     defp serialize_tool_calls(_), do: []
-
-    defp content_text(content) when is_binary(content), do: content
-
-    defp content_text(parts) when is_list(parts) do
-      parts
-      |> Enum.map(fn
-        %{content: c} when is_binary(c) -> c
-        c when is_binary(c) -> c
-        _ -> ""
-      end)
-      |> Enum.join("")
-    end
-
-    defp content_text(_), do: ""
 
     defp grok_endpoint?(%{endpoint: endpoint}) when is_binary(endpoint),
       do: String.contains?(endpoint, "x.ai")
