@@ -129,13 +129,40 @@ That choice brings three obligations, and phase 2 owes all three:
    composition, because three nodes at once is three provider calls at once and
    a host on a rate limit needs to say so.
 
-### What phase 2 validates before it commits
+### What the prototype found (item 2.0, done)
 
-The first item of phase 2 is a throwaway prototype of this model against a
-scratch schema, running a chain and a parallel-and-judge, to confirm the three
-decisions above hold in practice. It is deleted before the real work starts.
-If it shows the model is wrong, that is a phase boundary and a report, not a
-quiet change of direction.
+A throwaway prototype ran a chain, a parallel-and-judge and a repeated node in
+memory — readiness, state merge, write conflicts and concurrency are algorithms
+rather than storage, so a scratch schema would only have slowed the answer.
+14 assertions, all passing. The model holds. Four things it settled that the
+model above only implied:
+
+**The merge must be single-threaded.** Concurrent nodes return what they
+produced; the parent process merges. If tasks wrote shared state directly, two
+nodes writing disjoint keys would still race on the map itself. The engine
+spawns for the *work* and merges in one place.
+
+**Write conflicts are statically decidable, and the rule is not over-strict.**
+Two nodes can be ready together exactly when neither reaches the other through
+the edges, so a version that lets two concurrent nodes claim the same write key
+is refused when it is created. Sequential nodes may reuse a key freely — a
+three-node chain all writing `:text` is legal, because they never race — which
+matters, since the alternative would have forced every chain step to invent a
+unique key.
+
+**A relabel touches nothing but the topology.** Confirmed rather than assumed:
+the run record, the log and every reference are ids.
+
+**Reachability needs cycle detection, and the plan missed it.** The prototype's
+`reaches?/3` recurses through successors and would not terminate on a cyclic
+topology — which is exactly what a reflection loop is. Loop patterns are
+post-release, so this does not block phase 2, but **item 2.6 owes a cycle-safe
+reachability check** rather than the naive one, because the write-conflict
+validator runs on every composition version and a cyclic topology must be
+refused or handled, never hang.
+
+The prototype is deleted. Its findings are here; its assertions are rebuilt
+against the real engine in 2.5 and 2.6.
 
 ---
 
@@ -210,13 +237,13 @@ The centre of the work. Built against §The engine model, which is settled.
 
 | # | Item | Done when |
 |---|---|---|
-| 2.0 | Throwaway prototype of the node/state/ready-set model on a scratch schema, running a chain and a parallel-and-judge | The three decisions hold, or a report says which does not. Deleted before 2.1 |
+| 2.0 ✅ | Throwaway prototype of the node/state/ready-set model, running a chain and a parallel-and-judge | **Done.** The model holds; see §The engine model for what it found, including the cycle-detection gap now owed by 2.6 |
 | 2.1 | Squash 24 migrations into one `V1` creating the new schema directly | One migration file; the `origin_column` probe, the rename shims and the 24-clause dispatch are gone |
 | 2.2 | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb carrying node ids and labels | Tables exist; `atelier_chains` does not |
 | 2.3 | Run record becomes a graph: `node_id` and `iteration` replace `step_position`, plus `predecessor_run_ids`; same on `atelier_traces` | No `step_position` column remains anywhere |
 | 2.4 | Widen `subject` to `agent \| tool \| composition` across fixtures, cases, runs, test runs, suite revisions | No `chain_id` column remains |
 | 2.5 | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
-| 2.6 | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time |
+| 2.6 | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time. Reachability is cycle-safe |
 | 2.7 | Concurrent `run/3` with `max_concurrency`, and sandbox ownership passed to spawned tasks | A fan-out test passes inside the Ecto sandbox |
 | 2.8 | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
 | 2.9 | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
