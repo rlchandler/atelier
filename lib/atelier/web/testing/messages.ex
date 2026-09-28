@@ -101,28 +101,9 @@ defmodule Atelier.Web.Testing.Messages do
       "captured" => %{}
     }
 
-  @doc """
-  The text of a message's content, whatever shape it was stored in: a
-  string, a list of content parts, or something structured a tool returned.
-  """
+  @doc "The text of a message's content. See `Atelier.Transcript.text_of/1`."
   @spec text_of(term()) :: String.t()
-  def text_of(nil), do: ""
-  def text_of(text) when is_binary(text), do: text
-
-  def text_of(parts) when is_list(parts) do
-    parts
-    |> Enum.map(&part_text/1)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.join("\n")
-  end
-
-  def text_of(other), do: Jason.encode!(other)
-
-  defp part_text(%{"type" => "text", "content" => text}) when is_binary(text), do: text
-  defp part_text(%{"type" => _other}), do: ""
-  defp part_text(%{"content" => text}) when is_binary(text), do: text
-  defp part_text(text) when is_binary(text), do: text
-  defp part_text(_), do: ""
+  defdelegate text_of(content), to: Atelier.Transcript
 
   # Argument values are edited as text: a string as itself, anything else as
   # its JSON, which is how it comes back through `cast_argument/2`.

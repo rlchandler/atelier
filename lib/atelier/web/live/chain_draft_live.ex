@@ -241,15 +241,9 @@ defmodule Atelier.Web.ChainDraftLive do
         "would leave the request proposing something that no longer exists"
 
   defp explain(:no_draft), do: "there is no draft to propose"
-  defp explain(%Ecto.Changeset{} = changeset), do: changeset_text(changeset)
+  defp explain(%Ecto.Changeset{} = changeset), do: Atelier.Errors.sentence(changeset)
   defp explain({:not_a_draft, status}), do: "that version is #{status}, not a draft"
   defp explain(other), do: inspect(other)
-
-  defp changeset_text(changeset) do
-    changeset
-    |> Ecto.Changeset.traverse_errors(fn {message, _opts} -> message end)
-    |> Enum.map_join("; ", fn {field, messages} -> "#{field}: #{Enum.join(messages, ", ")}" end)
-  end
 
   @impl true
   def handle_info({:atelier_assistant, _, _} = message, socket),

@@ -10,7 +10,7 @@ defmodule Atelier.Assistant.Surfaces.Trace do
   alias Atelier.Assistant.Context
   alias Atelier.Assistant.Surface
   alias Atelier.Web.Paths
-  alias Atelier.Web.Testing.Messages
+  alias Atelier.Transcript
 
   @impl true
   def name, do: "a trace"
@@ -34,14 +34,14 @@ defmodule Atelier.Assistant.Surfaces.Trace do
 
   defp summary(%{type: "llm_interaction", payload: payload}) do
     "response: " <>
-      String.slice(Messages.text_of(get_in(payload, ["response", "content"])), 0, 300)
+      String.slice(Transcript.text_of(get_in(payload, ["response", "content"])), 0, 300)
   end
 
   defp summary(%{type: "tool_call", payload: payload}),
     do: "#{payload["name"]}(#{Context.json(payload["arguments"] || %{})})"
 
   defp summary(%{type: "tool_result", payload: payload}),
-    do: "#{payload["name"]} → #{String.slice(Messages.text_of(payload["result"]), 0, 200)}"
+    do: "#{payload["name"]} → #{String.slice(Transcript.text_of(payload["result"]), 0, 200)}"
 
   defp summary(%{type: "error", payload: payload}), do: payload["message"] || ""
   defp summary(%{payload: payload}), do: String.slice(Context.json(payload), 0, 200)
@@ -77,7 +77,7 @@ defmodule Atelier.Assistant.Surfaces.Trace do
         request = payload["request"] || %{}
 
         {:ok,
-         "system prompt:\n#{Context.fence(request["system"])}\n\nmessages:\n#{Context.messages(request["messages"])}\n\nresponse:\n#{Context.fence(Messages.text_of(get_in(payload, ["response", "content"])))}"}
+         "system prompt:\n#{Context.fence(request["system"])}\n\nmessages:\n#{Context.messages(request["messages"])}\n\nresponse:\n#{Context.fence(Transcript.text_of(get_in(payload, ["response", "content"])))}"}
 
       %{payload: payload} ->
         {:ok, Context.json(payload)}

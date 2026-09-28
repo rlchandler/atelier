@@ -12,6 +12,7 @@ defmodule Atelier.Assistant.Surfaces.Fixture do
 
   alias Atelier.Assistant.Context
   alias Atelier.Assistant.Surface
+  alias Atelier.Transcript
   alias Atelier.Web.Testing.Messages
 
   @impl true
@@ -41,7 +42,7 @@ defmodule Atelier.Assistant.Surfaces.Fixture do
   defp summary(fixture) do
     first = fixture.input["messages"] |> List.wrap() |> List.first()
 
-    "#{fixture.name} — #{if first, do: String.slice(Messages.text_of(first["content"]), 0, 80), else: "(no messages)"}"
+    "#{fixture.name} — #{if first, do: String.slice(Transcript.text_of(first["content"]), 0, 80), else: "(no messages)"}"
   end
 
   defp message_shape do
@@ -146,7 +147,7 @@ defmodule Atelier.Assistant.Surfaces.Fixture do
          reload: true}
 
       {:error, changeset} ->
-        {:error, Atelier.Web.Testing.FixtureForm.errors(changeset)}
+        {:error, Atelier.Errors.sentence(changeset)}
     end
   end
 

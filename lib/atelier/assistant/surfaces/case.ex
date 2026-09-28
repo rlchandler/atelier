@@ -13,7 +13,7 @@ defmodule Atelier.Assistant.Surfaces.Case do
   alias Atelier.Assistant.Context
   alias Atelier.Assistant.Surface
   alias Atelier.Web.Testing.CaseForm
-  alias Atelier.Web.Testing.Messages
+  alias Atelier.Transcript
 
   @impl true
   def name, do: "the test cases screen"
@@ -49,7 +49,7 @@ defmodule Atelier.Assistant.Surfaces.Case do
   defp fixture_summary(fixture) do
     first = fixture.input["messages"] |> List.wrap() |> List.first()
 
-    "#{fixture.name} — #{if first, do: String.slice(Messages.text_of(first["content"]), 0, 80), else: "(no messages)"}"
+    "#{fixture.name} — #{if first, do: String.slice(Transcript.text_of(first["content"]), 0, 80), else: "(no messages)"}"
   end
 
   defp case_summary(test_case, latest) do
@@ -176,7 +176,7 @@ defmodule Atelier.Assistant.Surfaces.Case do
        reload: true}
     else
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:error, Atelier.Web.Testing.FixtureForm.errors(changeset)}
+        {:error, Atelier.Errors.sentence(changeset)}
 
       {:error, why} ->
         {:error, why}

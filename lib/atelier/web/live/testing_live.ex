@@ -313,7 +313,8 @@ defmodule Atelier.Web.TestingLive do
       {:noreply, push_navigate(socket, to: path(socket.assigns, ["fixtures"]))}
     else
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, fixture_form: form, flash_note: FixtureForm.errors(changeset))}
+        {:noreply,
+         assign(socket, fixture_form: form, flash_note: Atelier.Errors.sentence(changeset))}
 
       {:error, reason} ->
         {:noreply, assign(socket, fixture_form: form, flash_note: to_string(reason))}
@@ -464,7 +465,8 @@ defmodule Atelier.Web.TestingLive do
       {:noreply, push_navigate(socket, to: path(socket.assigns, ["cases"]))}
     else
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, case_form: form, flash_note: FixtureForm.errors(changeset))}
+        {:noreply,
+         assign(socket, case_form: form, flash_note: Atelier.Errors.sentence(changeset))}
 
       {:error, reason} ->
         {:noreply, assign(socket, case_form: form, flash_note: to_string(reason))}

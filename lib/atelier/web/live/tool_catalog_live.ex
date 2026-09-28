@@ -256,7 +256,7 @@ defmodule Atelier.Web.ToolCatalogLive do
          |> push_navigate(to: Paths.tool(socket.assigns.prefix, contract.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, flash_note: errors(changeset))}
+        {:noreply, assign(socket, flash_note: Atelier.Errors.sentence(changeset))}
 
       {:error, reason} ->
         {:noreply, assign(socket, flash_note: reason)}
@@ -372,12 +372,6 @@ defmodule Atelier.Web.ToolCatalogLive do
     do: "Saved #{name}. The code here does not match it, so no agent naming it can be published."
 
   defp note_for(%{name: name}), do: "Saved #{name}."
-
-  defp errors(changeset) do
-    changeset.errors
-    |> Enum.map(fn {field, {message, _}} -> "#{field} #{message}" end)
-    |> Enum.join("; ")
-  end
 
   defp status_class("ready"), do: "ok"
   defp status_class("retired"), do: "mute"

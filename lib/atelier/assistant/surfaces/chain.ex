@@ -102,7 +102,7 @@ defmodule Atelier.Assistant.Surfaces.Chain do
       {:ok, "#{verb} in the draft — open a change request to ship it", reload: true}
     else
       {:error, why} when is_binary(why) -> {:error, why}
-      {:error, %Ecto.Changeset{} = changeset} -> {:error, errors(changeset)}
+      {:error, %Ecto.Changeset{} = changeset} -> {:error, Atelier.Errors.sentence(changeset)}
       {:error, why} -> {:error, inspect(why)}
     end
   end
@@ -135,11 +135,5 @@ defmodule Atelier.Assistant.Surfaces.Chain do
     else
       {:error, "no step for #{agent_key}"}
     end
-  end
-
-  defp errors(changeset) do
-    changeset
-    |> Ecto.Changeset.traverse_errors(fn {message, _opts} -> message end)
-    |> Enum.map_join("; ", fn {field, messages} -> "#{field}: #{Enum.join(messages, ", ")}" end)
   end
 end

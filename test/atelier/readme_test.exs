@@ -47,11 +47,23 @@ defmodule Atelier.ReadmeTest do
 
   @docs Path.expand("../../docs", __DIR__)
 
+  # Documents that describe a system that does not exist yet. The checks below
+  # read every other file in `docs/` as a claim about the code as it stands, and
+  # a plan is not that — it names modules on purpose before they are written.
+  @planning ~w(packaging-plans.md development-plan.md)
+
+  defp current_docs do
+    @docs
+    |> Path.join("*.md")
+    |> Path.wildcard()
+    |> Enum.reject(&(Path.basename(&1) in @planning))
+  end
+
   test "the docs name modules that exist" do
     # Prose rots in the same way install instructions do, and a code example
     # naming a module that has moved is worse than no example: it is read as
     # current.
-    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+    for path <- current_docs() do
       missing =
         ~r/`(Atelier(?:\.\w+)*)`/
         |> Regex.scan(File.read!(path))
@@ -71,7 +83,7 @@ defmodule Atelier.ReadmeTest do
     # from prose and the name is what rots.
     #
     # `String.to_atom/1` over files in this repository, which is not user input.
-    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+    for path <- current_docs() do
       missing =
         ~r/\b(Atelier(?:\.[A-Z]\w*)*)\.([a-z_][\w?!]*)\(/
         |> Regex.scan(File.read!(path))

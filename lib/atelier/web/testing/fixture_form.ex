@@ -255,13 +255,9 @@ defmodule Atelier.Web.Testing.FixtureForm do
   defp blank_to_nil(nil), do: nil
   defp blank_to_nil(value), do: if(String.trim(value) == "", do: nil, else: value)
 
-  @doc "The changeset's own words, not a generic \"invalid\"."
+  @doc "The changeset's own words. See `Atelier.Errors.sentence/1`."
   @spec errors(Ecto.Changeset.t()) :: String.t()
-  def errors(changeset) do
-    changeset.errors
-    |> Enum.map(fn {field, {message, _}} -> "#{field} #{message}" end)
-    |> Enum.join("; ")
-  end
+  defdelegate errors(changeset), to: Atelier.Errors, as: :sentence
 
   @doc "What the conversation editor offers for tool calls: the agent's tools, from the catalog."
   @spec tools(map() | nil, [ToolContract.t()]) :: [Messages.tool()]

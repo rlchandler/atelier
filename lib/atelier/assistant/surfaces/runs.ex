@@ -128,7 +128,7 @@ defmodule Atelier.Assistant.Surfaces.Runs do
       {:ok, "made the case #{test_case.name} from run #{run.seq}", reload: true}
     else
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:error, Atelier.Web.Testing.FixtureForm.errors(changeset)}
+        {:error, Atelier.Errors.sentence(changeset)}
 
       {:error, why} ->
         {:error, why}
