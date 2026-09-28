@@ -236,7 +236,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
             model: model,
             base_system_prompt:
               Keyword.get(opts, :system_prompt) || system_prompt(definition, opts),
-            tools: Keyword.get(opts, :tools) || tools(definition, opts),
+            tools: given_tools(opts) || tools(definition, opts),
             tool_context: Keyword.get(opts, :tool_context, %{}),
             middleware: middleware(definition, opts, model)
           }
@@ -497,6 +497,28 @@ if Code.ensure_loaded?(Sagents.Agent) do
       |> Enum.reject(fn {_name, contract} -> is_nil(contract) end)
       |> Enum.map(fn {name, contract} -> function(name, contract, mode, stubs) end)
     end
+
+    # A caller may pass tools directly — the assistant does, for a surface's
+    # actions. Those arrive as `Atelier.Tools.Spec`, which names no framework,
+    # so converting them into this one's function type is our job. Anything
+    # else passed through is assumed to be already in that type.
+    defp given_tools(opts) do
+      case Keyword.get(opts, :tools) do
+        nil -> nil
+        tools -> Enum.map(tools, &from_spec/1)
+      end
+    end
+
+    defp from_spec(%Atelier.Tools.Spec{} = spec) do
+      Function.new!(%{
+        name: spec.name,
+        description: spec.description,
+        parameters_schema: spec.schema,
+        function: spec.run
+      })
+    end
+
+    defp from_spec(other), do: other
 
     # An implementation that exports `build/1` shapes its own function; the
     # rest get one wrapped around `run/2`, with the contract's required

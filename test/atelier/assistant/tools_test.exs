@@ -1,9 +1,9 @@
 defmodule Atelier.Assistant.ToolsTest do
   @moduledoc """
-  A surface's tool specs become functions the model can call, and every
-  kind answers with text: a read with its data, an apply with what the page
-  changed, a write with what it made — and a tool that raises with the
-  error, so the turn goes on.
+  A surface's actions become `Atelier.Tools.Spec` — tool specs that name no
+  framework, which the adapter converts — and every kind answers with text: a
+  read with its data, an apply with what the page changed, a write with what
+  it made, and a tool that raises with the error, so the turn goes on.
   """
 
   use ExUnit.Case, async: true
@@ -13,12 +13,14 @@ defmodule Atelier.Assistant.ToolsTest do
 
   defp spec(name, kind, run), do: Surface.tool(name, "for the test", ["value"], kind, run)
 
-  test "a spec builds a function with its schema" do
-    [function] = Tools.build([spec("echo", :read, fn args, _ -> {:ok, args["value"]} end)], %{})
+  test "a spec builds a neutral tool, not a framework's function type" do
+    [tool] = Tools.build([spec("echo", :read, fn args, _ -> {:ok, args["value"]} end)], %{})
 
-    assert function.name == "echo"
-    assert function.parameters_schema["required"] == ["value"]
-    assert {:ok, "hi"} = function.function.(%{"value" => "hi"}, %{})
+    assert %Atelier.Tools.Spec{} = tool
+    assert tool.name == "echo"
+    assert tool.description == "for the test"
+    assert tool.schema["required"] == ["value"]
+    assert {:ok, "hi"} = tool.run.(%{"value" => "hi"}, %{})
   end
 
   test "an apply edit round-trips through the page and answers with what changed" do
@@ -33,13 +35,13 @@ defmodule Atelier.Assistant.ToolsTest do
         end
       end)
 
-    [function] =
+    [tool] =
       Tools.build(
         [spec("put", :apply, fn args, _ -> {:apply, {:put_prompt, args["value"]}} end)],
         %{live: page}
       )
 
-    assert {:ok, "applied: the prompt"} = function.function.(%{"value" => "Be terse."}, %{})
+    assert {:ok, "applied: the prompt"} = tool.run.(%{"value" => "Be terse."}, %{})
     assert_received {:page_saw, "Be terse."}
   end
 
@@ -52,10 +54,10 @@ defmodule Atelier.Assistant.ToolsTest do
         end
       end)
 
-    [function] =
+    [tool] =
       Tools.build([spec("put", :apply, fn _, _ -> {:apply, :anything} end)], %{live: page})
 
-    assert {:ok, "error: not here"} = function.function.(%{}, %{})
+    assert {:ok, "error: not here"} = tool.run.(%{}, %{})
   end
 
   test "a write can send the person somewhere, and a tool that raises answers with the error" do
@@ -71,9 +73,9 @@ defmodule Atelier.Assistant.ToolsTest do
         env
       )
 
-    assert {:ok, "made it"} = go.function.(%{}, %{})
+    assert {:ok, "made it"} = go.run.(%{}, %{})
     assert_received {:notified, {:navigate, "/there"}}
-    assert {:ok, "error: no"} = boom.function.(%{}, %{})
+    assert {:ok, "error: no"} = boom.run.(%{}, %{})
   end
 
   test "the context budget cuts from the end and says so" do

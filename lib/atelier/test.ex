@@ -177,13 +177,19 @@ defmodule Atelier.Test do
 
       tool ->
         # What the model would see: the tool's text, not the function's tuple.
-        case tool.function.(args, Keyword.get(opts, :tool_context, %{})) do
+        # A tool reaches a run either as an `Atelier.Tools.Spec`, which names
+        # no framework, or already converted into the adapter's own function
+        # type — so call whichever this is.
+        case invoke_tool(tool, args, Keyword.get(opts, :tool_context, %{})) do
           {:ok, text} -> text
           {:error, text} -> "error: #{inspect(text)}"
           other -> other
         end
     end
   end
+
+  defp invoke_tool(%Atelier.Tools.Spec{run: run}, args, context), do: run.(args, context)
+  defp invoke_tool(%{function: fun}, args, context), do: fun.(args, context)
 
   @doc """
   The LangChain messages and tool definitions a captured request rebuilds
