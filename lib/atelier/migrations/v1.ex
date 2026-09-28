@@ -124,6 +124,63 @@ defmodule Atelier.Migrations.V1 do
     create(unique_index(:atelier_chain_versions, [:chain_id, :version], prefix: prefix))
     create(index(:atelier_chain_versions, [:content_hash], prefix: prefix))
 
+    # A composition is what a chain was, generalised: a set of nodes and the
+    # edges between them, with a pattern saying which shapes are legal. A chain
+    # is the linear case.
+    create table(:atelier_compositions, primary_key: false, prefix: prefix) do
+      add(:id, :binary_id, primary_key: true)
+      add(:key, :string, null: false)
+      add(:name, :string)
+      add(:description, :text)
+      add(:pattern, :string, null: false, default: "chain")
+      add(:active_version_id, :binary_id)
+      add(:draft_version_id, :binary_id)
+      add(:archived_at, :utc_datetime_usec)
+
+      timestamps(type: :utc_datetime_usec)
+    end
+
+    create(unique_index(:atelier_compositions, [:key], prefix: prefix))
+    create(index(:atelier_compositions, [:pattern], prefix: prefix))
+
+    # `topology` holds `%{"nodes" => [...], "edges" => [...]}`. A node carries a
+    # generated `id` that never changes, a `label` a person reads, the agent it
+    # runs, and what it reads from and writes to the run's shared state. An edge
+    # is `%{"from" => id, "to" => id}` and may carry a condition.
+    #
+    # The pattern decides which topologies are legal and renders the editor; the
+    # engine only ever sees nodes and edges.
+    create table(:atelier_composition_versions, primary_key: false, prefix: prefix) do
+      add(:id, :binary_id, primary_key: true)
+
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        ),
+        null: false
+      )
+
+      add(:version, :integer, null: false)
+      add(:status, :string, null: false, default: "draft")
+      add(:pattern, :string, null: false, default: "chain")
+      add(:topology, :map, null: false, default: %{})
+      add(:content_hash, :string, null: false)
+      add(:changelog, :text)
+      add(:published_at, :utc_datetime_usec)
+      add(:published_by, :string)
+
+      timestamps(type: :utc_datetime_usec)
+    end
+
+    create(
+      unique_index(:atelier_composition_versions, [:composition_id, :version], prefix: prefix)
+    )
+
+    create(index(:atelier_composition_versions, [:content_hash], prefix: prefix))
+
     create table(:atelier_change_requests, primary_key: false, prefix: prefix) do
       add(:id, :binary_id, primary_key: true)
 
@@ -645,6 +702,8 @@ defmodule Atelier.Migrations.V1 do
           :atelier_environments,
           :atelier_change_request_events,
           :atelier_change_requests,
+          :atelier_composition_versions,
+          :atelier_compositions,
           :atelier_chain_versions,
           :atelier_chains,
           :atelier_agent_versions,
