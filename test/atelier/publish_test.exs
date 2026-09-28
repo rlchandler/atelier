@@ -345,6 +345,22 @@ defmodule Atelier.PublishTest do
       assert activation.percentage == 0
       assert Atelier.activated_version(agent.id, %{"conversation_id" => "any"}) == nil
     end
+
+    @tag :phase2
+    test "publishing to nobody routes nobody", %{agent: agent, cr: cr} do
+      # The test above proves the activation table records a 0% publish and
+      # that `activated_version/2` reads it. Neither is the serving path:
+      # `Resolver` reads `agents.active_version_id` and never consults
+      # `Activations`, so the version a 0% publish froze is what every caller
+      # gets. The mechanism the other test watches is not wired to anything.
+      before = Atelier.definition(agent.key)
+
+      {:ok, cr} = Atelier.approve(cr, @reviewer)
+      {:ok, _} = Atelier.publish(cr, @author, percentage: 0)
+      Atelier.invalidate_all()
+
+      assert Atelier.definition(agent.key) == before
+    end
   end
 
   describe "taking effect everywhere" do

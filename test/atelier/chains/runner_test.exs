@@ -238,6 +238,55 @@ defmodule Atelier.ChainsRunnerTest do
       assert finished.status == "completed"
     end
 
+    @tag :phase2
+    test "two gates need two approvals", %{chain: chain, version: version, fixture: fixture} do
+      # `gated?/2` asks `execution["approved"] != true` and `approve/2` sets
+      # that once, for the run rather than for the gate — so approving the
+      # first gate opens every later one. `approve/2`'s own doc and
+      # docs/chains.md both say the opposite.
+      custom =
+        version_with(chain, version, %{
+          "Terraform Generator" => %{"gate" => "approval"},
+          "Run Plan" => %{"gate" => "approval"}
+        })
+
+      {:ok, run} = Atelier.start_chain(custom, fixture)
+      assert {:advanced, run} = Atelier.advance_chain(run)
+
+      assert {:gated, run, %{"name" => "Terraform Generator"}} = Atelier.advance_chain(run)
+      {:ok, run} = Atelier.approve_chain(run, @actor)
+      assert {:advanced, run} = Atelier.advance_chain(run)
+      assert {:advanced, run} = Atelier.advance_chain(run)
+
+      # The second gate must stop the run on its own account.
+      assert {:gated, run, %{"name" => "Run Plan"}} = Atelier.advance_chain(run)
+      assert run.status == "gated"
+
+      {:ok, run} = Atelier.approve_chain(run, @actor)
+      assert {:advanced, run} = Atelier.advance_chain(run)
+      assert {:done, run} = Atelier.advance_chain(run)
+      assert run.status == "completed"
+    end
+
+    @tag :phase2
+    test "advancing the same run twice does not run a step twice", %{
+      chain: chain,
+      fixture: fixture
+    } do
+      # `advance/2` re-reads the run and writes unconditionally, so two drivers
+      # holding the same run both execute the next step. Rare with a chain and
+      # the normal case once a pattern fans out, so the engine has to claim a
+      # node before running it.
+      {:ok, run} = Atelier.start_chain(chain, fixture)
+
+      stale = run
+      assert {:advanced, _fresh} = Atelier.advance_chain(run)
+      Atelier.advance_chain(stale)
+
+      # One step asked for, one step run.
+      assert length(Atelier.chain_step_runs(Atelier.run(run.id))) == 1
+    end
+
     test "a verify failure re-runs the step with the failure appended, then passes", %{
       chain: chain,
       version: version,
@@ -364,7 +413,34 @@ defmodule Atelier.ChainsRunnerTest do
       assert run.status == "error"
       assert run.error =~ "step 1 (Generate Infrastructure List)"
       assert run.error =~ "provider down"
+
+      # Phase 2 changes this to record the failed attempt. Until then this
+      # asserts what the runner does, so the change shows up as a diff here
+      # rather than passing unnoticed.
       assert run.execution["steps"] == []
+    end
+
+    @tag :phase2
+    test "an errored attempt is recorded, not forgotten", %{chain: chain, fixture: fixture} do
+      # `attempt/5` only calls `note_attempt` after `{:ok, step_run}`, so a step
+      # run that errored is absent from `execution["attempts"]` and
+      # `["interactions"]`. `attempts_so_far/2` then undercounts and the
+      # "attempt N" label is wrong after a retry — and the step run itself is
+      # in the database, orphaned from the record that should name it.
+      Atelier.Test.install_stub_runtime(result: {:error, "provider down"})
+
+      {:ok, run} = Atelier.run_chain(chain, fixture)
+
+      assert run.status == "error"
+      assert [attempt] = run.execution["attempts"]
+      assert attempt["step"] == "Generate Infrastructure List"
+      assert attempt["status"] == "error"
+
+      # The orphan: a step run exists for the failure and the chain run does
+      # not mention it.
+      assert [step_run] = Atelier.chain_step_runs(run)
+      assert step_run.status == "error"
+      assert attempt["run_id"] == step_run.id
     end
   end
 
