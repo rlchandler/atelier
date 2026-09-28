@@ -30,6 +30,7 @@ defmodule Atelier.Schema.TestCase do
     field(:subject, :string, default: "agent")
     field(:tool_name, :string)
     field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
 
     # A tool case's arguments used to live here. They now come from its
     # fixture; this stays readable for cases written before that.
@@ -81,6 +82,7 @@ defmodule Atelier.Schema.TestCase do
     :subject,
     :tool_name,
     :chain_id,
+    :composition_id,
     :arguments,
     :agent_id,
     :name,
@@ -154,6 +156,11 @@ defmodule Atelier.Schema.TestCase do
           do: changeset,
           else: add_error(changeset, :tool_name, "is required for a tool case")
 
+      "composition" ->
+        if get_field(changeset, :composition_id),
+          do: changeset,
+          else: add_error(changeset, :composition_id, "is required for a composition case")
+
       "chain" ->
         if get_field(changeset, :chain_id),
           do: changeset,
@@ -175,6 +182,11 @@ defmodule Atelier.Schema.TestCase do
   @spec chain?(t()) :: boolean()
   def chain?(%__MODULE__{subject: "chain"}), do: true
   def chain?(%__MODULE__{}), do: false
+
+  @doc "Whether this case exercises a composition end to end."
+  @spec composition?(t()) :: boolean()
+  def composition?(%__MODULE__{subject: "composition"}), do: true
+  def composition?(%__MODULE__{}), do: false
 
   @doc "What this case is about."
   @spec subject(t()) :: Atelier.Subject.t() | nil

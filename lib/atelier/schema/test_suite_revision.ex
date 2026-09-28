@@ -22,6 +22,7 @@ defmodule Atelier.Schema.TestSuiteRevision do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
     field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:revision, :integer)
     field(:case_ids, {:array, :binary_id}, default: [])
     field(:content_hash, :string)

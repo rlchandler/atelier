@@ -374,6 +374,17 @@ defmodule Atelier.Migrations.V1 do
         references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
       )
 
+      # A composition is what a chain becomes. Both columns exist while the two
+      # run side by side; `chain_id` goes with the chain tables in 2.10.
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
+      )
+
       timestamps(type: :utc_datetime_usec)
     end
 
@@ -452,6 +463,17 @@ defmodule Atelier.Migrations.V1 do
       add(
         :chain_id,
         references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
+      )
+
+      # A composition is what a chain becomes. Both columns exist while the two
+      # run side by side; `chain_id` goes with the chain tables in 2.10.
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
       )
 
       add(:step_position, :integer)
@@ -541,6 +563,17 @@ defmodule Atelier.Migrations.V1 do
         references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
       )
 
+      # A composition is what a chain becomes. Both columns exist while the two
+      # run side by side; `chain_id` goes with the chain tables in 2.10.
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
+      )
+
       timestamps(type: :utc_datetime_usec)
     end
 
@@ -595,6 +628,17 @@ defmodule Atelier.Migrations.V1 do
         references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
       )
 
+      # A composition is what a chain becomes. Both columns exist while the two
+      # run side by side; `chain_id` goes with the chain tables in 2.10.
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
+      )
+
       add(:target_kind, :string)
       add(:target_ref, :string)
       add(:selection, {:array, :binary_id}, null: false, default: [])
@@ -644,6 +688,17 @@ defmodule Atelier.Migrations.V1 do
       add(
         :chain_id,
         references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
+      )
+
+      # A composition is what a chain becomes. Both columns exist while the two
+      # run side by side; `chain_id` goes with the chain tables in 2.10.
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
       )
 
       timestamps(type: :utc_datetime_usec, updated_at: false)
@@ -705,6 +760,35 @@ defmodule Atelier.Migrations.V1 do
     end
 
     create(index(:atelier_version_activations, [:agent_id, :deactivated_at], prefix: prefix))
+
+    create(
+      unique_index(:atelier_fixtures, [:composition_id, :name],
+        prefix: prefix,
+        where: "composition_id IS NOT NULL"
+      )
+    )
+
+    create(
+      unique_index(:atelier_test_cases, [:composition_id, :name],
+        prefix: prefix,
+        where: "composition_id IS NOT NULL"
+      )
+    )
+
+    create(
+      unique_index(:atelier_runs, [:composition_id, :seq],
+        prefix: prefix,
+        where: "composition_id IS NOT NULL"
+      )
+    )
+
+    create(
+      unique_index(:atelier_test_suite_revisions, [:composition_id, :revision],
+        prefix: prefix,
+        where: "composition_id IS NOT NULL"
+      )
+    )
+
     # The declared correlation fields that asked to be indexed.
     for field <- Correlation.fields(), field.index do
       opts = if is_list(field.index), do: field.index, else: []

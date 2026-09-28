@@ -29,6 +29,7 @@ defmodule Atelier.Schema.Fixture do
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
     field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:name, :string)
     field(:description, :string)
     field(:input, :map, default: %{})
@@ -46,6 +47,7 @@ defmodule Atelier.Schema.Fixture do
       :agent_id,
       :tool_name,
       :chain_id,
+      :composition_id,
       :name,
       :description,
       :input,
@@ -68,6 +70,7 @@ defmodule Atelier.Schema.Fixture do
   defp validate_subject(changeset) do
     case get_field(changeset, :subject) do
       "tool" -> validate_required(changeset, [:tool_name])
+      "composition" -> validate_required(changeset, [:composition_id])
       "chain" -> validate_required(changeset, [:chain_id])
       _ -> changeset
     end

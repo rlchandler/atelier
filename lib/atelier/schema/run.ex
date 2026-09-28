@@ -41,6 +41,7 @@ defmodule Atelier.Schema.Run do
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
     field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:step_position, :integer)
 
     # Where this run sits in a composition's graph. `node_id` is the node in
@@ -84,6 +85,7 @@ defmodule Atelier.Schema.Run do
     :agent_id,
     :tool_name,
     :chain_id,
+    :composition_id,
     :step_position,
     :node_id,
     :iteration,
@@ -119,11 +121,13 @@ defmodule Atelier.Schema.Run do
     |> unique_constraint([:agent_id, :seq])
     |> unique_constraint([:tool_name, :seq])
     |> unique_constraint([:chain_id, :seq])
+    |> unique_constraint([:composition_id, :seq])
   end
 
   defp validate_subject(changeset) do
     case get_field(changeset, :subject) do
       "tool" -> validate_required(changeset, [:tool_name])
+      "composition" -> validate_required(changeset, [:composition_id])
       "chain" -> validate_required(changeset, [:chain_id])
       _ -> validate_required(changeset, [:agent_id])
     end
