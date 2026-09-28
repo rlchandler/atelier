@@ -28,6 +28,15 @@ defmodule Atelier.Web.Testing.CaseForm do
     {"judge", "judged by a rubric", "semantic", "judge", "rubric"}
   ]
 
+  # A composition's answer is half of what it did; the route it took is the
+  # other half, and for a router it is the more important half. These are the
+  # path claims a person can make without opening the advanced builder.
+  @composition_expectations [
+    {"node_completed", "this node ran", "structural", "node_completed", "name"},
+    {"node_not_run", "this node did not run", "structural", "node_not_run", "name"},
+    {"path_was", "the path was (nodes, comma separated)", "structural", "path_was", "nodes"}
+  ]
+
   @tool_expectations [
     {"accepts", "the contract accepts the arguments", "tool_schema", "accepts", nil},
     {"rejects", "the contract rejects the arguments", "tool_schema", "rejects", nil},
@@ -41,6 +50,13 @@ defmodule Atelier.Web.Testing.CaseForm do
   @spec expectations(:agent | :tool | :composition) :: [{String.t(), String.t(), boolean()}]
   def expectations(:tool),
     do: Enum.map(@tool_expectations, &{elem(&1, 0), elem(&1, 1), elem(&1, 4) != nil})
+
+  def expectations(:composition),
+    do:
+      Enum.map(
+        @composition_expectations ++ @agent_expectations,
+        &{elem(&1, 0), elem(&1, 1), elem(&1, 4) != nil}
+      )
 
   def expectations(_kind),
     do: Enum.map(@agent_expectations, &{elem(&1, 0), elem(&1, 1), elem(&1, 4) != nil})
@@ -218,9 +234,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   end
 
   defp row_to_assertion(%{"kind" => kind, "value" => value}, subject_kind) do
-    table = if subject_kind == :tool, do: @tool_expectations, else: @agent_expectations
-
-    case List.keyfind(table, kind, 0) do
+    case List.keyfind(table_for(subject_kind), kind, 0) do
       nil ->
         nil
 
@@ -230,15 +244,33 @@ defmodule Atelier.Web.Testing.CaseForm do
       {_, _, tier, assertion_kind, config_key} ->
         if String.trim(value || "") == "",
           do: nil,
-          else: %{"tier" => tier, "kind" => assertion_kind, "config" => %{config_key => value}}
+          else: %{
+            "tier" => tier,
+            "kind" => assertion_kind,
+            "config" => %{config_key => config_value(config_key, value)}
+          }
     end
   end
+
+  defp table_for(:tool), do: @tool_expectations
+  defp table_for(:composition), do: @composition_expectations ++ @agent_expectations
+  defp table_for(_kind), do: @agent_expectations
+
+  # `path_was` takes a list, and a form field is a string. One comma-separated
+  # box beats three of them, and it is the only place the two disagree.
+  defp config_value("nodes", value),
+    do: value |> to_string() |> String.split(",", trim: true) |> Enum.map(&String.trim/1)
+
+  defp config_value(_key, value), do: value
+
+  defp row_value("nodes", value) when is_list(value), do: Enum.join(value, ", ")
+  defp row_value(_key, value), do: value
 
   # An assertion the friendly rows can express comes back as a row; the rest
   # go to the advanced editor, so nothing a case already asserts is lost by
   # opening it in the form.
   defp split_assertions(assertions, kind) do
-    table = if kind == :tool, do: @tool_expectations, else: @agent_expectations
+    table = table_for(kind)
 
     Enum.reduce(assertions, {[], []}, fn assertion, {rows, rest} ->
       match =
@@ -253,7 +285,8 @@ defmodule Atelier.Web.Testing.CaseForm do
           {rows ++ [%{"kind" => value, "value" => ""}], rest}
 
         {value, _, _, _, key} ->
-          {rows ++ [%{"kind" => value, "value" => assertion["config"][key]}], rest}
+          {rows ++ [%{"kind" => value, "value" => row_value(key, assertion["config"][key])}],
+           rest}
 
         nil ->
           {rows, rest ++ [assertion]}

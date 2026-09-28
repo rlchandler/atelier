@@ -249,7 +249,7 @@ The centre of the work. Built against §The engine model, which is settled.
 | 2.9 ✅ | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
 | 2.10 ✅ | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | **Done.** No chain module, column, route or bundle section remains; the suite is green with no exclusion for chain behaviour — see below |
 | 2.11 ✅ | Composition screens, and the draft API they edit through | **Done.** Index, live arrangement, draft editor and a run node by node; the editor's four operations go through the pattern. A chain renders as it did, and a composition can be authored, edited, proposed and published from the builder |
-| 2.12 | Node-path assertion kinds | A composition can be tested for the path it took |
+| 2.12 ✅ | Node-path assertion kinds | **Done.** Five structural kinds — completed, not run, before, exact path, attempts — and three of them offered in the case form without opening the advanced builder |
 
 **Item 2.3's done-condition was amended.** It read "no `step_position` column
 remains anywhere", which cannot be true while the chain runner still writes
@@ -320,6 +320,10 @@ pattern a module rather than a module and a screen.
 
 **Risk:** highest of any phase, which is why 2.0 exists and why phase 1.5 came
 first.
+
+**Phase 2 is done.** One engine, one pattern on it, the chain vocabulary gone,
+the screens rebuilt, and the path a run took is something a case can assert.
+800 tests, no failures, and the example host runs on the engine both ways.
 
 ## Phase 3 — Split the packages (~5 work items, sessions)
 

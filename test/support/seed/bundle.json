@@ -579,35 +579,35 @@
           "config": {
             "name": "Generate Infrastructure List"
           },
-          "kind": "step_completed",
+          "kind": "node_completed",
           "tier": "structural"
         },
         {
           "config": {
             "name": "Terraform Generator"
           },
-          "kind": "step_completed",
+          "kind": "node_completed",
           "tier": "structural"
         },
         {
           "config": {
             "name": "Cost Estimator"
           },
-          "kind": "step_completed",
+          "kind": "node_completed",
           "tier": "structural"
         },
         {
           "config": {
             "name": "Run Plan"
           },
-          "kind": "step_completed",
+          "kind": "node_completed",
           "tier": "structural"
         },
         {
           "config": {
             "name": "Ensure Data Safety"
           },
-          "kind": "step_completed",
+          "kind": "node_completed",
           "tier": "structural"
         }
       ],

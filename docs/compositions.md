@@ -425,13 +425,43 @@ subject = Atelier.Subject.composition(composition)
     name: "plans a database",
     fixture_id: fixture.id,
     assertions: [
-      %{"tier" => "structural", "kind" => "step_completed", "config" => %{"name" => "Run Plan"}},
+      %{"tier" => "structural", "kind" => "node_completed", "config" => %{"name" => "Run Plan"}},
       %{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "aws_db_instance"}}
     ]
   })
 
 {:ok, test_run} = Atelier.run_suite(subject, Atelier.composition_version(composition.key))
 ```
+
+### Asserting the path
+
+A composition's answer is half of what it did; the route it took is the other
+half, and for a router or a supervisor it is the more important half. Five
+structural kinds are about the path:
+
+| Kind | Config | What it claims |
+|---|---|---|
+| `node_completed` | `name` | this node ran and finished |
+| `node_not_run` | `name` | this node never ran |
+| `node_before` | `first`, `then` | one node finished before another |
+| `path_was` | `nodes` | the exact route, in order |
+| `node_attempts_at_most` | `name`, `max` | it did not repair more than this |
+
+```elixir
+assertions: [
+  %{"tier" => "structural", "kind" => "node_before",
+    "config" => %{"first" => "Cost Estimator", "then" => "Run Plan"}},
+  %{"tier" => "structural", "kind" => "node_not_run",
+    "config" => %{"name" => "Escalate to a human"}},
+  %{"tier" => "structural", "kind" => "node_attempts_at_most",
+    "config" => %{"name" => "Terraform Generator", "max" => 1}}
+]
+```
+
+A node is named by its label, resolved through the version the run was started
+from. `node_before` is what a fan-out needs, because two branches that run at
+once have no order between them and `path_was` would be asserting a scheduling
+accident.
 
 A composition case runs the whole composition and approves its gates as it
 goes: the suite is the person who would have approved, and a suite that parked
