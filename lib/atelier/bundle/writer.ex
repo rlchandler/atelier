@@ -161,7 +161,7 @@ defmodule Atelier.Bundle.Writer do
           "key" => key,
           "name" => Map.get(definition, "name") || key,
           "description" => Map.get(definition, "description"),
-          origin_column(repo, opts) => Keyword.get(opts, :origin, "imported"),
+          "origin" => Keyword.get(opts, :origin, "imported"),
           "active_version_id" => version_id,
           "inserted_at" => now,
           "updated_at" => now
@@ -491,23 +491,6 @@ defmodule Atelier.Bundle.Writer do
   defp encode_value(_key, value), do: value
 
   defp query!(repo, sql, params), do: Ecto.Adapters.SQL.query!(repo, sql, params)
-
-  # `atelier_agents.construction_path` became `origin` at schema v24, and this
-  # writer runs on both sides of that: from a migration at v22, where the old
-  # name is the only one there, and from a running application, where the new
-  # one is. Asking the database which it has is the only answer that is right in
-  # both places — a constant would be wrong in one of them, and which one
-  # depends on nothing more meaningful than how old the database is.
-  defp origin_column(repo, opts) do
-    sql = """
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = $1 AND table_name = 'atelier_agents' AND column_name = 'origin'
-    """
-
-    schema = Keyword.get(opts, :prefix) || "public"
-
-    if query!(repo, sql, [schema]).rows == [], do: "construction_path", else: "origin"
-  end
 
   defp table(name, opts) do
     case Keyword.get(opts, :prefix) do

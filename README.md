@@ -78,7 +78,7 @@ gives you a migration to run rather than a diff to reconstruct.
 defmodule MyApp.Repo.Migrations.AddAtelier do
   use Ecto.Migration
 
-  def up, do: Atelier.migrate(to: 24)
+  def up, do: Atelier.migrate(to: 1)
   def down, do: Atelier.migrate(down_to: 0)
 end
 ```

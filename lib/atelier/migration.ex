@@ -32,7 +32,7 @@ defmodule Atelier.Migration do
   alias Atelier.Migration.ChainBuilder
 
   @initial_version 1
-  @current_version 24
+  @current_version 1
 
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
@@ -514,10 +514,7 @@ defmodule Atelier.Migration do
     # safe. `to_regclass` returns NULL instead, and `obj_description(NULL, ...)`
     # is NULL, which is exactly "no version applied yet".
     query = """
-    SELECT COALESCE(
-      obj_description(to_regclass('#{prefix}.atelier_agent_versions'), 'pg_class'),
-      obj_description(to_regclass('#{prefix}.agent_builder_agent_versions'), 'pg_class')
-    )
+    SELECT obj_description(to_regclass('#{prefix}.atelier_agent_versions'), 'pg_class')
     """
 
     case repo.query(query, [], log: false) do
@@ -529,11 +526,7 @@ defmodule Atelier.Migration do
   end
 
   defp change(from, to, direction, opts) do
-    steps =
-      case direction do
-        :up -> Enum.to_list(from..to)
-        :down -> from..to |> Enum.to_list()
-      end
+    steps = Enum.to_list(from..to)
 
     # Ecto queues a migration's DDL and runs it at the end, or at `flush/0`.
     # A version that reads or writes rows — v22 seeds the assistant through the
@@ -557,43 +550,11 @@ defmodule Atelier.Migration do
     prefix = Keyword.get(opts, :prefix, "public")
 
     if version >= @initial_version do
-      execute(
-        "COMMENT ON TABLE #{prefix}.#{versions_table(version)} IS '#{version}'",
-        ""
-      )
+      execute("COMMENT ON TABLE #{prefix}.atelier_agent_versions IS '#{version}'", "")
     end
   end
 
-  # The rename happens in version 14, so the table carrying the comment has the
-  # old name below it and the new name from it on — in both directions.
-  @rename_version 14
-  defp versions_table(version) when version >= @rename_version, do: "atelier_agent_versions"
-  defp versions_table(_version), do: "agent_builder_agent_versions"
-
   defp module_for(1), do: Atelier.Migrations.V1
-  defp module_for(2), do: Atelier.Migrations.V2
-  defp module_for(3), do: Atelier.Migrations.V3
-  defp module_for(4), do: Atelier.Migrations.V4
-  defp module_for(5), do: Atelier.Migrations.V5
-  defp module_for(6), do: Atelier.Migrations.V6
-  defp module_for(7), do: Atelier.Migrations.V7
-  defp module_for(8), do: Atelier.Migrations.V8
-  defp module_for(9), do: Atelier.Migrations.V9
-  defp module_for(10), do: Atelier.Migrations.V10
-  defp module_for(11), do: Atelier.Migrations.V11
-  defp module_for(12), do: Atelier.Migrations.V12
-  defp module_for(13), do: Atelier.Migrations.V13
-  defp module_for(14), do: Atelier.Migrations.V14
-  defp module_for(15), do: Atelier.Migrations.V15
-  defp module_for(16), do: Atelier.Migrations.V16
-  defp module_for(17), do: Atelier.Migrations.V17
-  defp module_for(18), do: Atelier.Migrations.V18
-  defp module_for(19), do: Atelier.Migrations.V19
-  defp module_for(20), do: Atelier.Migrations.V20
-  defp module_for(21), do: Atelier.Migrations.V21
-  defp module_for(22), do: Atelier.Migrations.V22
-  defp module_for(23), do: Atelier.Migrations.V23
-  defp module_for(24), do: Atelier.Migrations.V24
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,
