@@ -19,11 +19,11 @@ defmodule Atelier.Web.ScreensTest do
 
   @author Atelier.actor("ryan", permissions: [:view, :draft])
 
-  # The seed's chain names two verifications. A host implements them; the
+  # The seed's composition names two verifications. A host implements them; the
   # suite stands one in that offers the names and passes everything, so a run
-  # completes and the step dialog has something to list.
-  defmodule ChainHost do
-    @behaviour Atelier.Chains.Host
+  # completes and the node dialog has something to list.
+  defmodule EngineHost do
+    @behaviour Atelier.Engine.Host
 
     @impl true
     def verifications do
@@ -33,24 +33,24 @@ defmodule Atelier.Web.ScreensTest do
           description:
             "the HCL validates and every planned component's file was written to the run's directory"
         },
-        %{name: "plan", description: "the plan step produced a usable OpenTofu plan"}
+        %{name: "plan", description: "the plan node produced a usable OpenTofu plan"}
       ]
     end
 
     @impl true
-    def verify(_chain_run, _step, _name), do: :ok
+    def verify(_run, _node, _name, _answer), do: :ok
   end
 
-  defp with_chain_host do
-    previous = Application.get_env(:atelier, :chain_host)
+  defp with_engine_host do
+    previous = Application.get_env(:atelier, :engine_host)
 
     on_exit(fn ->
       if previous,
-        do: Application.put_env(:atelier, :chain_host, previous),
-        else: Application.delete_env(:atelier, :chain_host)
+        do: Application.put_env(:atelier, :engine_host, previous),
+        else: Application.delete_env(:atelier, :engine_host)
     end)
 
-    Application.put_env(:atelier, :chain_host, __MODULE__.ChainHost)
+    Application.put_env(:atelier, :engine_host, __MODULE__.EngineHost)
     :ok
   end
 

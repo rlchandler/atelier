@@ -248,7 +248,7 @@ The centre of the work. Built against §The engine model, which is settled.
 | 2.8 ✅ | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
 | 2.9 ✅ | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
 | 2.10 ✅ | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | **Done.** No chain module, column, route or bundle section remains; the suite is green with no exclusion for chain behaviour — see below |
-| 2.11 | Composition screens, and the draft API they edit through | A chain renders as it does today, and a composition can be drafted, proposed and published from the builder |
+| 2.11 ✅ | Composition screens, and the draft API they edit through | **Done.** Index, live arrangement, draft editor and a run node by node; the editor's four operations go through the pattern. A chain renders as it did, and a composition can be authored, edited, proposed and published from the builder |
 | 2.12 | Node-path assertion kinds | A composition can be tested for the path it took |
 
 **Item 2.3's done-condition was amended.** It read "no `step_position` column
@@ -292,11 +292,31 @@ had been:
     them and a restore lost every arrangement. Restored as a compositions
     section carrying the pattern and the topology.
 
-**Item 2.11 gained the draft API.** Nothing opens or saves a composition draft:
+**Item 2.11 gained the draft API**, which item 2.10 found missing:
 `Chains.open_draft/save_draft` went with the chain modules and the engine never
-needed them. A composition therefore cannot be proposed, which makes the change
-request path for compositions unreachable. The screens and the context
-functions they call belong in the same item.
+needed them, so a composition could not be proposed at all. `Compositions`
+now owns the lifecycle — author, open, save, discard — and the screens call it.
+
+**The editor is the pattern's, not the screen's.** `Pattern` gained three
+optional callbacks: `authored/1` turns a stored topology back into the form a
+person edits, `edit/3` applies one of four operations to it, and `settings/0`
+says what a node's form offers. The draft screen knows add, remove, move and
+settings, and nothing about any pattern's shape — which is what makes the next
+pattern a module rather than a module and a screen.
+
+**Item 2.11 found four more things**, each fixed in it:
+
+  * **`Runs.composition_runs/1` matched `subject == "chain"`**, so it returned
+    nothing at all and the traces index would have been permanently empty.
+  * **A change request's subject could not be a composition.** The schema still
+    validated `~w(agent chain)`, so every composition proposal was refused by a
+    changeset error nobody would have read as that.
+  * **A draft could be made live.** `activate/2` took any version, so a draft
+    could be published by accident and then deleted by discarding it, taking
+    what production runs with it. It refuses a draft now.
+  * **Two nodes could share an id.** The topology rules checked edges, writes
+    and reads, and not the identity everything else is keyed by — a duplicate
+    would have made the claim index refuse the second node to run.
 
 **Risk:** highest of any phase, which is why 2.0 exists and why phase 1.5 came
 first.

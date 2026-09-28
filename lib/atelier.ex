@@ -619,7 +619,7 @@ defmodule Atelier do
   @doc """
   The surfaces the library ships, by the screen they are for:
   `:draft`, `:fixture`, `:case`, `:runs`, `:trace`, `:agent`, `:index`,
-  `:contract`, `:change_request`, `:new_agent`.
+  `:contract`, `:composition`, `:change_request`, `:new_agent`.
   """
   @spec assistant_surfaces() :: %{atom() => module()}
   def assistant_surfaces do
@@ -632,6 +632,7 @@ defmodule Atelier do
       agent: Atelier.Assistant.Surfaces.Agent,
       index: Atelier.Assistant.Surfaces.Index,
       contract: Atelier.Assistant.Surfaces.Contract,
+      composition: Atelier.Assistant.Surfaces.Composition,
       change_request: Atelier.Assistant.Surfaces.ChangeRequest,
       new_agent: Atelier.Assistant.Surfaces.NewAgent
     }
@@ -1055,6 +1056,31 @@ defmodule Atelier do
 
   @doc "Make a composition version the live one."
   defdelegate activate_composition_version(composition, version), to: Compositions, as: :activate
+
+  @doc """
+  Author a composition in the builder: a row with no live version, and a
+  version 1 draft.
+
+  `attrs` carries `key`, `name`, `description`, `pattern` and `authored` — the
+  arrangement in that pattern's own form. The first publish gives it a live
+  version.
+  """
+  defdelegate author_composition(attrs, actor), to: Compositions, as: :author
+
+  @doc "A composition's open draft, or nil."
+  defdelegate composition_draft(composition), to: Compositions, as: :draft
+
+  @doc "Open a draft from a composition's live version, or return the one already open."
+  defdelegate open_composition_draft(composition, actor), to: Compositions, as: :open_draft
+
+  @doc "Replace a composition draft's arrangement, from its pattern's authored form."
+  defdelegate save_composition_draft(draft, authored, actor), to: Compositions, as: :save_draft
+
+  @doc "Discard a composition's open draft. The live version is untouched."
+  defdelegate discard_composition_draft(composition, actor), to: Compositions, as: :discard_draft
+
+  @doc "A composition version's arrangement, in its pattern's authored form."
+  defdelegate composition_authored(version), to: Compositions, as: :authored
 
   @doc "Every pattern this build can run."
   defdelegate patterns(), to: Patterns, as: :names

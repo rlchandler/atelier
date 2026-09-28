@@ -122,7 +122,29 @@ defmodule Atelier.Compositions.Topology do
   """
   @spec problems(map(), [String.t()]) :: [String.t()]
   def problems(topology, supplied \\ []) do
-    dangling_edges(topology) ++ write_conflicts(topology) ++ unfed_reads(topology, supplied)
+    node_ids(topology) ++
+      dangling_edges(topology) ++ write_conflicts(topology) ++ unfed_reads(topology, supplied)
+  end
+
+  # An id is what a run row, a trace, a claim and an assertion all refer to.
+  # Two nodes sharing one, or a node with none, makes every one of those
+  # ambiguous — and the claim index would refuse the second node to run.
+  defp node_ids(topology) do
+    ids = Enum.map(nodes(topology), & &1["id"])
+
+    missing =
+      for node <- nodes(topology),
+          not is_binary(node["id"]),
+          do: "#{label(node)} has no node id"
+
+    duplicated =
+      ids
+      |> Enum.filter(&is_binary/1)
+      |> Enum.frequencies()
+      |> Enum.filter(fn {_id, count} -> count > 1 end)
+      |> Enum.map(fn {id, count} -> "#{count} nodes share the id #{inspect(id)}" end)
+
+    missing ++ duplicated
   end
 
   defp dangling_edges(topology) do
@@ -151,11 +173,21 @@ defmodule Atelier.Compositions.Topology do
     supplied = MapSet.new(supplied)
 
     for node <- nodes(topology),
-        key <- List.wrap(node["reads"]),
+        key <- read_keys(node),
         not MapSet.member?(supplied, key),
         not written_upstream?(topology, node["id"], key),
         do: "#{label(node)} reads #{inspect(key)}, which nothing before it writes"
   end
+
+  @doc """
+  The specific keys a node reads, or none when it reads whatever there is.
+
+  `"accumulate"` and a missing `reads` both mean the whole state, which is
+  always fed by definition — there is no key to go looking for.
+  """
+  @spec read_keys(map()) :: [String.t()]
+  def read_keys(%{"reads" => keys}) when is_list(keys), do: keys
+  def read_keys(_node), do: []
 
   defp written_upstream?(topology, id, key) do
     Enum.any?(nodes(topology), fn other ->

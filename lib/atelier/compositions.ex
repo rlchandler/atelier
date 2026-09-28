@@ -15,6 +15,7 @@ defmodule Atelier.Compositions do
 
   import Ecto.Query
 
+  alias Atelier.Actor
   alias Atelier.Definition
   alias Atelier.Config
   alias Atelier.Patterns
@@ -115,13 +116,19 @@ defmodule Atelier.Compositions do
     end
   end
 
-  @doc "Make `version` the live one."
+  @doc """
+  Make `version` the live one.
+
+  A draft is refused. Live means frozen, and a live version somebody is still
+  editing would make "what is production running" a question with no answer —
+  and discarding that draft would delete what production runs.
+  """
   @spec activate(Composition.t(), CompositionVersion.t()) ::
           {:ok, Composition.t()} | {:error, term()}
+  def activate(%Composition{}, %CompositionVersion{status: "draft"}), do: {:error, :is_a_draft}
+
   def activate(%Composition{} = composition, %CompositionVersion{} = version) do
-    composition
-    |> Composition.changeset(%{active_version_id: version.id})
-    |> repo().update()
+    save(composition, %{active_version_id: version.id})
   end
 
   @doc """
@@ -154,6 +161,194 @@ defmodule Atelier.Compositions do
       true -> ["#{added} node(s) added, #{removed} removed"]
     end
   end
+
+  @doc """
+  Author a composition in the builder: a row with no live version, and a
+  version 1 draft.
+
+  The first publish is what gives it a live version; until then production does
+  not run it. `authored` is the pattern's own form — for a chain, the list of
+  steps.
+  """
+  @spec author(map(), Actor.t()) ::
+          {:ok, Composition.t(), CompositionVersion.t()} | {:error, term()}
+  def author(attrs, %Actor{} = actor) do
+    attrs = Map.new(attrs, fn {k, v} -> {to_string(k), v} end)
+    key = attrs["key"] |> to_string() |> String.trim()
+    authored = attrs["authored"] || []
+
+    cond do
+      not Actor.can?(actor, :draft) ->
+        {:error, :forbidden}
+
+      not Atelier.Definitions.valid_key?(key) ->
+        {:error, {:invalid_key, key}}
+
+      get(key) ->
+        {:error, {:exists, key}}
+
+      authored == [] ->
+        {:error, :nothing_authored}
+
+      true ->
+        do_author(key, attrs, authored, actor)
+    end
+  end
+
+  defp do_author(key, attrs, authored, actor) do
+    Atelier.Actors.remember(actor)
+
+    result =
+      create(key, attrs["pattern"] || "chain", authored,
+        name: blank_to_nil(attrs["name"]) || key,
+        description: blank_to_nil(attrs["description"]),
+        supplied: attrs["supplied"] || ["messages"],
+        status: "draft",
+        changelog: "Authored in the builder"
+      )
+
+    with {:ok, composition, draft} <- result,
+         {:ok, composition} <- save(composition, %{draft_version_id: draft.id}) do
+      {:ok, composition, draft}
+    end
+  end
+
+  @doc """
+  Open a draft from the live version, or return the one already open.
+
+  A node that follows live keeps following live; a pinned one keeps its pin.
+  Nothing is re-pinned by the act of opening a draft — the point of a draft is
+  to change one thing, and a silent re-pin of everything else is not that.
+  """
+  @spec open_draft(Composition.t(), Actor.t()) ::
+          {:ok, CompositionVersion.t()} | {:error, term()}
+  def open_draft(%Composition{} = composition, %Actor{} = actor) do
+    cond do
+      not Actor.can?(actor, :draft) -> {:error, :forbidden}
+      existing = draft(composition) -> {:ok, existing}
+      is_nil(composition.active_version_id) -> {:error, :no_active_version}
+      true -> do_open_draft(composition, actor)
+    end
+  end
+
+  defp do_open_draft(composition, actor) do
+    Atelier.Actors.remember(actor)
+    live = repo().get(CompositionVersion, composition.active_version_id)
+
+    with {:ok, draft} <-
+           create_version(composition, live.topology,
+             status: "draft",
+             supplied: live.supplied,
+             changelog: "Draft from v#{live.version}"
+           ),
+         {:ok, _} <- save(composition, %{draft_version_id: draft.id}) do
+      {:ok, draft}
+    end
+  end
+
+  @doc """
+  Replace a draft's arrangement, from the pattern's authored form.
+
+  Only a draft: a published version is frozen, and editing one in place is how
+  "what did we ship" stops having an answer. The pattern normalises what it is
+  handed, so the ids, the reads and the writes are recomputed from the order a
+  person just changed.
+  """
+  @spec save_draft(CompositionVersion.t(), term(), Actor.t()) ::
+          {:ok, CompositionVersion.t()} | {:error, term()}
+  def save_draft(%CompositionVersion{status: "draft"} = draft, authored, %Actor{} = actor) do
+    with true <- Actor.can?(actor, :draft) or {:error, :forbidden},
+         {:ok, module} <- pattern(draft.pattern),
+         {:ok, topology} <- module.normalise(authored),
+         [] <- Patterns.problems(draft.pattern, topology, draft.supplied) do
+      draft
+      |> CompositionVersion.changeset(%{
+        topology: pin_nodes(topology),
+        content_hash: Definition.content_hash(topology)
+      })
+      |> repo().update()
+    else
+      {:error, reason} -> {:error, reason}
+      problems when is_list(problems) -> {:error, {:illegal_topology, problems}}
+    end
+  end
+
+  def save_draft(%CompositionVersion{status: status}, _authored, %Actor{}),
+    do: {:error, {:not_a_draft, status}}
+
+  @doc """
+  Discard the open draft. The live version is untouched.
+
+  Refused while a change request proposes this draft, for the same reason an
+  agent's is: the request's candidate is this version row, and deleting it
+  leaves a request that can never publish and cannot say why.
+  """
+  @spec discard_draft(Composition.t(), Actor.t()) :: {:ok, Composition.t()} | {:error, term()}
+  def discard_draft(%Composition{} = composition, %Actor{} = actor) do
+    cond do
+      not Actor.can?(actor, :draft) ->
+        {:error, :forbidden}
+
+      is_nil(composition.draft_version_id) ->
+        {:ok, composition}
+
+      request = Atelier.ChangeRequests.open_for_version(composition.draft_version_id) ->
+        {:error, {:proposed, request.id}}
+
+      true ->
+        id = composition.draft_version_id
+        repo().delete_all(from(v in CompositionVersion, where: v.id == ^id))
+        save(composition, %{draft_version_id: nil})
+    end
+  end
+
+  @doc """
+  A version's arrangement in its pattern's authored form, for an editor.
+
+  Empty for a pattern that has no editor, which is how a screen knows to show
+  the topology rather than a form.
+  """
+  @spec authored(CompositionVersion.t()) :: term()
+  def authored(%CompositionVersion{} = version) do
+    module = Patterns.get(version.pattern)
+
+    if module && function_exported?(module, :authored, 1),
+      do: module.authored(version.topology),
+      else: []
+  end
+
+  @doc "Apply one editor operation to an authored form, through its pattern."
+  @spec edit(String.t(), term(), atom(), map()) :: term()
+  def edit(pattern_name, authored, operation, params) do
+    module = Patterns.get(pattern_name)
+
+    if module && function_exported?(module, :edit, 3),
+      do: module.edit(authored, operation, params),
+      else: authored
+  end
+
+  @doc "The settings a node's form offers under `pattern_name`."
+  @spec settings(String.t()) :: [map()]
+  def settings(pattern_name) do
+    module = Patterns.get(pattern_name)
+
+    if module && function_exported?(module, :settings, 0), do: module.settings(), else: []
+  end
+
+  defp save(%Composition{} = composition, attrs) do
+    composition |> Composition.changeset(attrs) |> repo().update()
+  end
+
+  defp blank_to_nil(nil), do: nil
+
+  defp blank_to_nil(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp blank_to_nil(value), do: value
 
   @doc "A composition's open draft version, or nil."
   @spec draft(Composition.t()) :: CompositionVersion.t() | nil

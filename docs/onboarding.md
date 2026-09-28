@@ -107,7 +107,8 @@ version. A chain is the arrangement that is a line.
 | `Atelier.Compositions.Topology` | Nodes and edges, and the three rules a legal arrangement obeys. |
 | `Atelier.Patterns` | The registry of patterns, and validation through the one a composition names. |
 | `Atelier.Patterns.Pattern` **public** | The behaviour a pattern implements: normalise, validate, diff, events. |
-| `Atelier.Patterns.Chain` | The first pattern: agents in a line. |
+| `Atelier.Patterns.Chain` | The first pattern: agents in a line, and the editor operations that change one. |
+| `Atelier.Patterns.Chain.Steps` | Editing a chain's step list, as pure functions. Easiest module in the stack to read. |
 | `Atelier.Engine` | Runs a composition: ready set, claim, execute, merge. One engine for every pattern. |
 | `Atelier.Engine.Node` | Runs **one node**: resolve, build the input, execute, verify. |
 | `Atelier.Engine.State` | The run's shared map, and the reads/writes rules about who may change it. |
@@ -238,9 +239,10 @@ All under `lib/atelier/web/`. Mounted by the host through `Atelier.Router`; the
 host owns authentication and supplies the actor via `conn.assigns[:atelier_actor]`.
 
 **Screens** (`web/live/`): `AgentIndexLive`, `AgentNewLive`, `AgentShowLive`,
-`VersionShowLive`, `DraftEditLive`, `ChangeRequestLive`, `TestingLive`,
-`ToolCatalogLive`, `TraceIndexLive`, `TraceShowLive`, `TransferLive`. The
-composition screens are being rebuilt on the engine and are not here yet.
+`VersionShowLive`, `DraftEditLive`, `ChangeRequestLive`, `CompositionIndexLive`,
+`CompositionShowLive`, `CompositionDraftLive`, `CompositionTracesLive`,
+`TestingLive`, `ToolCatalogLive`, `TraceIndexLive`, `TraceShowLive`,
+`TransferLive`.
 
 **Controllers**: `BundleController` (downloads), `TransferController` (the
 serving half of transfer), `MCPController` (the catalog to MCP clients),
@@ -248,7 +250,7 @@ serving half of transfer), `MCPController` (the catalog to MCP clients),
 as markdown).
 
 **Shared view code**: `Layouts` (chrome + the stylesheet), `Paths` (link
-building from the mount prefix), `Definitions.Show`, `Tools.Show`,
+building from the mount prefix), `Compositions.View`, `Definitions.Show`, `Tools.Show`,
 `Traces.Show`, `Files`, and `web/testing/*` (`CaseForm`, `FixtureForm`,
 `Messages`, `RunModal`, `RunsView`, `Stubs`, `Targets`).
 
@@ -271,7 +273,7 @@ on it.
 |---|---|
 | `Atelier.Assistant` | The session, the turn loop, the PubSub streaming. |
 | `Atelier.Assistant.Surface` **public** | The behaviour: what the assistant can see and do on one screen. |
-| `Atelier.Assistant.Surfaces.*` | One implementation per screen (`Index`, `Agent`, `Draft`, `ChangeRequest`, `Case`, `Fixture`, `Contract`, `Runs`, `Trace`, `NewAgent`). |
+| `Atelier.Assistant.Surfaces.*` | One implementation per screen (`Index`, `Agent`, `Draft`, `Composition`, `ChangeRequest`, `Case`, `Fixture`, `Contract`, `Runs`, `Trace`, `NewAgent`). |
 | `Atelier.Assistant.Context` | The page as text the model can read, within a token budget. |
 | `Atelier.Assistant.Tools` | A surface's tool specs as functions the runtime can hand to the model. |
 | `Atelier.Assistant.Baseline` | The assistant's own definition as shipped, before a host edits it. |

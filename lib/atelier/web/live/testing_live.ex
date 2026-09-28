@@ -759,7 +759,7 @@ defmodule Atelier.Web.TestingLive do
         runs_href={path(assigns, ["runs"])}
         new_fixture_href={path(assigns, ["fixtures", "new"])}
       />
-      <RunsView.transcript_modal :if={@transcript} run={@transcript} steps={step_runs(@transcript)} file={@file} />
+      <RunsView.transcript_modal :if={@transcript} run={@transcript} nodes={node_runs(@transcript)} file={@file} />
     </.shell>
     """
   end
@@ -782,10 +782,13 @@ defmodule Atelier.Web.TestingLive do
   defp root_path(prefix, :tool), do: Paths.tools(prefix)
   defp root_path(prefix, :composition), do: Paths.compositions(prefix)
 
-  defp step_runs(%{subject: "composition"} = run),
-    do: Runs.children(run) |> Enum.sort_by(& &1.iteration)
+  # In the order the engine recorded them, which is the order they ran — a
+  # fan-out has no other order, and `seq` is the one thing that says which
+  # finished first.
+  defp node_runs(%{subject: "composition"} = run),
+    do: Runs.children(run) |> Enum.sort_by(& &1.seq)
 
-  defp step_runs(_run), do: []
+  defp node_runs(_run), do: []
 
   ## Fixtures screen
 

@@ -50,5 +50,36 @@ defmodule Atelier.Patterns.Pattern do
   @doc "Events this pattern emits beyond the engine's own, for a driver to handle."
   @callback events() :: [atom()]
 
-  @optional_callbacks diff: 2, events: 0
+  @doc """
+  A stored topology, back in the authored form. The inverse of `normalise/1`.
+
+  What the editor reads. A pattern that does not implement it has no editor,
+  and its compositions are read-only in the builder — which is the honest
+  answer for a pattern nobody has written a screen for yet.
+  """
+  @callback authored(map()) :: authored()
+
+  @doc """
+  Apply one change to the authored form.
+
+  The four the draft screen knows are `:add` (`agent_key`, `label`),
+  `:remove` (`position`), `:move` (`position`, `direction`) and `:settings`
+  (`position`, plus the form's own fields). A pattern answers the ones that
+  mean something for its shape and returns the authored form unchanged for the
+  rest, because a screen offering an operation a pattern ignores is better than
+  a screen that crashes on one.
+  """
+  @callback edit(authored(), operation :: atom(), params :: map()) :: authored()
+
+  @doc """
+  The settings a node's form offers, in order.
+
+  Each is `%{key:, label:, type:, options:, hint:}` — `type` is `:text`,
+  `:select` or `:number`, and `options` is a list of `{value, label}` for a
+  select. The screen renders what it is given, so a pattern with a setting of
+  its own does not need a screen of its own.
+  """
+  @callback settings() :: [map()]
+
+  @optional_callbacks diff: 2, events: 0, authored: 1, edit: 3, settings: 0
 end

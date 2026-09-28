@@ -196,7 +196,7 @@ defmodule Atelier.Web.Testing.RunsView do
   which is all the runs table has room to show.
   """
   attr(:run, :map, required: true)
-  attr(:steps, :list, default: [], doc: "a composition run's step runs, when it has them")
+  attr(:nodes, :list, default: [], doc: "a composition run's node runs, when it has them")
   attr(:file, :map, default: nil, doc: "a written file being read, over the transcript")
 
   def transcript_modal(assigns) do
@@ -223,14 +223,19 @@ defmodule Atelier.Web.Testing.RunsView do
         <dd :if={@run.error} class="ab-mono">{@run.error}</dd>
       </dl>
 
-      <%= if @steps != [] do %>
-        <div :for={step <- @steps} class="ab-var">
+      <%= if @nodes != [] do %>
+        <div :for={node <- @nodes} class="ab-var">
           <div class="ab-item-head">
-            <span class="ab-facet-label">Step {step.iteration}</span>
-            <strong>{step.label}</strong>
-            <span class={"ab-pill #{if step.status == "completed", do: "ok", else: "err"}"}>{step.status}</span>
+            <span class="ab-facet-label">{node.node_label || node.node_id}</span>
+            <strong>{node.label}</strong>
+            <span :if={node.iteration && node.iteration > 1} class="ab-pill warn">
+              attempt {node.iteration}
+            </span>
+            <span class={"ab-pill #{if node.status == "completed", do: "ok", else: "err"}"}>
+              {node.status}
+            </span>
           </div>
-          <.turns run={step} />
+          <.turns run={node} />
         </div>
       <% else %>
         <.turns run={@run} />

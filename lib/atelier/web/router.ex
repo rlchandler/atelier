@@ -71,11 +71,6 @@ defmodule Atelier.Web.Router do
           live("/", Atelier.Web.AgentIndexLive, :index)
           # Before `/:agent_key`, which would otherwise claim it.
           live("/new", Atelier.Web.AgentNewLive, :new)
-          # The composition index, draft and trace screens are item 2.11. The
-          # chain screens they replace were deleted with the chain runner in
-          # 2.10, so the builder has no composition editor until then — by
-          # design rather than by accident. The routes below are the ones that
-          # do not need one: change requests and testing.
           live("/tools", Atelier.Web.ToolCatalogLive, :index)
           live("/tools/new", Atelier.Web.ToolCatalogLive, :new)
           live("/tools/:tool_name", Atelier.Web.ToolCatalogLive, :show)
@@ -88,9 +83,28 @@ defmodule Atelier.Web.Router do
           live("/traces", Atelier.Web.TraceIndexLive, :index)
           live("/traces/:id", Atelier.Web.TraceShowLive, :show)
 
+          live("/compositions", Atelier.Web.CompositionIndexLive, :index)
+
           # Before `/compositions/:composition_key`, which would otherwise
-          # claim it. A composition ships the way an agent does: through a
-          # change request.
+          # claim any of them.
+          live("/compositions/traces", Atelier.Web.CompositionTracesLive, :index)
+
+          live(
+            "/compositions/:composition_key/traces",
+            Atelier.Web.CompositionTracesLive,
+            :composition
+          )
+
+          live(
+            "/compositions/:composition_key/traces/:run_id",
+            Atelier.Web.CompositionTracesLive,
+            :run
+          )
+
+          # The draft, on its own screen, the way an agent's is.
+          live("/compositions/:composition_key/draft", Atelier.Web.CompositionDraftLive, :draft)
+
+          # A composition ships the way an agent does: through a change request.
           live(
             "/compositions/:composition_key/changes",
             Atelier.Web.ChangeRequestLive,
@@ -118,6 +132,10 @@ defmodule Atelier.Web.Router do
             live("#{base}/cases/:id/edit", Atelier.Web.TestingLive, :edit_case)
             live("#{base}/runs", Atelier.Web.TestingLive, :runs)
           end
+
+          # After the fixed segments above, and before `/:agent_key`, which
+          # would otherwise claim "compositions".
+          live("/compositions/:composition_key", Atelier.Web.CompositionShowLive, :show)
 
           live("/:agent_key", Atelier.Web.AgentShowLive, :show)
           live("/:agent_key/versions", Atelier.Web.AgentShowLive, :versions)

@@ -352,9 +352,37 @@ agent's prompt takes. Nothing publishes directly: a draft version, a change
 request, an approval that is not yours, then publish.
 
 ```elixir
+# authored in the builder: no live version, and a version 1 draft
+{:ok, composition, draft} =
+  Atelier.author_composition(
+    %{key: "release_notes", pattern: "chain",
+      authored: [%{"agent_key" => "conversation", "label" => "Summarise"}]},
+    actor
+  )
+
+# or a draft from what is live
+{:ok, draft} = Atelier.open_composition_draft(composition, actor)
+
+# edit the authored form through the pattern, which is what the draft screen does
+authored = Atelier.composition_authored(draft)
+edited = Atelier.Compositions.edit("chain", authored, :move, %{"position" => 2, "direction" => :up})
+{:ok, draft} = Atelier.save_composition_draft(draft, edited, actor)
+
+# then the gate everything goes through
 {:ok, request} = Atelier.propose(composition, actor, %{title: "Approve before planning"})
 {:ok, request} = Atelier.approve(request, someone_else)
 {:ok, request} = Atelier.publish(request, actor)
+```
+
+The four operations a draft screen knows are `:add`, `:remove`, `:move` and
+`:settings`, and the pattern decides what each one means for its shape. A
+reordered chain keeps every node's id, so the run records, traces and
+assertions written against a node survive being moved.
+
+A draft can be discarded while nothing proposes it:
+
+```elixir
+{:ok, composition} = Atelier.discard_composition_draft(composition, actor)
 ```
 
 Reviewing the change reads as words rather than as two topologies, because the

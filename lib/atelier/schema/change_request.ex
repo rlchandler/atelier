@@ -1,13 +1,13 @@
 defmodule Atelier.Schema.ChangeRequest do
   @moduledoc """
-  A proposal to move an agent, or a chain, from its live version to a candidate.
+  A proposal to move an agent, or a composition, from its live version to a candidate.
 
   The in-app pull request, and the only route to production. `status` is a
   summary of the event trail rather than the trail itself — the events are what
   actually happened, and this is the convenience index over them.
 
   `subject` says which kind of thing is proposed: an agent's request names
-  the agent and two of its versions; a chain's names the chain and two chain
+  the agent and two of its versions; a composition's names it and two of its
   versions. Everything else about a request — who opened it, who approved
   what hash, what blocks it — is the same for both, which is the point of
   one table.
@@ -76,7 +76,7 @@ defmodule Atelier.Schema.ChangeRequest do
     |> cast(attrs, @castable)
     |> validate_required([:subject, :title, :candidate_version_id, :author_id, :status])
     |> validate_inclusion(:status, @statuses)
-    |> validate_inclusion(:subject, ~w(agent chain))
+    |> validate_inclusion(:subject, ~w(agent composition))
     |> validate_owner()
   end
 
@@ -94,7 +94,7 @@ defmodule Atelier.Schema.ChangeRequest do
 
   def subject(%__MODULE__{agent_id: id}), do: Atelier.Subject.agent(id)
 
-  @doc "Whether this request proposes a chain."
+  @doc "Whether this request proposes a composition."
   @spec composition?(t()) :: boolean()
   def composition?(%__MODULE__{subject: "composition"}), do: true
   def composition?(_change_request), do: false

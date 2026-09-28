@@ -21,11 +21,24 @@ defmodule Atelier.Patterns.Chain do
   `normalise/1` assigns each step a node id, gives it `reads` and `writes`
   derived from its position, and joins them with edges. The author never names
   a node id or an edge; a chain is a line and the line is implied by the order.
+
+  A step that already carries an id keeps it, which is what lets the editor
+  reorder a chain without every node losing its history. Everything positional
+  — the reads, the writes, the edges — is recomputed, because a step moved up
+  has to read what is now before it.
+
+  ## Editing
+
+  `authored/1` turns a stored topology back into that list, and `edit/3`
+  applies one change to it: `:add`, `:remove`, `:move`, `:settings`. The draft
+  screen knows those four names and nothing about chains, which is how another
+  pattern gets an editor without the screen learning its shape.
   """
 
   @behaviour Atelier.Patterns.Pattern
 
   alias Atelier.Compositions.Topology
+  alias Atelier.Patterns.Chain.Steps
 
   @impl true
   def name, do: "chain"
@@ -43,13 +56,13 @@ defmodule Atelier.Patterns.Chain do
       |> Enum.with_index()
       |> Enum.map(fn {step, index} ->
         step = stringify(step)
-        previous = if index == 0, do: [], else: [output_key(index - 1)]
 
         step
         |> Map.put_new("id", Topology.node_id())
         |> Map.put_new("label", step["name"] || step["agent_key"] || "Step #{index + 1}")
-        |> Map.put_new("reads", previous)
-        |> Map.put_new("writes", [output_key(index)])
+        |> Map.delete("name")
+        |> Map.put("reads", reads(step, index))
+        |> Map.put("writes", [output_key(index)])
       end)
 
     edges =
@@ -83,6 +96,56 @@ defmodule Atelier.Patterns.Chain do
   end
 
   @impl true
+  def authored(topology) do
+    Enum.map(Topology.nodes(topology), &Map.drop(&1, ["reads", "writes"]))
+  end
+
+  @impl true
+  def edit(steps, :add, %{"agent_key" => key} = params),
+    do: Steps.add(steps, key, params["label"])
+
+  def edit(steps, :remove, %{"position" => position}),
+    do: Steps.remove(steps, position)
+
+  def edit(steps, :move, %{"position" => position, "direction" => direction}),
+    do: Steps.move(steps, position, direction)
+
+  def edit(steps, :settings, %{"position" => position} = params),
+    do: Steps.put_settings(steps, position, params)
+
+  def edit(steps, _operation, _params), do: steps
+
+  @impl true
+  def settings do
+    [
+      %{
+        key: "pin",
+        label: "Agent version",
+        type: :text,
+        hint: "A version number, or \"live\" to follow the agent's live version"
+      },
+      %{
+        key: "handoff",
+        label: "Hand-off",
+        type: :select,
+        options: [
+          {"accumulate", "Everything written so far"},
+          {"last_message", "Only the step before"}
+        ]
+      },
+      %{
+        key: "gate",
+        label: "Gate",
+        type: :select,
+        options: [{"", "None"}, {"approval", "Wait for an approval"}]
+      },
+      %{key: "verify", label: "Verify", type: :text, hint: "A check the host implements"},
+      %{key: "repair_max", label: "Repair attempts", type: :number},
+      %{key: "context", label: "Context variables", type: :text, hint: "Comma separated"}
+    ]
+  end
+
+  @impl true
   def diff(before, now) do
     was = Enum.map(Topology.nodes(before), &label/1)
     is = Enum.map(Topology.nodes(now), &label/1)
@@ -105,6 +168,15 @@ defmodule Atelier.Patterns.Chain do
       many -> ["a chain has one first step; this has #{length(many)}"]
     end
   end
+
+  # What a step is handed. The default is everything written so far, which is
+  # what a chain step has always been given; `last_message` narrows it to the
+  # step immediately before. Derived from the position rather than authored,
+  # because in a line the position *is* the hand-off — a step moved up has to
+  # read what is now before it, not what used to be.
+  defp reads(_step, 0), do: []
+  defp reads(%{"handoff" => "last_message"}, index), do: [output_key(index - 1)]
+  defp reads(_step, _index), do: "accumulate"
 
   defp output_key(index), do: "step_#{index + 1}"
 
