@@ -789,6 +789,17 @@ defmodule Atelier.Migrations.V1 do
       )
     )
 
+    # A node's run row is its claim. Two drivers, or two tasks in one fan-out,
+    # race to insert it and exactly one wins; the loser reads the violation and
+    # knows somebody else has the node. Atomic without a lock, and it leaves
+    # the evidence behind — the run that claimed it is the run that happened.
+    create(
+      unique_index(:atelier_runs, [:parent_run_id, :node_id, :iteration],
+        prefix: prefix,
+        where: "parent_run_id IS NOT NULL AND node_id IS NOT NULL"
+      )
+    )
+
     # The declared correlation fields that asked to be indexed.
     for field <- Correlation.fields(), field.index do
       opts = if is_list(field.index), do: field.index, else: []

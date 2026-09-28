@@ -1,0 +1,137 @@
+defmodule Atelier.Engine.Node do
+  @moduledoc """
+  Running one node: resolve its agent, build its input, execute, verify, repair.
+
+  Everything here is per node and pattern-agnostic. Which node runs next is the
+  engine's question and the topology's answer; this module only knows how to
+  run the one it was handed.
+
+  The host is consulted three times — for the node's context, for the agent
+  options, and for a verification the node names — through
+  `Atelier.Engine.Host`. All three are optional, and a composition with no host
+  runs fine without them.
+
+  Internal. The public API is `Atelier`.
+  """
+
+  alias Atelier.Engine.Host
+  alias Atelier.Resolver
+  alias Atelier.Runs
+  alias Atelier.Schema.Run
+  alias Atelier.Subject
+
+  @doc """
+  Run `node` and return what it produced, as a map keyed by what it writes.
+
+  A node that writes one key gets the answer text under it. A node that writes
+  several is expected to produce a map itself, which is how a planner emits
+  more than one thing.
+  """
+  @spec run(Run.t(), map(), Run.t(), map(), keyword()) :: {:ok, map()} | {:error, term()}
+  def run(composition_run, node, claim_run, inputs, opts \\ []) do
+    with {:ok, definition} <- resolve(node),
+         {:ok, answer} <- execute(composition_run, node, claim_run, definition, inputs, opts),
+         :ok <- verify(composition_run, node, answer) do
+      {:ok, produced(node, answer)}
+    end
+  end
+
+  # `Resolver.resolve/2` answers with a definition or raises; a node that pins a
+  # version asks for that one, and a node that does not follows live.
+  defp resolve(node) do
+    opts = if version = node["agent_version"], do: [version: version], else: []
+
+    case Resolver.resolve(node["agent_key"], opts) do
+      %Atelier.Definition{} = definition -> {:ok, definition}
+      other -> {:error, "cannot resolve #{node["agent_key"]}: #{inspect(other)}"}
+    end
+  rescue
+    error -> {:error, "cannot resolve #{node["agent_key"]}: #{Exception.message(error)}"}
+  end
+
+  defp execute(composition_run, node, claim_run, definition, inputs, opts) do
+    mode = String.to_existing_atom(composition_run.execution["mode"] || "replay")
+
+    run_opts =
+      [
+        mode: mode,
+        tool_stubs: composition_run.execution["tool_stubs"] || %{},
+        parent_run_id: composition_run.id,
+        composition_run_id: composition_run.id,
+        node_id: node["id"],
+        node_label: node["label"],
+        iteration: claim_run.iteration,
+        actor: Keyword.get(opts, :actor),
+        trusted: composition_run.execution["trusted"] == true,
+        run_id: claim_run.id
+      ]
+      |> Keyword.merge(host_opts(composition_run, node, mode))
+
+    input = %{
+      "messages" => messages(node, inputs),
+      "context" => Map.merge(inputs, Host.node_context(composition_run, node))
+    }
+
+    case Runs.run(Subject.of(composition_run), definition, input, run_opts) do
+      {:ok, %Run{status: "completed"} = run} -> {:ok, answer_of(run)}
+      {:ok, %Run{} = run} -> {:error, run.error || run.status}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # What the node is asked. A node that reads nothing is handed the run's
+  # original messages; a node that reads something is handed it as text, which
+  # is the hand-off a chain step has always had.
+  defp messages(node, inputs) do
+    case Map.get(inputs, "messages") do
+      messages when is_list(messages) and messages != [] ->
+        messages
+
+      _ ->
+        [%{"role" => "user", "content" => rendered(node, inputs)}]
+    end
+  end
+
+  defp rendered(node, inputs) do
+    body =
+      inputs
+      |> Map.drop(["messages"])
+      |> Enum.map_join("\n\n", fn {key, value} -> "# #{key}\n#{to_text(value)}" end)
+
+    case node["prompt"] do
+      nil -> body
+      extra -> body <> "\n\n" <> extra
+    end
+  end
+
+  defp verify(composition_run, node, answer) do
+    case node["verify"] do
+      nil -> :ok
+      name -> Host.verify(composition_run, node, name, answer)
+    end
+  end
+
+  # One declared write takes the answer; several means the node produced a map
+  # of its own, which is how a planner emits more than one thing at a time.
+  defp produced(node, answer) do
+    case List.wrap(node["writes"]) do
+      [] -> %{}
+      [key] -> %{key => answer}
+      keys when is_map(answer) -> Map.take(answer, keys)
+      keys -> Map.new(keys, &{&1, answer})
+    end
+  end
+
+  defp answer_of(%Run{response: %{"content" => content}}) when not is_nil(content), do: content
+  defp answer_of(%Run{response: %{"text" => text}}) when not is_nil(text), do: text
+  defp answer_of(%Run{response: response}) when is_map(response), do: response
+  defp answer_of(_run), do: ""
+
+  defp host_opts(composition_run, node, mode) do
+    opts = Host.build_opts(composition_run, node)
+    if mode == :integration, do: opts, else: Keyword.delete(opts, :tools)
+  end
+
+  defp to_text(value) when is_binary(value), do: value
+  defp to_text(value), do: inspect(value)
+end

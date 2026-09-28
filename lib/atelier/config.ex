@@ -126,6 +126,16 @@ defmodule Atelier.Config do
   def chain_host, do: Application.get_env(:atelier, :chain_host)
 
   @doc """
+  The host's `Atelier.Engine.Host` implementation, or nil.
+
+  Falls back to `:chain_host` while both exist, so a host that configured one
+  for chains keeps working through the engine change without editing config.
+  """
+  @spec engine_host() :: module() | nil
+  def engine_host,
+    do: Application.get_env(:atelier, :engine_host) || Application.get_env(:atelier, :chain_host)
+
+  @doc """
   Whether this node may spend on a provider for a run that is not the host's own.
 
       config :atelier, spend: {MyApp.Switches, :replay_enabled?, []}

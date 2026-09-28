@@ -34,7 +34,7 @@ defmodule Atelier.Schema.Run do
   # `gated` is a chain run parked at its approval step.
   @statuses ~w(pending running completed error interrupted gated)
 
-  @target_kinds ~w(draft version working contract chain_version captured)
+  @target_kinds ~w(draft version working contract chain_version composition_version captured)
 
   schema "atelier_runs" do
     field(:subject, :string, default: "agent")
@@ -122,6 +122,9 @@ defmodule Atelier.Schema.Run do
     |> unique_constraint([:tool_name, :seq])
     |> unique_constraint([:chain_id, :seq])
     |> unique_constraint([:composition_id, :seq])
+    # The engine's claim: one row per node per visit, so two callers racing for
+    # a node resolve into one winner and one `:taken`.
+    |> unique_constraint([:parent_run_id, :node_id, :iteration])
   end
 
   defp validate_subject(changeset) do

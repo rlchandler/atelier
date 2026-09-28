@@ -158,7 +158,7 @@ defmodule Atelier.Runs do
 
     # The id is decided here rather than by the insert, so the trace the
     # runtime captures can name the run that produced it.
-    run_id = Ecto.UUID.generate()
+    run_id = Keyword.get(opts, :run_id) || Ecto.UUID.generate()
     opts = Keyword.put(opts, :step_run_id, run_id)
 
     base =
@@ -499,9 +499,20 @@ defmodule Atelier.Runs do
   # Insert a run row directly. For the tool and chain runners, which produce a
   # result without going through a chat model.
   def insert(attrs) do
-    %Run{id: attrs[:id]}
-    |> Run.changeset(Map.delete(attrs, :id))
-    |> repo().insert()
+    case attrs[:id] && repo().get(Run, attrs[:id]) do
+      nil ->
+        %Run{id: attrs[:id]}
+        |> Run.changeset(Map.delete(attrs, :id))
+        |> repo().insert()
+
+      # The engine claims a node by inserting its run row, then runs it. That
+      # row *is* the node's run, so this records into it rather than leaving a
+      # claim and a result side by side pretending to be two things.
+      existing ->
+        existing
+        |> Run.changeset(Map.drop(attrs, [:id, :seq]))
+        |> repo().update()
+    end
   end
 
   @doc false
