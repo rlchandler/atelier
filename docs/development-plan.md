@@ -18,7 +18,11 @@ them. Revisiting one means revisiting the phases that depend on it.
 | Naming | **Composition and Pattern only.** Run, Review, Agent, Tool, Version stay literal. | Both new words are already atelier terms, so no glossary is needed. |
 | `Definition.middleware` | **Stays neutral. No `extensions` field yet.** | Decided during phase 1, reversing this plan's original item 1.5 — see below. |
 | First release scope | **Four patterns:** chain, graph, router, parallel+judge. | Covers linear, branching, conditional, concurrent. The rest are additive. |
-| Who is building it | **One person with Claude Code sessions.** | Changes how work items are shaped — see "Working method" below. |
+| Who is building it | **Claude Code implements every phase**, with you reviewing at phase boundaries. | See "How this runs" below. |
+| Node identity | **A generated id plus an author label.** | Renaming a node is free and its run history survives. |
+| Data between nodes | **A shared state map; handoff modes are sugar over it.** | Supervisor, swarm and plan-and-execute become expressible. |
+| Fan-out concurrency | **`Engine.run/3` runs a ready set concurrently by default.** | Buys real parallelism; costs the safeguards in §Engine model. |
+| Checkpoints | **Stop and report at every phase boundary.** | No phase starts without your word. |
 
 ## The conditions that make this cheap
 
@@ -35,7 +39,16 @@ expensive and the schema phases get the worst of it.
 
 ---
 
-## Working method
+## How this runs
+
+Claude Code implements every phase below. You review at phase boundaries, and
+**no phase begins without your word** — a phase ends with a report of what
+landed, what it cost, and anything it turned up that the plan did not predict.
+
+Within a phase the work is autonomous: decisions get made and written down
+rather than queued for you. Item 1.5's cancellation is the template — the plan
+said one thing, implementation showed otherwise, and the reversal was recorded
+with its reasoning and the risk it accepted.
 
 Because the hands are agent sessions and the judgement is yours, the plan
 optimises for a different thing than a normal roadmap: **every work item has to
@@ -52,51 +65,81 @@ Four rules that follow:
 3. **Tests come before the refactor, not after.** An agent will happily make a
    weak suite green. This is why phase 1.5 exists as its own phase rather than
    as cleanup at the end.
-4. **Put your own hours where agents are weak.** They are strong at mechanical
-   churn: renames, module moves, test rewrites, package splits. They are weak at
-   deciding the node model or whether a seam is in the right place. Phases 0 and
-   2's design work is yours; phases 1, 3 and 6 are mostly theirs.
+4. **The decisions that outlive the code are yours, made up front.** The node
+   model, the state model and the concurrency default are settled below rather
+   than discovered mid-phase, because those are the ones a wrong guess freezes
+   into a schema. Everything downstream of them is implementation.
 
-**Sizing** below is given in work items and a rough session count rather than
-developer-weeks, because the two do not track each other here. Mechanical phases
-compress a great deal with agent help; design phases barely compress at all.
-
----
-
-## Phase 0 — Prove the engine model (yours, ~1 week)
-
-The decisions are made. What remains is the one genuine unknown, and it is a
-design question, so it is your time rather than a session's.
-
-**Spike A — the engine model.** Scratch branch, scratch schema, deleted
-afterwards. Implement the node/edge/ready-set engine well enough to run two
-patterns that stress opposite ends of it: a **chain** (linear, the thing that
-must keep working) and **parallel-and-judge** (fan-out, and a join node with two
-predecessors, which is precisely what today's `parent_run_id` and
-`step_position` cannot express). Add **reflection** if time allows, because it
-is the pattern that revisits a node and so proves `iteration` is needed.
-
-Come out with concrete answers to: what is a node id and is it stable across
-versions; how is a join node's readiness computed; where does shared state live
-and who may write it; what does the run record look like for a fan-out, a join,
-and a second visit to the same node.
-
-**Spike B — the trace payload format.** LangChain-Elixir as the second adapter
-leaves a blind spot: it shares LangChain's message structs with the Sagents
-adapter, so both adapters would happily emit LangChain-shaped traces and the
-"neutral" format could stay accidentally coupled without anything failing. Close
-it cheaply here, on paper: write down the stored trace payload shape, then check
-it against a third target you are *not* going to build — a provider-direct
-adapter calling Anthropic's API straight. If the format can express that
-adapter's messages, it is neutral. If it cannot, fix it now, while there is one
-adapter instead of two.
-
-**Done when** both spikes have written answers and the ready-set API and run
-record are sketched concretely enough to hand to a session.
+**Sizing** below is given in work items rather than developer-weeks. Mechanical
+phases compress a great deal; phase 2 does not, because its cost is in getting
+the model right rather than in typing.
 
 ---
 
-## Phase 1 — Neutralise the core (~6 work items, mostly sessions)
+## The engine model
+
+Settled, and phase 2 builds against this rather than discovering it.
+
+### A node is an id and a label
+
+The topology stores `%{"id" => "n_7f3a", "label" => "Terraform Generator", ...}`.
+The id is generated once, never reused, and never changes. Everything that
+refers to a node — a run row, a trace, a path assertion, a diff — refers to the
+id; everything a person reads shows the label.
+
+This is what makes renaming free: a node relabelled after a hundred runs keeps
+those runs, and a path assertion written against it still means what it meant.
+The editor's job is to keep ids stable across reordering and relabelling, which
+is the one place this costs anything.
+
+### State is shared, and handoff is sugar over it
+
+A composition run carries one state map. A node declares what it reads and what
+it writes; the engine passes the read keys in and merges the written keys back.
+
+The chain vocabulary survives as presets: `accumulate` means "read everything
+prior nodes produced", `last_message` means "read the immediately preceding
+node's output". A chain author never sees the state map; a supervisor author
+needs it, because a supervisor choosing the next specialist has to see what the
+last one already tried.
+
+Rules worth stating once: a node may only write keys it declared, two nodes in
+the same ready set may not declare the same write key, and a join node reads
+the union of its predecessors' writes. The first two are validated when a
+composition version is created, which is where an illegal topology should be
+refused — not at run time, with half a run already spent.
+
+### `run/3` runs a ready set concurrently
+
+When a fan-out makes three nodes ready, `Engine.run/3` runs all three at once.
+A parallel pattern is parallel without the caller arranging it.
+
+That choice brings three obligations, and phase 2 owes all three:
+
+1. **Node claiming is not optional.** Every node is claimed with a
+   status-conditional update before it runs. This was already planned for the
+   two-driver case; with in-process concurrency it is load-bearing.
+2. **Database ownership must be handed to the spawned tasks.** Under Ecto's
+   sandbox a task started by a test process has no connection unless it is
+   given one. The engine passes ownership explicitly, and a test proves a
+   fan-out works inside the sandbox — otherwise every parallel pattern is
+   untestable.
+3. **Concurrency is capped, and the cap is the host's.** `max_concurrency`
+   defaults to the size of the ready set but is settable per run and per
+   composition, because three nodes at once is three provider calls at once and
+   a host on a rate limit needs to say so.
+
+### What phase 2 validates before it commits
+
+The first item of phase 2 is a throwaway prototype of this model against a
+scratch schema, running a chain and a parallel-and-judge, to confirm the three
+decisions above hold in practice. It is deleted before the real work starts.
+If it shows the model is wrong, that is a phase boundary and a report, not a
+quiet change of direction.
+
+---
+
+## Phase 1 — Neutralise the core ✅ **done**
 
 Dependencies only. No schema changes, no renames, so this phase is safe to run
 at speed.
@@ -140,7 +183,7 @@ while nothing is released — which is the same bet the rest of this plan makes.
 
 ---
 
-## Phase 1.5 — Harden the chain tests (~3 work items)
+## Phase 1.5 — Harden the chain tests ✅ **done**
 
 A phase of its own because the host is about to go dark and these tests become
 the only evidence the engine rewrite preserves behaviour. Doing this after the
@@ -161,29 +204,33 @@ preserved" rather than "nothing obviously exploded."
 
 ---
 
-## Phase 2 — Compositions and the engine (yours and sessions, the long pole)
+## Phase 2 — Compositions and the engine (the long pole)
 
-The centre of the work, and the one phase where the design is yours before the
-churn is theirs.
+The centre of the work. Built against §The engine model, which is settled.
 
 | # | Item | Done when |
 |---|---|---|
-| 2.1 | Squash 24 migrations into one `V1` creating the new schema directly | `lib/atelier/migrations/` has one file; the `origin_column` probe and rename shims are gone |
-| 2.2 | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb | Tables exist; `atelier_chains` does not |
-| 2.3 | Run record becomes a graph: `node_id` + `iteration` replace `step_position`, add `predecessor_run_ids`, keep `parent_run_id` and `seq` | Same treatment on `atelier_traces` |
+| 2.0 | Throwaway prototype of the node/state/ready-set model on a scratch schema, running a chain and a parallel-and-judge | The three decisions hold, or a report says which does not. Deleted before 2.1 |
+| 2.1 | Squash 24 migrations into one `V1` creating the new schema directly | One migration file; the `origin_column` probe, the rename shims and the 24-clause dispatch are gone |
+| 2.2 | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb carrying node ids and labels | Tables exist; `atelier_chains` does not |
+| 2.3 | Run record becomes a graph: `node_id` and `iteration` replace `step_position`, plus `predecessor_run_ids`; same on `atelier_traces` | No `step_position` column remains anywhere |
 | 2.4 | Widen `subject` to `agent \| tool \| composition` across fixtures, cases, runs, test runs, suite revisions | No `chain_id` column remains |
-| 2.5 | Build `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming via status-conditional update; per-node gates |
-| 2.6 | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` demonstrates both the manual loop and the driver, as it does today |
-| 2.7 | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, including the three characterisation diffs |
-| 2.8 | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | The two known bugs are fixed in the engine and the 1.5.1 tests go green |
-| 2.9 | Composition screens; the four chain LiveViews delegate their editor to the pattern module | Screens render a chain identically to today |
-| 2.10 | Node-path assertion kinds | A composition can be tested for the path it took, not only its final text |
+| 2.5 | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
+| 2.6 | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time |
+| 2.7 | Concurrent `run/3` with `max_concurrency`, and sandbox ownership passed to spawned tasks | A fan-out test passes inside the Ecto sandbox |
+| 2.8 | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
+| 2.9 | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
+| 2.10 | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | The four `:phase2` tests go green and their tags come off |
+| 2.11 | Composition screens; the chain LiveViews delegate their editor to the pattern module | A chain renders as it does today |
+| 2.12 | Node-path assertion kinds | A composition can be tested for the path it took |
 
-**Risk:** highest of any phase. The mitigations are Spike A's answers in hand
-before 2.5, and the characterisation tests from 1.5.3 as the definition of "the
-chain still works."
+**The golden files will change**, and that is expected: the run record gains
+`node_id` and `iteration` and loses `step_position`. Each change is reconciled
+in the commit that causes it, with the reason in the message — never
+regenerated wholesale to make a failure go away.
 
----
+**Risk:** highest of any phase, which is why 2.0 exists and why phase 1.5 came
+first.
 
 ## Phase 3 — Split the packages (~5 work items, sessions)
 
@@ -289,19 +336,17 @@ does not exist, CI running `mix precommit` for every package, and the README and
 ## Dependencies
 
 ```
-0  prove the model .............. yours
-1  neutralise core .............. blocks 2, 3      → tag v0.3.0, host updated, then dark
-1.5 harden chain tests .......... blocks 2
-2  compositions + engine ........ blocks 4, 5      → the long pole
-3  split packages ............... blocks 4
-4  LangChain-Elixir adapter ..... may send you back to 1 or 3
-5  four patterns
-6  rehab + host + release
+1   neutralise core ............. ✅ done    → v0.3.0, host updated, then dark
+1.5 harden chain tests .......... ✅ done    → 4 red specs, 3 golden files
+2   compositions + engine ....... blocks 4, 5   ← next, the long pole
+3   split packages .............. blocks 4
+4   LangChain-Elixir adapter .... may send work back to 1 or 3
+5   four patterns
+6   rehab + host + release
 ```
 
-The critical path is 0 → 1 → 1.5 → 2 → 3 → 4 → 5 → 6, and phase 2 dominates it.
-Nothing here parallelises, since there is one of you; the agent sessions
-compress the width of each phase rather than letting phases overlap.
+Each arrow is a checkpoint: the phase ends, a report goes out, and the next one
+waits for your word. Phase 2 dominates the remaining path.
 
 ## Rules while this is in flight
 
@@ -320,6 +365,12 @@ compress the width of each phase rather than letting phases overlap.
   host that stays alive while ai_teammate is dark — so treat it as the canary.
 - **`AUDIT.md` gets updated as findings are fixed**, not left to describe a
   codebase that no longer exists.
+- **A phase boundary is a full stop.** The report says what landed, what the
+  golden files did, and anything the plan failed to predict. Work does not
+  roll into the next phase on its own.
+- **A decision made mid-phase gets written into this document**, with its
+  reasoning and the risk it accepts, in the commit that acts on it. Item 1.5's
+  cancellation is the shape of that.
 
 ## What "release-ready" means
 
