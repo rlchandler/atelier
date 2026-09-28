@@ -2,7 +2,7 @@ defmodule Atelier.Compositions do
   @moduledoc """
   Compositions and their versions: reading, authoring, publishing.
 
-  What `Atelier.Chains` was, for every pattern rather than one. A composition
+  What a chain context was, for every pattern rather than one. A composition
   holds a key, a name and a pattern; each version holds a topology, frozen and
   hashed like an agent's definition.
 

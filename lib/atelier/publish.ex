@@ -106,13 +106,13 @@ defmodule Atelier.Publish do
     end
   end
 
-  # A chain publishes the same way, minus the activation record and the
-  # percentage — a chain is either the live arrangement or it is not. The
-  # agents its steps pin are invalidated because the host resolves a step's
-  # definition through the chain, and a node holding the old pin would keep
-  # running it.
+  # A composition publishes the same way, minus the activation record and the
+  # percentage — it is either the live arrangement or it is not. The agents its
+  # nodes pin are invalidated because a host resolves a node's definition
+  # through the composition, and a cache holding the old pin would keep running
+  # it.
   defp do_publish(%ChangeRequest{subject: "composition"} = change_request, actor, _opts) do
-    with %Composition{} = chain <- ChangeRequests.composition(change_request),
+    with %Composition{} = composition <- ChangeRequests.composition(change_request),
          %CompositionVersion{} = candidate <-
            repo().get(CompositionVersion, change_request.candidate_version_id) do
       published =
@@ -124,8 +124,8 @@ defmodule Atelier.Publish do
         })
         |> repo().update!()
 
-      {:ok, _chain} =
-        chain
+      {:ok, _composition} =
+        composition
         |> Composition.changeset(%{active_version_id: published.id, draft_version_id: nil})
         |> repo().update()
 

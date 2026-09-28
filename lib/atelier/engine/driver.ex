@@ -32,10 +32,11 @@ defmodule Atelier.Engine.Driver do
   record is re-read through `reload/1` between nodes, so a gate consulted after
   a node that took minutes reads a current row.
 
-  Replaces `Atelier.Chains.Driver`, with two differences that matter:
-  `approved?/3` takes the node, because a gate holds its own node and approving
-  one never opens another; and a pattern may declare events of its own, so a
-  swarm can report a handoff without every driver learning that vocabulary.
+  Replaces the chain driver this library shipped before, with two differences
+  that matter: `approved?/3` takes the node, because a gate holds its own node
+  and approving one never opens another; and a pattern may declare events of
+  its own, so a swarm can report a handoff without every driver learning that
+  vocabulary.
   """
 
   alias Atelier.Engine

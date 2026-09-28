@@ -434,7 +434,7 @@ defmodule Atelier.Migration do
 
   defp stringify(other), do: other
 
-  # A step naming an agent nothing has is a chain that imports cleanly and
+  # A node naming an agent nothing has is a composition that imports cleanly and
   # fails on its first run, several deploys from the migration that wrote it.
   # An import before the schema exists is a missing-relation error three frames
   # deep; saying so plainly is cheaper than reading it.

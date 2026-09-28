@@ -288,8 +288,6 @@ defmodule Atelier.Bundle.Writer do
     end
   end
 
-  ## Chains ---------------------------------------------------------------------
-
   ## Compositions ---------------------------------------------------------------
 
   # A composition lands as one published version holding the topology it

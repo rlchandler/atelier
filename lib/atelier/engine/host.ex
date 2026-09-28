@@ -14,7 +14,8 @@ defmodule Atelier.Engine.Host do
   Every callback is optional. A composition with no host runs; it just runs
   without context, without extra options, and without verification.
 
-  Replaces `Atelier.Chains.Host`, which said the same things about a step.
+  Replaces the chain host this library shipped before, which said the same
+  things about a step.
 
   ## What a host may not do
 

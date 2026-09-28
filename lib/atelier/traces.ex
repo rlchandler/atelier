@@ -109,7 +109,7 @@ defmodule Atelier.Traces do
     |> repo().all()
   end
 
-  @doc "A chain run's step traces, in the order they started."
+  @doc "A composition run's node traces, in the order they started."
   @spec for_composition_run(String.t()) :: [Trace.t()]
   def for_composition_run(composition_run_id) when is_binary(composition_run_id) do
     Trace

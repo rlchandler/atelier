@@ -186,7 +186,7 @@ defmodule Atelier.Web.TransferLive do
       <div class="ab-card">
         <h2>A file</h2>
         <p class="ab-desc">
-          The whole database as one bundle: agents, chains, tool and middleware
+          The whole database as one bundle: agents, compositions, tool and middleware
           contracts, fixtures and cases. The same file <span class="ab-mono">mix atelier.snapshot</span>
           writes, and the same one a migration reads. This is the backup.
         </p>

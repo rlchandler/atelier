@@ -1,6 +1,6 @@
 defmodule Atelier.Fixtures do
   @moduledoc """
-  Named, reusable test inputs, for an agent, a tool, or a chain.
+  Named, reusable test inputs, for an agent, a tool, or a composition.
 
   The library deliberately does **not** know how to read a host's captured
   traces — that is the host's schema, and reaching into it is the coupling this

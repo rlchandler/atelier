@@ -31,7 +31,7 @@ defmodule Atelier.Subject do
   @type kind :: :agent | :tool | :composition
 
   @typedoc """
-  A subject. `id` is the agent or chain id, or the tool name; `key` is the
+  A subject. `id` is the agent or composition id, or the tool name; `key` is the
   human-facing name when it is known, and is only for display.
   """
   @type t :: %__MODULE__{kind: kind(), id: String.t(), key: String.t() | nil}
