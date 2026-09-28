@@ -240,7 +240,7 @@ The centre of the work. Built against §The engine model, which is settled.
 | 2.0 ✅ | Throwaway prototype of the node/state/ready-set model, running a chain and a parallel-and-judge | **Done.** The model holds; see §The engine model for what it found, including the cycle-detection gap now owed by 2.6 |
 | 2.1 | Squash 24 migrations into one `V1` creating the new schema directly | One migration file; the `origin_column` probe, the rename shims and the 24-clause dispatch are gone |
 | 2.2 | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb carrying node ids and labels | Tables exist; `atelier_chains` does not |
-| 2.3 | Run record becomes a graph: `node_id` and `iteration` replace `step_position`, plus `predecessor_run_ids`; same on `atelier_traces` | No `step_position` column remains anywhere |
+| 2.3 ✅ | Run record becomes a graph: `node_id`, `iteration` and `predecessor_run_ids` on runs; `composition_run_id`, `node_id`, `iteration`, `node_label` on traces | **Done.** The graph columns exist and are tested. `step_position` and `chain_run_id` are still written by the chain runner and are removed with it in 2.10 — see below |
 | 2.4 | Widen `subject` to `agent \| tool \| composition` across fixtures, cases, runs, test runs, suite revisions | No `chain_id` column remains |
 | 2.5 | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
 | 2.6 | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time. Reachability is cycle-safe |
@@ -250,6 +250,15 @@ The centre of the work. Built against §The engine model, which is settled.
 | 2.10 | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | The four `:phase2` tests go green and their tags come off |
 | 2.11 | Composition screens; the chain LiveViews delegate their editor to the pattern module | A chain renders as it does today |
 | 2.12 | Node-path assertion kinds | A composition can be tested for the path it took |
+
+**Item 2.3's done-condition was amended.** It read "no `step_position` column
+remains anywhere", which cannot be true while the chain runner still writes
+one — and the runner survives until 2.10 so that the suite has something
+working to compare against. The graph columns are added alongside; the old
+ones are dropped in 2.10, in the commit that removes their last writer. The
+alternative was to give chain steps synthetic node ids for two items' worth of
+work, which would have meant inventing identity for something that does not
+have it yet.
 
 **The golden files will change**, and that is expected: the run record gains
 `node_id` and `iteration` and loses `step_position`. Each change is reconciled

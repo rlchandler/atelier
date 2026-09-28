@@ -43,6 +43,15 @@ defmodule Atelier.Schema.Run do
     field(:chain_id, :binary_id)
     field(:step_position, :integer)
 
+    # Where this run sits in a composition's graph. `node_id` is the node in
+    # the version's topology, `iteration` counts visits to it (a loop reaches
+    # one node more than once), and `predecessor_run_ids` names every run this
+    # one waited for — which `parent_run_id` cannot, because a join node has
+    # more than one.
+    field(:node_id, :string)
+    field(:iteration, :integer)
+    field(:predecessor_run_ids, {:array, :binary_id}, default: [])
+
     field(:version_id, :binary_id)
     field(:target_kind, :string)
     field(:target_ref, :string)
@@ -76,6 +85,9 @@ defmodule Atelier.Schema.Run do
     :tool_name,
     :chain_id,
     :step_position,
+    :node_id,
+    :iteration,
+    :predecessor_run_ids,
     :version_id,
     :target_kind,
     :target_ref,

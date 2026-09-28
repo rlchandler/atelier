@@ -295,6 +295,15 @@ defmodule Atelier.Migrations.V1 do
       add(:step_position, :integer)
       add(:step_name, :string)
 
+      # As on `atelier_runs`. `composition_run_id` is what `chain_run_id`
+      # becomes; `node_label` is a copy rather than a join, because a trace has
+      # to stay readable after the node is relabelled or its composition
+      # version is gone.
+      add(:composition_run_id, :binary_id)
+      add(:node_id, :string)
+      add(:iteration, :integer)
+      add(:node_label, :string)
+
       # One typed column per field the host declared, which is why this
       # migration reads the declaration rather than naming any field.
       for field <- Correlation.fields() do
@@ -305,6 +314,14 @@ defmodule Atelier.Migrations.V1 do
     end
 
     create(index(:atelier_traces, [:agent_key, :inserted_at], prefix: prefix))
+
+    create(
+      index(:atelier_traces, [:composition_run_id],
+        prefix: prefix,
+        where: "composition_run_id IS NOT NULL"
+      )
+    )
+
     create(index(:atelier_traces, [:chain_run_id], prefix: prefix))
     create(index(:atelier_traces, [:delegated], prefix: prefix, where: "delegated = true"))
     create(index(:atelier_traces, [:inserted_at], prefix: prefix))
@@ -438,6 +455,18 @@ defmodule Atelier.Migrations.V1 do
       )
 
       add(:step_position, :integer)
+
+      # A run is a node in a graph, not a step in a line. `node_id` names the
+      # node in the composition version's topology; `iteration` counts visits,
+      # because a loop reaches the same node more than once; and a join node
+      # has several predecessors, which `parent_run_id` alone cannot say.
+      #
+      # `step_position` is still written by the chain runner and goes when it
+      # does, in item 2.10.
+      add(:node_id, :string)
+      add(:iteration, :integer)
+      add(:predecessor_run_ids, {:array, :binary_id}, null: false, default: [])
+
       add(:target_kind, :string)
       add(:target_ref, :string)
 
