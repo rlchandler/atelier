@@ -40,7 +40,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     alias Atelier.Correlation.Ambient
     alias Atelier.Traces.Capture
     alias Atelier.Traces.Redactor
-    alias Atelier.Traces.Serializer
+    alias Atelier.Runtime.Sagents.Serializer
     alias Sagents.State
 
     require Logger

@@ -174,8 +174,8 @@ This trips up everyone once. Read this table before you grep.
 |---|---|
 | `Atelier.Traces` | Reads for the screens; the write path the Collector uses. |
 | `Atelier.Traces.Collector` | The single writer, batching captured events. A GenServer — the one real process in the library besides the invalidator. |
-| `Atelier.Traces.Capture` **public** | The recording seam, for a host not on Sagents. |
-| `Atelier.Traces.Serializer` | LangChain structs ⇄ the JSON-safe maps in storage. |
+| `Atelier.Traces.Capture` **public** | The recording seam every adapter captures through. |
+| `Atelier.Traces.Payload` | The stored event format every adapter must produce. |
 | `Atelier.Traces.Redactor` | Scrubs secrets before anything is persisted. |
 | `Atelier.Traces.Timeline` | Regroups a flat event list into turns, so a UI can show what happened. |
 | `Atelier.Traces.PayloadFormatter` | Renders a captured payload for human reading. |
@@ -351,5 +351,5 @@ database.
 | Add a screen | `web/router.ex`, a new `web/live/*.ex`, `Paths`, and a `Surfaces.*` if it needs the assistant |
 | Add a tool | Implement `Atelier.Tool`, list it in `config :atelier, tools:`, create the contract in the catalog |
 | Support a new provider | `Atelier.Providers` and `Runtime.Sagents.build_model/3` |
-| Change what a trace records | `Middleware.Observability`, then `Traces.Serializer` and `Redactor` |
+| Change what a trace records | `Middleware.Observability`, then `Traces.Payload` and `Redactor` |
 | Understand a failing chain | `docs/chains.md`, then `Chains.Runner` |

@@ -1,8 +1,13 @@
 if Code.ensure_loaded?(Sagents.Agent) do
-  defmodule Atelier.Traces.Serializer do
+  defmodule Atelier.Runtime.Sagents.Serializer do
     @moduledoc """
-    Converts between LangChain structs and the JSON-safe maps stored in
-    `agent_events.payload` — and back again, which is what makes replay possible.
+    Converts between LangChain structs and the neutral shapes this library
+    stores — and back again, which is what makes replay possible.
+
+    This is the Sagents adapter's half of `Atelier.Traces.Payload`. That module
+    says what a stored event must look like; this one is how *this* framework's
+    structs become it. Nothing downstream of capture reads LangChain, which is
+    what lets a second adapter exist.
 
     Messages round-trip through `Sagents.Persistence.StateSerializer` rather than a
     parallel implementation, so a message we store is exactly a message Sagents can
@@ -10,8 +15,8 @@ if Code.ensure_loaded?(Sagents.Agent) do
     handled here.
 
     The round trip is a hard contract: an unedited `llm_interaction` must rebuild
-    into a request byte-identical to the one that was sent (see the replay-fidelity
-    test). If it doesn't, every comparison built on a replay is meaningless.
+    into a request identical to the one that was sent. If it does not, every
+    comparison built on a replay is meaningless.
 
     Compiled only when Sagents and LangChain are present, like
     `Atelier.Runtime.Sagents`.

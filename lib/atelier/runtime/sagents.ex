@@ -711,7 +711,7 @@ if Code.ensure_loaded?(Sagents.Agent) do
     defp messages_from([]), do: []
 
     defp messages_from(raw) when is_list(raw) do
-      case Atelier.Traces.Serializer.deserialize_messages(raw) do
+      case Atelier.Runtime.Sagents.Serializer.deserialize_messages(raw) do
         restored when length(restored) == length(raw) -> restored
         _ -> Enum.map(raw, &message/1)
       end
