@@ -43,7 +43,7 @@ defmodule Atelier.Web.BundleScreenTest do
       taken = get(conn, "/atelier/agents/bundle.json").resp_body
 
       for table <- ~w(atelier_test_cases atelier_fixtures atelier_agent_versions atelier_agents
-                      atelier_chain_versions atelier_chains) do
+                      atelier_composition_versions atelier_compositions) do
         Ecto.Adapters.SQL.query!(Atelier.TestRepo, "DELETE FROM #{table}", [])
       end
 
@@ -56,7 +56,11 @@ defmodule Atelier.Web.BundleScreenTest do
       assert Atelier.published_definition(Atelier.Seed.conversation_key())
 
       gates =
-        Atelier.chain_version("infra_build").steps |> Map.new(&{&1["name"], &1["gate"]})
+        "infra_build"
+        |> Atelier.composition_version()
+        |> Map.fetch!(:topology)
+        |> Atelier.Compositions.Topology.nodes()
+        |> Map.new(&{&1["label"], &1["gate"]})
 
       assert gates["Run Plan"] == "approval"
     end
@@ -79,26 +83,28 @@ defmodule Atelier.Web.BundleScreenTest do
       {:ok, decoded} = Atelier.decode_export(conn.resp_body)
 
       assert Enum.map(decoded["agents"], & &1["definition"]["agent_key"]) == [key]
-      refute Map.has_key?(decoded, "chains")
+      refute Map.has_key?(decoded, "compositions")
       assert Enum.map(decoded["middleware"], & &1["name"]) == ~w(ConversationTitle Summarization)
     end
 
-    test "the chains index offers one per chain", %{conn: conn} do
-      {:ok, _live, html} = live(conn, "/atelier/agents/chains")
-
-      assert html =~ ~s|href="/atelier/agents/chains/infra_build/bundle.json"|
-    end
-
-    test "a chain's bundle carries the agents its steps pin", %{conn: conn} do
-      conn = get(conn, "/atelier/agents/chains/infra_build/bundle.json")
+    # The composition index that offers this link per row is item 2.11; the
+    # download itself is here, and is what a backup depends on.
+    test "a composition's bundle carries the agents its nodes pin", %{conn: conn} do
+      conn = get(conn, "/atelier/agents/compositions/infra_build/bundle.json")
 
       assert conn.status == 200
       {:ok, decoded} = Atelier.decode_export(conn.resp_body)
 
-      step_keys = Enum.map(hd(decoded["chains"])["steps"], & &1["agent_key"])
+      node_keys =
+        decoded["compositions"]
+        |> hd()
+        |> Map.fetch!("topology")
+        |> Atelier.Compositions.Topology.nodes()
+        |> Enum.map(& &1["agent_key"])
+
       carried = Enum.map(decoded["agents"], & &1["definition"]["agent_key"])
 
-      assert Enum.sort(carried) == Enum.sort(step_keys)
+      assert Enum.sort(carried) == Enum.sort(node_keys)
     end
 
     test "the filename names what is in it, without the key's punctuation", %{conn: conn} do
@@ -115,7 +121,9 @@ defmodule Atelier.Web.BundleScreenTest do
 
     test "a key nothing matches is a 404, not an empty bundle", %{conn: conn} do
       assert get(conn, "/atelier/agents/not-an-agent/bundle.json").status == 404
-      assert get(conn, "/atelier/agents/chains/not-a-chain/bundle.json").status == 404
+
+      assert get(conn, "/atelier/agents/compositions/not-a-composition/bundle.json").status ==
+               404
     end
   end
 

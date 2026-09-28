@@ -22,8 +22,9 @@ defmodule Atelier.API do
   implemented" message — one of the most useful things a host gets:
   `Atelier.Runtime`, `Atelier.Tools.Registry`,
   `Atelier.Middleware.Registry`, `Atelier.Context.Registry`,
-  `Atelier.Chains.Host` — what a host adds around a chain run,
-  `Atelier.Chains.Driver` — the loop between its steps — and
+  `Atelier.Engine.Host` — what a host adds around a composition run,
+  `Atelier.Engine.Driver` — the loop between its nodes,
+  `Atelier.Patterns.Pattern` — a shape of composition — and
   `Atelier.Correlation.Links`, where a correlation value leads.
 
   One behaviour a host implements to put the assistant on a screen of its
@@ -47,7 +48,7 @@ defmodule Atelier.API do
   One runtime adapter a host names in config and may call directly:
   `Atelier.Runtime.Sagents`.
 
-  And `Atelier.Migration` with `Atelier.Migration.ChainBuilder`, which a host's
+  And `Atelier.Migration`, which a host's
   migration files reference through
   `Atelier.migrate/1` but whose moduledoc is where the version history
   lives.
@@ -59,7 +60,7 @@ defmodule Atelier.API do
   ## Records you receive without naming
 
   A handful of schemas are internal by that rule and still have to be readable:
-  `published_version/1` returns one, a chain driver is handed one, a trace is
+  `published_version/1` returns one, a composition driver is handed one, a trace is
   one. A host never writes `Atelier.Schema.Version` in its own code, and it
   holds the struct constantly — so `documented_modules/0` publishes them while
   `public_modules/0`, which is what the boundary test enforces, does not.
@@ -78,21 +79,21 @@ defmodule Atelier.API do
     Atelier.Tools.Registry,
     Atelier.Middleware.Registry,
     Atelier.Context.Registry,
-    Atelier.Chains.Host,
-    Atelier.Chains.Driver,
     Atelier.Correlation.Links,
     Atelier.Correlation.Ambient,
     Atelier.Files,
     Atelier.Traces.Capture,
     Atelier.Runtime.Sagents.Observability,
     Atelier.Assistant.Surface,
+    Atelier.Engine.Host,
+    Atelier.Engine.Driver,
+    Atelier.Patterns.Pattern,
     Atelier.Definition,
     Atelier.Actor,
     Atelier.Subject,
     Atelier.Providers,
     Atelier.Router,
     Atelier.Migration,
-    Atelier.Migration.ChainBuilder,
     Atelier.API
   ]
 
@@ -107,8 +108,8 @@ defmodule Atelier.API do
   @value_types [
     Atelier.Schema.Agent,
     Atelier.Schema.Version,
-    Atelier.Schema.Chain,
-    Atelier.Schema.ChainVersion,
+    Atelier.Schema.Composition,
+    Atelier.Schema.CompositionVersion,
     Atelier.Schema.Run,
     Atelier.Schema.ChangeRequest,
     Atelier.Schema.Trace,

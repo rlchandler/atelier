@@ -87,43 +87,6 @@ defmodule Atelier.Migrations.V1 do
     create(unique_index(:atelier_agent_versions, [:agent_id, :version], prefix: prefix))
     create(index(:atelier_agent_versions, [:content_hash], prefix: prefix))
 
-    create table(:atelier_chains, primary_key: false, prefix: prefix) do
-      add(:id, :binary_id, primary_key: true)
-      add(:key, :string, null: false)
-      add(:name, :string)
-      add(:description, :text)
-      add(:active_version_id, :binary_id)
-      add(:draft_version_id, :binary_id)
-      add(:archived_at, :utc_datetime_usec)
-
-      timestamps(type: :utc_datetime_usec)
-    end
-
-    create(unique_index(:atelier_chains, [:key], prefix: prefix))
-
-    create table(:atelier_chain_versions, primary_key: false, prefix: prefix) do
-      add(:id, :binary_id, primary_key: true)
-
-      add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix),
-        null: false
-      )
-
-      add(:version, :integer, null: false)
-      add(:status, :string, null: false, default: "draft")
-      add(:steps, {:array, :map}, null: false, default: [])
-      add(:content_hash, :string, null: false)
-      add(:changelog, :text)
-      add(:published_at, :utc_datetime_usec)
-      add(:published_by, :string)
-
-      timestamps(type: :utc_datetime_usec)
-    end
-
-    create(unique_index(:atelier_chain_versions, [:chain_id, :version], prefix: prefix))
-    create(index(:atelier_chain_versions, [:content_hash], prefix: prefix))
-
     # A composition is what a chain was, generalised: a set of nodes and the
     # edges between them, with a pattern saying which shapes are legal. A chain
     # is the linear case.
@@ -167,6 +130,13 @@ defmodule Atelier.Migrations.V1 do
       add(:status, :string, null: false, default: "draft")
       add(:pattern, :string, null: false, default: "chain")
       add(:topology, :map, null: false, default: %{})
+
+      # What the run has to hand in. A node may read a key nothing upstream
+      # writes, and this is the list of those a caller promises to supply — so
+      # a later version of the same composition can be validated against the
+      # same contract instead of against an empty one.
+      add(:supplied, {:array, :string}, null: false, default: [])
+
       add(:content_hash, :string, null: false)
       add(:changelog, :text)
       add(:published_at, :utc_datetime_usec)
@@ -203,13 +173,21 @@ defmodule Atelier.Migrations.V1 do
       add(:break_glass_reason, :text)
       add(:test_run_id, :binary_id)
       add(:subject, :string, null: false, default: "agent")
-      add(:chain_id, :binary_id)
+
+      add(
+        :composition_id,
+        references(:atelier_compositions,
+          type: :binary_id,
+          on_delete: :delete_all,
+          prefix: prefix
+        )
+      )
 
       timestamps(type: :utc_datetime_usec)
     end
 
     create(index(:atelier_change_requests, [:agent_id, :status], prefix: prefix))
-    create(index(:atelier_change_requests, [:chain_id, :status], prefix: prefix))
+    create(index(:atelier_change_requests, [:composition_id, :status], prefix: prefix))
 
     create table(:atelier_change_request_events, primary_key: false, prefix: prefix) do
       add(:id, :binary_id, primary_key: true)
@@ -290,16 +268,12 @@ defmodule Atelier.Migrations.V1 do
       add(:delegated, :boolean, null: false, default: false)
       add(:parent_trace_id, :binary_id)
       add(:delegation_call_id, :string)
-      add(:chain_run_id, :binary_id)
-      add(:step_run_id, :binary_id)
-      add(:step_position, :integer)
-      add(:step_name, :string)
 
-      # As on `atelier_runs`. `composition_run_id` is what `chain_run_id`
-      # becomes; `node_label` is a copy rather than a join, because a trace has
-      # to stay readable after the node is relabelled or its composition
-      # version is gone.
+      # `node_label` is a copy rather than a join, because a trace has to stay
+      # readable after the node is relabelled or its composition version is
+      # gone.
       add(:composition_run_id, :binary_id)
+      add(:node_run_id, :binary_id)
       add(:node_id, :string)
       add(:iteration, :integer)
       add(:node_label, :string)
@@ -322,7 +296,6 @@ defmodule Atelier.Migrations.V1 do
       )
     )
 
-    create(index(:atelier_traces, [:chain_run_id], prefix: prefix))
     create(index(:atelier_traces, [:delegated], prefix: prefix, where: "delegated = true"))
     create(index(:atelier_traces, [:inserted_at], prefix: prefix))
     create(index(:atelier_traces, [:kind], prefix: prefix))
@@ -370,13 +343,6 @@ defmodule Atelier.Migrations.V1 do
       add(:tool_name, :string)
 
       add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
-      )
-
-      # A composition is what a chain becomes. Both columns exist while the two
-      # run side by side; `chain_id` goes with the chain tables in 2.10.
-      add(
         :composition_id,
         references(:atelier_compositions,
           type: :binary_id,
@@ -394,13 +360,6 @@ defmodule Atelier.Migrations.V1 do
       unique_index(:atelier_fixtures, [:agent_id, :name],
         prefix: prefix,
         where: "agent_id IS NOT NULL"
-      )
-    )
-
-    create(
-      unique_index(:atelier_fixtures, [:chain_id, :name],
-        prefix: prefix,
-        where: "chain_id IS NOT NULL"
       )
     )
 
@@ -461,13 +420,6 @@ defmodule Atelier.Migrations.V1 do
       add(:tool_name, :string)
 
       add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
-      )
-
-      # A composition is what a chain becomes. Both columns exist while the two
-      # run side by side; `chain_id` goes with the chain tables in 2.10.
-      add(
         :composition_id,
         references(:atelier_compositions,
           type: :binary_id,
@@ -476,15 +428,10 @@ defmodule Atelier.Migrations.V1 do
         )
       )
 
-      add(:step_position, :integer)
-
       # A run is a node in a graph, not a step in a line. `node_id` names the
       # node in the composition version's topology; `iteration` counts visits,
       # because a loop reaches the same node more than once; and a join node
       # has several predecessors, which `parent_run_id` alone cannot say.
-      #
-      # `step_position` is still written by the chain runner and goes when it
-      # does, in item 2.10.
       add(:node_id, :string)
       add(:iteration, :integer)
       add(:predecessor_run_ids, {:array, :binary_id}, null: false, default: [])
@@ -501,13 +448,6 @@ defmodule Atelier.Migrations.V1 do
       unique_index(:atelier_runs, [:agent_id, :seq],
         prefix: prefix,
         where: "agent_id IS NOT NULL"
-      )
-    )
-
-    create(
-      unique_index(:atelier_runs, [:chain_id, :seq],
-        prefix: prefix,
-        where: "chain_id IS NOT NULL"
       )
     )
 
@@ -559,13 +499,6 @@ defmodule Atelier.Migrations.V1 do
       add(:test_class, :string, default: "stubbed")
 
       add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
-      )
-
-      # A composition is what a chain becomes. Both columns exist while the two
-      # run side by side; `chain_id` goes with the chain tables in 2.10.
-      add(
         :composition_id,
         references(:atelier_compositions,
           type: :binary_id,
@@ -585,13 +518,6 @@ defmodule Atelier.Migrations.V1 do
     )
 
     create(index(:atelier_test_cases, [:agent_id, :status], prefix: prefix))
-
-    create(
-      unique_index(:atelier_test_cases, [:chain_id, :name],
-        prefix: prefix,
-        where: "chain_id IS NOT NULL"
-      )
-    )
 
     create(index(:atelier_test_cases, [:subject], prefix: prefix))
 
@@ -623,13 +549,6 @@ defmodule Atelier.Migrations.V1 do
       add(:subject, :string, null: false, default: "agent")
       add(:tool_name, :string)
 
-      add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
-      )
-
-      # A composition is what a chain becomes. Both columns exist while the two
-      # run side by side; `chain_id` goes with the chain tables in 2.10.
       add(
         :composition_id,
         references(:atelier_compositions,
@@ -686,13 +605,6 @@ defmodule Atelier.Migrations.V1 do
       add(:subject, :string, null: false, default: "agent")
 
       add(
-        :chain_id,
-        references(:atelier_chains, type: :binary_id, on_delete: :delete_all, prefix: prefix)
-      )
-
-      # A composition is what a chain becomes. Both columns exist while the two
-      # run side by side; `chain_id` goes with the chain tables in 2.10.
-      add(
         :composition_id,
         references(:atelier_compositions,
           type: :binary_id,
@@ -708,13 +620,6 @@ defmodule Atelier.Migrations.V1 do
       unique_index(:atelier_test_suite_revisions, [:agent_id, :revision],
         prefix: prefix,
         where: "agent_id IS NOT NULL"
-      )
-    )
-
-    create(
-      unique_index(:atelier_test_suite_revisions, [:chain_id, :revision],
-        prefix: prefix,
-        where: "chain_id IS NOT NULL"
       )
     )
 
@@ -828,8 +733,6 @@ defmodule Atelier.Migrations.V1 do
           :atelier_change_requests,
           :atelier_composition_versions,
           :atelier_compositions,
-          :atelier_chain_versions,
-          :atelier_chains,
           :atelier_agent_versions,
           :atelier_agents,
           :atelier_middleware_contracts,

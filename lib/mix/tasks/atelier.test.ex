@@ -1,16 +1,16 @@
 defmodule Mix.Tasks.Atelier.Test do
-  @shortdoc "Run the regression suite: agents, tools, and chains"
+  @shortdoc "Run the regression suite: agents, tools, and compositions"
 
   @moduledoc """
   Run every test case against what this environment resolves — each agent's
   cases against its live definition, each tool's against its contract, each
-  chain's through the chain runner.
+  composition's through the composition runner.
 
       mix atelier.test                       # cassettes, no provider calls, no keys
       mix atelier.test --live                # real provider calls
       mix atelier.test --agent conversation
       mix atelier.test --tool run_infracost
-      mix atelier.test --chain infra_build
+      mix atelier.test --composition infra_build
       mix atelier.test --refresh --from production
 
   ## Two resolution modes, and the difference matters
@@ -32,15 +32,15 @@ defmodule Mix.Tasks.Atelier.Test do
   same answer every time. A case with no usable recording is reported as **not
   evaluated** rather than quietly falling through to a paid call — a mode whose
   promise is "this costs nothing" has to keep it. Tool cases call no model and
-  run the same either way; a chain case runs the chain, so it is live or
-  nothing.
+  run the same either way; a composition case runs the composition, so it is
+  live or nothing.
 
   Internal. The public API is `Atelier`.
   """
 
   use Mix.Task
 
-  alias Atelier.Chains
+  alias Atelier.Compositions
   alias Atelier.Definitions
   alias Atelier.Subject
   alias Atelier.Tests
@@ -51,7 +51,7 @@ defmodule Mix.Tasks.Atelier.Test do
   @switches [
     agent: :string,
     tool: :string,
-    chain: :string,
+    composition: :string,
     live: :boolean,
     refresh: :boolean,
     from: :string
@@ -85,7 +85,7 @@ defmodule Mix.Tasks.Atelier.Test do
     cond do
       opts[:agent] -> [agent_subject(opts[:agent])]
       opts[:tool] -> [tool_subject(opts[:tool])]
-      opts[:chain] -> [chain_subject(opts[:chain])]
+      opts[:composition] -> [composition_subject(opts[:composition])]
       true -> every_subject()
     end
   end
@@ -93,9 +93,9 @@ defmodule Mix.Tasks.Atelier.Test do
   defp every_subject do
     agents = for agent <- Definitions.list_agents(), do: Subject.agent(agent)
     tools = for contract <- Tools.list(), do: Subject.tool(contract.name)
-    chains = for chain <- Chains.list(), do: Subject.chain(chain)
+    compositions = for composition <- Compositions.list(), do: Subject.composition(composition)
 
-    Enum.filter(agents ++ tools ++ chains, &(Tests.list(&1) != []))
+    Enum.filter(agents ++ tools ++ compositions, &(Tests.list(&1) != []))
   end
 
   defp agent_subject(key) do
@@ -112,10 +112,10 @@ defmodule Mix.Tasks.Atelier.Test do
     end
   end
 
-  defp chain_subject(key) do
-    case Chains.get(key) do
-      nil -> Mix.raise("no chain #{inspect(key)}")
-      chain -> Subject.chain(chain)
+  defp composition_subject(key) do
+    case Compositions.get(key) do
+      nil -> Mix.raise("no composition #{inspect(key)}")
+      composition -> Subject.composition(composition)
     end
   end
 
@@ -134,7 +134,7 @@ defmodule Mix.Tasks.Atelier.Test do
   end
 
   # What each kind of subject is run against: an agent's live definition, a
-  # tool's contract, a chain's live version.
+  # tool's contract, a composition's live version.
   defp definition_of(%Subject{kind: :agent, key: key}) do
     {:ok, definition, _version} = Definitions.active_definition(key)
     definition
@@ -142,12 +142,13 @@ defmodule Mix.Tasks.Atelier.Test do
 
   defp definition_of(%Subject{kind: :tool, id: name}), do: Tools.get(name)
 
-  defp definition_of(%Subject{kind: :chain, key: key}) do
-    Chains.active_version(key) || Mix.raise("chain #{inspect(key)} has no live version")
+  defp definition_of(%Subject{kind: :composition, key: key}) do
+    Compositions.active_version(key) ||
+      Mix.raise("composition #{inspect(key)} has no live version")
   end
 
-  # A chain case has no cassette to play: it runs the chain or it does not run.
-  defp suite_opts(%Subject{kind: :chain}, _mode), do: [mode: :live]
+  # A composition case has no cassette to play: it runs or it does not run.
+  defp suite_opts(%Subject{kind: :composition}, _mode), do: [mode: :live]
   defp suite_opts(_subject, mode), do: [mode: mode]
 
   defp report_subject(subject, test_run) do
@@ -168,7 +169,7 @@ defmodule Mix.Tasks.Atelier.Test do
 
   defp label(%Subject{kind: :agent, key: key}), do: "agent #{key}"
   defp label(%Subject{kind: :tool, id: name}), do: "tool #{name}"
-  defp label(%Subject{kind: :chain, key: key}), do: "chain #{key}"
+  defp label(%Subject{kind: :composition, key: key}), do: "composition #{key}"
 
   defp case_name(cases, id) do
     case Enum.find(cases, &(&1.id == id)) do

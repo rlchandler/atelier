@@ -92,35 +92,39 @@ defmodule Atelier.Web.Testing.Targets do
   end
 
   @doc """
-  A chain's targets: its open draft first, then its versions, newest first,
+  A composition's targets: its open draft first, then its versions, newest first,
   the live one said to be live.
   """
-  @spec for_chain(Atelier.Schema.Chain.t()) :: [t()]
-  def for_chain(%Atelier.Schema.Chain{} = chain) do
+  @spec for_composition(Atelier.Schema.Composition.t()) :: [t()]
+  def for_composition(%Atelier.Schema.Composition{} = composition) do
     draft =
-      case Atelier.Chains.draft(chain) do
+      case Atelier.Compositions.draft(composition) do
         nil -> []
-        draft -> [chain_target(draft, "draft")]
+        draft -> [composition_target(draft, "draft")]
       end
 
     versions =
-      chain
-      |> Atelier.Chains.versions()
+      composition
+      |> Atelier.Compositions.versions()
       |> Enum.reject(&(&1.status == "draft"))
       |> Enum.map(fn version ->
-        live? = version.id == chain.active_version_id
-        chain_target(version, "chain v#{version.version}" <> if(live?, do: " (live)", else: ""))
+        live? = version.id == composition.active_version_id
+
+        composition_target(
+          version,
+          "composition v#{version.version}" <> if(live?, do: " (live)", else: "")
+        )
       end)
 
     draft ++ versions
   end
 
-  defp chain_target(version, label) do
+  defp composition_target(version, label) do
     %__MODULE__{
       label: label,
       definition: version,
       version_id: version.id,
-      target: {:chain_version, version.version}
+      target: {:composition_version, version.version}
     }
   end
 

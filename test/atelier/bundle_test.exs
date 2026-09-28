@@ -39,12 +39,12 @@ defmodule Atelier.BundleTest do
 
     test "carries only the sections it was given" do
       # Partial is the point: one agent travels on its own, and a reader can
-      # tell "no chains" from "chains, none of them".
+      # tell "no compositions" from "compositions, none of them".
       {:ok, decoded} = [agents: [definition("a")]] |> Bundle.encode() |> Bundle.decode()
 
       assert Bundle.present_sections(decoded) == ["agents"]
-      assert Bundle.section(decoded, :chains) == []
-      refute Map.has_key?(decoded, "chains")
+      assert Bundle.section(decoded, :compositions) == []
+      refute Map.has_key?(decoded, "compositions")
     end
 
     test "is byte-stable, so a file that changed means something changed" do
@@ -61,13 +61,24 @@ defmodule Atelier.BundleTest do
       assert decoded["format_version"] == Bundle.format_version()
     end
 
-    test "a chain travels as its steps" do
-      chain = %{key: "infra", name: "Infra", description: nil, steps: [%{"name" => "One"}]}
+    test "a composition travels as its pattern and its topology" do
+      composition = %{
+        key: "infra",
+        name: "Infra",
+        description: nil,
+        pattern: "chain",
+        topology: %{"nodes" => [%{"id" => "n1", "label" => "One"}], "edges" => []}
+      }
 
-      {:ok, decoded} = [chains: [chain]] |> Bundle.encode() |> Bundle.decode()
+      {:ok, decoded} = [compositions: [composition]] |> Bundle.encode() |> Bundle.decode()
 
-      assert [%{"key" => "infra", "steps" => [%{"name" => "One"}]}] =
-               Bundle.section(decoded, :chains)
+      assert [
+               %{
+                 "key" => "infra",
+                 "pattern" => "chain",
+                 "topology" => %{"nodes" => [%{"label" => "One"}]}
+               }
+             ] = Bundle.section(decoded, :compositions)
     end
   end
 

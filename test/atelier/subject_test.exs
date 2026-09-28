@@ -32,7 +32,7 @@ defmodule Atelier.SubjectTest do
     end
 
     test "is read back off a row" do
-      row = %{subject: "composition", composition_id: "c-1", agent_id: nil, chain_id: nil}
+      row = %{subject: "composition", composition_id: "c-1", agent_id: nil}
 
       assert %Subject{kind: :composition, id: "c-1"} = Subject.of(row)
     end
@@ -43,18 +43,17 @@ defmodule Atelier.SubjectTest do
   end
 
   describe "the kinds stay distinct" do
-    test "a composition and a chain with the same id are not the same subject" do
+    test "a composition and an agent with the same id are not the same subject" do
       # They will never share an id in practice, but the point is that the kind
       # is part of the identity rather than decoration on it.
-      refute Subject.same?(Subject.composition("x"), Subject.chain("x"))
+      refute Subject.same?(Subject.composition("x"), Subject.agent("x"))
     end
 
     test "each kind writes only its own column" do
       for {subject, key} <- [
             {Subject.agent("a"), :agent_id},
             {Subject.tool("t"), :tool_name},
-            {Subject.composition("c"), :composition_id},
-            {Subject.chain("h"), :chain_id}
+            {Subject.composition("c"), :composition_id}
           ] do
         assert Map.keys(Subject.columns(subject)) |> Enum.sort() == Enum.sort([:subject, key])
       end

@@ -1,6 +1,6 @@
 defmodule Atelier.Web.BundleController do
   @moduledoc """
-  A downloadable bundle: this database, one agent, or one chain.
+  A downloadable bundle: this database, one agent, or one composition.
 
   A backup somebody can take without shell access, which is what makes "the
   database is the only copy of your prompts" a decision rather than a hope. It
@@ -26,10 +26,16 @@ defmodule Atelier.Web.BundleController do
     end
   end
 
-  def chain(conn, %{"chain_key" => key}) do
-    case Atelier.chain(key) do
-      nil -> send_resp(conn, 404, "Not Found")
-      _chain -> serve(conn, "chain-" <> filename(key), chain: key, label: "chain #{key}")
+  def composition(conn, %{"composition_key" => key}) do
+    case Atelier.composition(key) do
+      nil ->
+        send_resp(conn, 404, "Not Found")
+
+      _composition ->
+        serve(conn, "composition-" <> filename(key),
+          composition: key,
+          label: "composition #{key}"
+        )
     end
   end
 
@@ -42,7 +48,7 @@ defmodule Atelier.Web.BundleController do
     |> send_resp(200, Atelier.export_bundle(opts))
   end
 
-  # An agent key carries `:` and a chain key could carry anything a person
+  # An agent key carries `:` and a composition key could carry anything a person
   # typed. A filename is not a place to find out which characters this
   # someone's operating system minds.
   defp filename(key), do: String.replace(key, ~r/[^A-Za-z0-9._-]+/, "-")

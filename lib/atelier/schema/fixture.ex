@@ -28,7 +28,6 @@ defmodule Atelier.Schema.Fixture do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
-    field(:chain_id, :binary_id)
     field(:composition_id, :binary_id)
     field(:name, :string)
     field(:description, :string)
@@ -46,7 +45,6 @@ defmodule Atelier.Schema.Fixture do
       :subject,
       :agent_id,
       :tool_name,
-      :chain_id,
       :composition_id,
       :name,
       :description,
@@ -61,7 +59,7 @@ defmodule Atelier.Schema.Fixture do
     |> validate_input()
     |> unique_constraint([:agent_id, :name])
     |> unique_constraint([:tool_name, :name])
-    |> unique_constraint([:chain_id, :name])
+    |> unique_constraint([:composition_id, :name])
   end
 
   # A tool fixture has to say which tool and a chain fixture which chain. An
@@ -71,7 +69,6 @@ defmodule Atelier.Schema.Fixture do
     case get_field(changeset, :subject) do
       "tool" -> validate_required(changeset, [:tool_name])
       "composition" -> validate_required(changeset, [:composition_id])
-      "chain" -> validate_required(changeset, [:chain_id])
       _ -> changeset
     end
   end

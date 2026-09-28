@@ -19,8 +19,8 @@ defmodule Atelier.Publish do
   alias Atelier.Config
   alias Atelier.Resolver
   alias Atelier.Schema.Agent
-  alias Atelier.Schema.Chain
-  alias Atelier.Schema.ChainVersion
+  alias Atelier.Schema.Composition
+  alias Atelier.Schema.CompositionVersion
   alias Atelier.Schema.ChangeRequest
   alias Atelier.Schema.Version
 
@@ -111,13 +111,13 @@ defmodule Atelier.Publish do
   # agents its steps pin are invalidated because the host resolves a step's
   # definition through the chain, and a node holding the old pin would keep
   # running it.
-  defp do_publish(%ChangeRequest{subject: "chain"} = change_request, actor, _opts) do
-    with %Chain{} = chain <- ChangeRequests.chain(change_request),
-         %ChainVersion{} = candidate <-
-           repo().get(ChainVersion, change_request.candidate_version_id) do
+  defp do_publish(%ChangeRequest{subject: "composition"} = change_request, actor, _opts) do
+    with %Composition{} = chain <- ChangeRequests.composition(change_request),
+         %CompositionVersion{} = candidate <-
+           repo().get(CompositionVersion, change_request.candidate_version_id) do
       published =
         candidate
-        |> ChainVersion.changeset(%{
+        |> CompositionVersion.changeset(%{
           status: "published",
           published_at: DateTime.utc_now(),
           published_by: actor.id
@@ -126,10 +126,13 @@ defmodule Atelier.Publish do
 
       {:ok, _chain} =
         chain
-        |> Chain.changeset(%{active_version_id: published.id, draft_version_id: nil})
+        |> Composition.changeset(%{active_version_id: published.id, draft_version_id: nil})
         |> repo().update()
 
-      Enum.each(published.steps, &Resolver.invalidate(&1["agent_key"]))
+      Enum.each(
+        Atelier.Compositions.Topology.nodes(published.topology),
+        &Resolver.invalidate(&1["agent_key"])
+      )
 
       ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
 

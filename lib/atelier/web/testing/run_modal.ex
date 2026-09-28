@@ -181,8 +181,8 @@ defmodule Atelier.Web.Testing.RunModal do
     Atelier.Tools.Invocation.run_fixture(fixture, target, mode: mode)
   end
 
-  defp run_fixture(%Subject{kind: :chain}, target, fixture, mode, stubs, actor) do
-    Atelier.Chains.Runner.run(target.definition, fixture,
+  defp run_fixture(%Subject{kind: :composition}, target, fixture, mode, stubs, actor) do
+    Atelier.Engine.run(target.definition, fixture,
       mode: mode,
       tool_stubs: stubs,
       target: target.target,
@@ -216,17 +216,19 @@ defmodule Atelier.Web.Testing.RunModal do
   defp blank_to_nil(value), do: value
 
   # The tools a stubbed run may call: the target definition's, from the
-  # catalog. A chain's are every step's, since any step may call its own.
+  # catalog. A composition's are every step's, since any step may call its own.
   defp stub_tools(nil, _subject), do: []
 
   defp stub_tools(%{definition: %Atelier.Definition{} = definition}, _subject),
     do: Atelier.Web.Testing.Messages.tools_for(definition.tools, Atelier.Tools.list())
 
-  defp stub_tools(%{definition: %Atelier.Schema.ChainVersion{steps: steps} = version}, _subject) do
+  defp stub_tools(%{definition: %Atelier.Schema.CompositionVersion{} = version}, _subject) do
+    steps = Atelier.Compositions.Topology.nodes(version.topology)
+
     names =
       steps
       |> Enum.flat_map(fn step ->
-        case Atelier.Chains.resolve_step(version, step) do
+        case Atelier.Compositions.resolve_node(version, step) do
           {:ok, %Atelier.Definition{tools: tools}} -> List.wrap(tools)
           _ -> []
         end

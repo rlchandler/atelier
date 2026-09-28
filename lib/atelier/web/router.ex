@@ -54,7 +54,13 @@ defmodule Atelier.Web.Router do
         post("/mcp", Atelier.Web.MCPController, :handle)
         get("/traces/:id/export.json", Atelier.Web.TraceController, :export)
         get("/bundle.json", Atelier.Web.BundleController, :download)
-        get("/chains/:chain_key/bundle.json", Atelier.Web.BundleController, :chain)
+
+        get(
+          "/compositions/:composition_key/bundle.json",
+          Atelier.Web.BundleController,
+          :composition
+        )
+
         get("/:agent_key/bundle.json", Atelier.Web.BundleController, :agent)
         get("/:agent_key/runs/compare.md", Atelier.Web.RunsController, :compare)
 
@@ -65,6 +71,11 @@ defmodule Atelier.Web.Router do
           live("/", Atelier.Web.AgentIndexLive, :index)
           # Before `/:agent_key`, which would otherwise claim it.
           live("/new", Atelier.Web.AgentNewLive, :new)
+          # The composition index, draft and trace screens are item 2.11. The
+          # chain screens they replace were deleted with the chain runner in
+          # 2.10, so the builder has no composition editor until then — by
+          # design rather than by accident. The routes below are the ones that
+          # do not need one: change requests and testing.
           live("/tools", Atelier.Web.ToolCatalogLive, :index)
           live("/tools/new", Atelier.Web.ToolCatalogLive, :new)
           live("/tools/:tool_name", Atelier.Web.ToolCatalogLive, :show)
@@ -77,22 +88,28 @@ defmodule Atelier.Web.Router do
           live("/traces", Atelier.Web.TraceIndexLive, :index)
           live("/traces/:id", Atelier.Web.TraceShowLive, :show)
 
-          live("/chains", Atelier.Web.ChainIndexLive, :index)
-          # Before `/chains/:chain_key`, which would otherwise claim it.
-          live("/chains/traces", Atelier.Web.ChainTracesLive, :index)
-          live("/chains/:chain_key", Atelier.Web.ChainShowLive, :show)
-          live("/chains/:chain_key/traces", Atelier.Web.ChainTracesLive, :chain)
-          live("/chains/:chain_key/traces/:run_id", Atelier.Web.ChainTracesLive, :run)
-          # The draft, on its own screen, the way an agent's is.
-          live("/chains/:chain_key/draft", Atelier.Web.ChainDraftLive, :draft)
-          # A chain ships the way an agent does: through a change request.
-          live("/chains/:chain_key/changes", Atelier.Web.ChangeRequestLive, :chain_index)
-          live("/chains/:chain_key/changes/:id", Atelier.Web.ChangeRequestLive, :chain_show)
+          # Before `/compositions/:composition_key`, which would otherwise
+          # claim it. A composition ships the way an agent does: through a
+          # change request.
+          live(
+            "/compositions/:composition_key/changes",
+            Atelier.Web.ChangeRequestLive,
+            :composition_index
+          )
+
+          live(
+            "/compositions/:composition_key/changes/:id",
+            Atelier.Web.ChangeRequestLive,
+            :composition_show
+          )
 
           # Testing is the same three screens — fixtures, cases, runs — for an
-          # agent, a tool, and a chain. One module, told which subject by the
-          # route it was reached through.
-          for {kind, base} <- [tool: "/tools/:tool_name", chain: "/chains/:chain_key"] do
+          # agent, a tool, and a composition. One module, told which subject by
+          # the route it was reached through.
+          for {kind, base} <- [
+                tool: "/tools/:tool_name",
+                composition: "/compositions/:composition_key"
+              ] do
             live("#{base}/fixtures", Atelier.Web.TestingLive, :fixtures)
             live("#{base}/fixtures/new", Atelier.Web.TestingLive, :new_fixture)
             live("#{base}/fixtures/:id/edit", Atelier.Web.TestingLive, :edit_fixture)

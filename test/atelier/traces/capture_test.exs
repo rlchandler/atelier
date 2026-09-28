@@ -66,29 +66,29 @@ defmodule Atelier.CaptureTest do
 
   describe "a chain step's trace" do
     test "records the chain run and step it came from" do
-      chain_run_id = Ecto.UUID.generate()
-      step_run_id = Ecto.UUID.generate()
+      composition_run_id = Ecto.UUID.generate()
+      node_run_id = Ecto.UUID.generate()
 
       {:ok, config} =
         Middleware.init(
           agent_id: "agent-1",
           agent_key: "infra_build:terraform-generator",
           kind: "infra_build:Terraform Generator",
-          chain_run_id: chain_run_id,
-          step_run_id: step_run_id,
-          step_position: 2,
-          step_name: "Terraform Generator"
+          composition_run_id: composition_run_id,
+          node_run_id: node_run_id,
+          iteration: 2,
+          node_label: "Terraform Generator"
         )
 
       state = State.new!(%{agent_id: "agent-1", messages: [Message.new_user!("hi")]})
       {:ok, _} = Middleware.on_server_start(state, config)
       :ok = Atelier.Test.flush_traces()
 
-      [trace] = Atelier.chain_run_traces(chain_run_id)
+      [trace] = Atelier.composition_run_traces(composition_run_id)
       assert trace.id == config.trace_id
-      assert trace.step_run_id == step_run_id
-      assert trace.step_position == 2
-      assert trace.step_name == "Terraform Generator"
+      assert trace.node_run_id == node_run_id
+      assert trace.iteration == 2
+      assert trace.node_label == "Terraform Generator"
     end
   end
 

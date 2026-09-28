@@ -14,10 +14,15 @@
 
 Ecto.Adapters.SQL.Sandbox.mode(Atelier.TestRepo, :manual)
 
-# Tests written against behaviour the engine rewrite will deliver, not against
-# what the code does today. They are deliberately failing and excluded from the
-# default run so the gate stays meaningful; phase 2 fixes the behaviour and
-# removes the tags.
+# Tests written against behaviour the library does not have yet. They are
+# deliberately failing and excluded from the default run so the gate stays
+# meaningful; the tag comes off in the change that makes each one pass.
 #
-#     mix test --include phase2     # see exactly what is still wrong
-ExUnit.start(exclude: [:phase2])
+# What is left under it: percentage rollouts. `Activations` records a 0%
+# publish and `Resolver` never reads it, so a 0% publish routes to everyone.
+# The three that asserted the chain runner's gate and ordering bugs are gone —
+# the runner they described was deleted, and `test/atelier/engine_test.exs`
+# asserts the same three behaviours against the engine instead.
+#
+#     mix test --include unwired     # see exactly what is still wrong
+ExUnit.start(exclude: [:unwired])

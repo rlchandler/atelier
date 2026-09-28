@@ -3,7 +3,7 @@ defmodule Atelier.Runs.GraphRecordTest do
   A run record can describe a graph, which is the thing the old columns could
   not do.
 
-  `step_position` said where a run sat in a line, and `parent_run_id` said it
+  `iteration` said where a run sat in a line, and `parent_run_id` said it
   had one parent. Neither can express a join node waiting on two predecessors,
   or a loop reaching the same node a second time. These assert that the record
   now can — before anything writes one, so item 2.5's engine has something to

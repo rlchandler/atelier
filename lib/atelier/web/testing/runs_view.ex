@@ -196,7 +196,7 @@ defmodule Atelier.Web.Testing.RunsView do
   which is all the runs table has room to show.
   """
   attr(:run, :map, required: true)
-  attr(:steps, :list, default: [], doc: "a chain run's step runs, when it has them")
+  attr(:steps, :list, default: [], doc: "a composition run's step runs, when it has them")
   attr(:file, :map, default: nil, doc: "a written file being read, over the transcript")
 
   def transcript_modal(assigns) do
@@ -226,7 +226,7 @@ defmodule Atelier.Web.Testing.RunsView do
       <%= if @steps != [] do %>
         <div :for={step <- @steps} class="ab-var">
           <div class="ab-item-head">
-            <span class="ab-facet-label">Step {step.step_position}</span>
+            <span class="ab-facet-label">Step {step.iteration}</span>
             <strong>{step.label}</strong>
             <span class={"ab-pill #{if step.status == "completed", do: "ok", else: "err"}"}>{step.status}</span>
           </div>
@@ -326,7 +326,10 @@ defmodule Atelier.Web.Testing.RunsView do
   def target_label(%{target_kind: "draft"}), do: "draft"
   def target_label(%{target_kind: "working"}), do: "unsaved draft"
   def target_label(%{target_kind: "contract", target_ref: ref}), do: "contract v#{ref}"
-  def target_label(%{target_kind: "chain_version", target_ref: ref}), do: "chain v#{ref}"
+
+  def target_label(%{target_kind: "composition_version", target_ref: ref}),
+    do: "composition v#{ref}"
+
   def target_label(%{target_kind: "captured"}), do: "as captured"
   def target_label(%{target_kind: kind}), do: kind
 

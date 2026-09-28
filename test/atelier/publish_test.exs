@@ -346,7 +346,7 @@ defmodule Atelier.PublishTest do
       assert Atelier.activated_version(agent.id, %{"conversation_id" => "any"}) == nil
     end
 
-    @tag :phase2
+    @tag :unwired
     test "publishing to nobody routes nobody", %{agent: agent, cr: cr} do
       # The test above proves the activation table records a 0% publish and
       # that `activated_version/2` reads it. Neither is the serving path:
@@ -453,7 +453,7 @@ defmodule Atelier.PublishTest do
   end
 
   describe "blast radius" do
-    test "names the chains a change would reach", %{agent: agent, live: live} do
+    test "names the compositions a change would reach", %{agent: agent, live: live} do
       step_key = "infra_build:generate-infrastructure-list"
       step_agent = Atelier.agent(step_key)
       step_definition = Atelier.published_definition(step_key)
@@ -466,9 +466,9 @@ defmodule Atelier.PublishTest do
       step_agent = Atelier.agent(step_key)
       {:ok, cr} = Atelier.propose(step_agent, @author, %{title: "Tweak step one"})
 
-      assert %{chains: ["infra_build"]} = Atelier.blast_radius(cr)
+      assert %{compositions: ["infra_build"]} = Atelier.blast_radius(cr)
 
-      # The conversation agent is in no chain, so its radius is empty of them.
+      # The conversation agent is in no composition, so its radius is empty of them.
       _ = {agent, live}
     end
   end

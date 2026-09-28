@@ -111,7 +111,7 @@ defmodule Atelier.Web.Layouts do
   attr(:subject, :any,
     default: nil,
     doc:
-      "`{kind, key}` for a tool's or a chain's testing screens, which get a sub-nav like an agent's"
+      "`{kind, key}` for a tool's or a composition's testing screens, which get a sub-nav like an agent's"
   )
 
   attr(:active, :atom, default: nil)
@@ -219,9 +219,9 @@ defmodule Atelier.Web.Layouts do
             prefix={@prefix}
             active={@active}
           />
-          <a href={Paths.chains(@prefix)} class={nav_class(@active, :chains)}>Chains</a>
+          <a href={Paths.compositions(@prefix)} class={nav_class(@active, :compositions)}>Compositions</a>
           <.subject_subnav
-            :if={match?({:chain, _}, @subject)}
+            :if={match?({:composition, _}, @subject)}
             subject={@subject}
             prefix={@prefix}
             active={@active}
@@ -278,14 +278,14 @@ defmodule Atelier.Web.Layouts do
     """
   end
 
-  # A tool's or a chain's testing screens, under its entry in the nav, the way
+  # A tool's or a composition's testing screens, under its entry in the nav, the way
   # an agent's sit under the agent. Same three words, same order.
   attr(:subject, :any, required: true)
   attr(:prefix, :string, required: true)
   attr(:active, :atom, default: nil)
 
   defp subject_subnav(%{subject: {kind, key}} = assigns) do
-    assigns = assign(assigns, kind: kind, key: key, has_draft: chain_draft?(kind, key))
+    assigns = assign(assigns, kind: kind, key: key, has_draft: composition_draft?(kind, key))
 
     ~H"""
     <div class="ab-subnav">
@@ -294,16 +294,16 @@ defmodule Atelier.Web.Layouts do
       </a>
       <div class="ab-subnav-body">
         <%!-- Like an agent's: the draft is a place, listed while it exists. --%>
-        <a :if={@has_draft} href={Paths.chain_draft(@prefix, @key)} class={nav_class(@active, :draft)}>
+        <a :if={@has_draft} href={Paths.composition_draft(@prefix, @key)} class={nav_class(@active, :draft)}>
           Draft
         </a>
         <%!-- Traces are the run record, not a testing artifact, so they sit at
               the top of the sub-nav — a peer of the global "Traces" link, not a
               fourth entry inside "testing". --%>
         <a
-          :if={@kind == :chain}
-          href={Paths.chain_traces(@prefix, @key)}
-          class={nav_class(@active, :chain_traces)}
+          :if={@kind == :composition}
+          href={Paths.composition_traces(@prefix, @key)}
+          class={nav_class(@active, :composition_traces)}
         >
           Traces
         </a>
@@ -319,12 +319,12 @@ defmodule Atelier.Web.Layouts do
             </a>
           </div>
         </div>
-        <%!-- A chain publishes through a change request, like an agent; a
-              tool's contract does not, so only a chain gets the link. --%>
-        <div :if={@kind == :chain} class="ab-subnav-group">
+        <%!-- A composition publishes through a change request, like an agent; a
+              tool's contract does not, so only a composition gets the link. --%>
+        <div :if={@kind == :composition} class="ab-subnav-group">
           <span class="ab-subnav-head">history</span>
           <div class="ab-subnav-body">
-            <a href={Paths.chain_changes(@prefix, @key)} class={nav_class(@active, :changes)}>
+            <a href={Paths.composition_changes(@prefix, @key)} class={nav_class(@active, :changes)}>
               Change Requests
             </a>
           </div>
@@ -334,14 +334,14 @@ defmodule Atelier.Web.Layouts do
     """
   end
 
-  defp chain_draft?(:chain, key) do
-    case Atelier.Chains.get(key) do
+  defp composition_draft?(:composition, key) do
+    case Atelier.Compositions.get(key) do
       %{draft_version_id: id} -> not is_nil(id)
       _ -> false
     end
   end
 
-  defp chain_draft?(_kind, _key), do: false
+  defp composition_draft?(_kind, _key), do: false
 
   defp testing_nav do
     [
@@ -351,10 +351,10 @@ defmodule Atelier.Web.Layouts do
     ]
   end
 
-  # A subject's display name for the nav heading: an agent's or a chain's stored
+  # A subject's display name for the nav heading: an agent's or a composition's stored
   # name, falling back to the key. A tool's name is its key, so it is shown as-is.
   defp subject_name(:agent, key), do: named(Atelier.Definitions.get_agent_by_key(key), key)
-  defp subject_name(:chain, key), do: named(Atelier.Chains.get(key), key)
+  defp subject_name(:composition, key), do: named(Atelier.Compositions.get(key), key)
   defp subject_name(_kind, key), do: key
 
   defp named(%{name: name}, _key) when is_binary(name) and name != "", do: name

@@ -54,20 +54,20 @@ defmodule Atelier.Web.PathsTest do
     # URL it is on. A depth that does not match the route drops a segment from
     # every link the page renders, and the page itself still loads — so the
     # pairs are asserted rather than counted by hand.
-    test "each chain screen's depth recovers the prefix from its own path" do
+    test "each composition screen's depth recovers the prefix from its own path" do
       mount = "/atelier/agents"
       key = "infra_build"
 
       for {path, depth} <- [
-            {Paths.chain(mount, key), 2},
-            {Paths.chain_draft(mount, key), 3},
-            {Paths.chain_traces(mount), 2},
-            {Paths.chain_traces(mount, key), 3},
-            {Paths.chain_trace(mount, key, "run-1"), 4},
-            {Paths.chain_changes(mount, key), 3},
-            {Paths.chain_change(mount, key, "cr-1"), 4},
-            {Paths.testing(mount, :chain, key, ["fixtures"]), 3},
-            {Paths.testing(mount, :chain, key, ["fixtures", "new"]), 4}
+            {Paths.composition(mount, key), 2},
+            {Paths.composition_draft(mount, key), 3},
+            {Paths.composition_traces(mount), 2},
+            {Paths.composition_traces(mount, key), 3},
+            {Paths.composition_trace(mount, key, "run-1"), 4},
+            {Paths.composition_changes(mount, key), 3},
+            {Paths.composition_change(mount, key, "cr-1"), 4},
+            {Paths.testing(mount, :composition, key, ["fixtures"]), 3},
+            {Paths.testing(mount, :composition, key, ["fixtures", "new"]), 4}
           ] do
         assert Paths.prefix(path, depth) == mount, "#{path} at depth #{depth}"
       end

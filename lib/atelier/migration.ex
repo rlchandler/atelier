@@ -29,8 +29,6 @@ defmodule Atelier.Migration do
 
   use Ecto.Migration
 
-  alias Atelier.Migration.ChainBuilder
-
   @initial_version 1
   @current_version 1
 
@@ -217,63 +215,74 @@ defmodule Atelier.Migration do
   end
 
   @doc """
-  Re-pin chains to their agents' live versions, from a migration.
+  Re-pin compositions to their agents' live versions, from a migration.
 
-  A published chain pins an agent version per step, so a step's agent moving
-  — through `update_definitions/2`, say — changes nothing the chain runs
-  until the chain is republished. This is that republish: a new **published**
-  chain version whose steps pin each agent's current live version (a step
-  that follows live keeps following), made live, with `:changelog`.
+  A published composition pins an agent version per node, so a node's agent
+  moving — through `update_definitions/2`, say — changes nothing the
+  composition runs until it is republished. This is that republish: a new
+  **published** version whose nodes pin each agent's current live version (a
+  node that follows live keeps following), made live, with `:changelog`.
 
       def up do
         Atelier.Migration.update_definitions([...], changelog: "Steps stream")
-        Atelier.Migration.repin_chains(["infra_build"], changelog: "Steps stream")
+        Atelier.Migration.repin_compositions(["infra_build"], changelog: "Steps stream")
       end
 
-  A chain the database does not have, or one with no live version, raises.
+  A composition the database does not have, or one with no live version, raises.
   """
-  @spec repin_chains([String.t()], keyword()) :: [{String.t(), pos_integer()}]
-  def repin_chains(keys, opts \\ []) when is_list(keys) do
+  @spec repin_compositions([String.t()], keyword()) :: [{String.t(), pos_integer()}]
+  def repin_compositions(keys, opts \\ []) when is_list(keys) do
     ensure_tables!(opts)
     changelog = Keyword.get(opts, :changelog, "Re-pinned by a migration")
 
     for key <- keys do
-      chain =
-        Atelier.Chains.get(key) ||
-          raise ArgumentError, "no chain #{inspect(key)} in this database to re-pin"
+      composition =
+        Atelier.Compositions.get(key) ||
+          raise ArgumentError, "no composition #{inspect(key)} in this database to re-pin"
 
       live =
-        Atelier.Chains.active_version(key) ||
-          raise ArgumentError, "chain #{inspect(key)} has no live version to re-pin"
+        Atelier.Compositions.active_version(key) ||
+          raise ArgumentError, "composition #{inspect(key)} has no live version to re-pin"
 
       # Dropping the pin is what makes `create_version/3` pin to the agent's
-      # live version; a step that follows live carries no pin either way.
-      steps =
-        Enum.map(live.steps, fn step ->
-          case step do
-            %{"agent_version" => nil} ->
-              step |> Map.delete("agent_version") |> Map.put("follow_live", true)
-
-            _ ->
-              Map.delete(step, "agent_version")
-          end
-        end)
+      # live version; a node that follows live carries no pin either way. The
+      # edges travel unchanged, because re-pinning is about versions and not
+      # about shape.
+      topology = Map.put(live.topology, "nodes", unpinned(live.topology))
 
       {:ok, version} =
-        Atelier.Chains.create_version(chain, steps, status: "published", changelog: changelog)
+        Atelier.Compositions.create_version(composition, topology,
+          status: "published",
+          changelog: changelog
+        )
 
       version =
         version
-        |> Atelier.Schema.ChainVersion.changeset(%{
+        |> Atelier.Schema.CompositionVersion.changeset(%{
           published_at: DateTime.utc_now(),
           published_by: "migration"
         })
         |> Atelier.Config.repo!().update!()
 
-      {:ok, _chain} = Atelier.Chains.activate(chain, version)
-      Enum.each(version.steps, &Atelier.Resolver.invalidate_local(&1["agent_key"]))
+      {:ok, _composition} = Atelier.Compositions.activate(composition, version)
+
+      Enum.each(
+        Atelier.Compositions.Topology.nodes(version.topology),
+        &Atelier.Resolver.invalidate_local(&1["agent_key"])
+      )
+
       {key, version.version}
     end
+  end
+
+  defp unpinned(topology) do
+    Enum.map(Atelier.Compositions.Topology.nodes(topology), fn
+      %{"agent_version" => nil} = node ->
+        node |> Map.delete("agent_version") |> Map.put("follow_live", true)
+
+      node ->
+        Map.delete(node, "agent_version")
+    end)
   end
 
   @doc "Remove tool contracts by name, for a migration that imported them inline."
@@ -307,51 +316,6 @@ defmodule Atelier.Migration do
   @spec remove_definitions([String.t()], keyword()) :: :ok
   def remove_definitions(keys, opts \\ []) when is_list(keys),
     do: Atelier.Bundle.Writer.remove_agents(migration_repo(), keys, migration_opts(opts))
-
-  @doc """
-  Import chains written out in the migration itself.
-
-  The counterpart to `import_definitions/2`, for the arrangement rather than the
-  agents. Run it **after** the agents its steps name, in the same migration or
-  an earlier one: a step pins an agent version, and there is nothing to pin to
-  otherwise.
-
-      def up do
-        Atelier.Migration.import_definitions([...])
-
-        Atelier.Migration.import_chains([
-          %{
-            key: "infra_build",
-            name: "Infrastructure build",
-            steps: [
-              %{name: "Generate list", agent_key: "infra_build:generate"},
-              %{name: "Run plan", agent_key: "infra_build:run-plan", gate: "approval"}
-            ]
-          }
-        ])
-      end
-
-  `position` is filled in from the order of the list, and `agent_version`
-  defaults to `1` — the version an import writes. A step that should follow its
-  agent's live version instead says `follow_live: true`.
-
-  Raises when a step names an agent this database does not have, because the
-  alternative is a chain that imports cleanly and fails on its first run.
-  """
-  @spec import_chains([map()], keyword()) :: map()
-  def import_chains(chains, opts \\ []) when is_list(chains) do
-    chains = Enum.map(chains, &normalise_chain/1)
-
-    ensure_step_agents!(chains, opts)
-
-    %{"kind" => "atelier_bundle", "format_version" => 1, "chains" => chains}
-    |> import_decoded(opts)
-  end
-
-  @doc "Remove chains by key, for a migration that imported them inline."
-  @spec remove_chains([String.t()], keyword()) :: :ok
-  def remove_chains(keys, opts \\ []) when is_list(keys),
-    do: Atelier.Bundle.Writer.remove_chains(migration_repo(), keys, migration_opts(opts))
 
   defp import_decoded(bundle, opts) do
     ensure_tables!(opts)
@@ -406,35 +370,6 @@ defmodule Atelier.Migration do
     end
   end
 
-  # Both front doors run through the builder: a map handed straight to
-  # `import_chains/2` is held to the same checks as one written out with it,
-  # rather than having a second, laxer way in.
-  defp normalise_chain(attrs) do
-    attrs = stringify(attrs)
-
-    ChainBuilder.new()
-    |> put_key(attrs)
-    |> put_if(:name, attrs["name"])
-    |> put_if(:description, attrs["description"])
-    |> add_steps(Map.get(attrs, "steps", []))
-    |> ChainBuilder.build()
-  end
-
-  defp put_key(chain, %{"key" => key}) when is_binary(key) and key != "",
-    do: ChainBuilder.key(chain, key)
-
-  defp put_key(_chain, attrs),
-    do: raise(ArgumentError, "a chain needs a key: #{inspect(attrs)}")
-
-  defp put_if(chain, _fun, nil), do: chain
-  defp put_if(chain, fun, value), do: apply(ChainBuilder, fun, [chain, value])
-
-  defp add_steps(chain, steps) when is_list(steps),
-    do: Enum.reduce(steps, chain, &ChainBuilder.add_step(&2, &1))
-
-  defp add_steps(_chain, other),
-    do: raise(ArgumentError, "a chain's steps must be a list, got: #{inspect(other)}")
-
   defp stringify(map) when is_map(map) and not is_struct(map),
     do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
 
@@ -442,32 +377,6 @@ defmodule Atelier.Migration do
 
   # A step naming an agent nothing has is a chain that imports cleanly and
   # fails on its first run, several deploys from the migration that wrote it.
-  defp ensure_step_agents!(chains, opts) do
-    keys =
-      for chain <- chains, step <- chain["steps"], key = step["agent_key"], do: key
-
-    missing = Enum.reject(Enum.uniq(keys), &agent_exists?(&1, opts))
-
-    if missing != [] do
-      raise ArgumentError,
-            "these chain steps name agents this database does not have: " <>
-              "#{Enum.join(missing, ", ")}. Import the agents first — a step pins " <>
-              "an agent version, and there is nothing to pin to otherwise."
-    end
-  end
-
-  defp agent_exists?(key, opts) do
-    table =
-      case Keyword.get(opts, :prefix) do
-        nil -> ~s("atelier_agents")
-        prefix -> ~s("#{prefix}"."atelier_agents")
-      end
-
-    query = "SELECT 1 FROM #{table} WHERE key = $1"
-
-    Ecto.Adapters.SQL.query!(migration_repo(), query, [key]).rows != []
-  end
-
   # An import before the schema exists is a missing-relation error three frames
   # deep; saying so plainly is cheaper than reading it.
   defp ensure_tables!(opts) do

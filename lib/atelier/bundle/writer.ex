@@ -65,12 +65,12 @@ defmodule Atelier.Bundle.Writer do
   def remove(repo, bundle, opts \\ []) do
     with {:ok, bundle} <- Bundle.decode(bundle) do
       keys = bundle |> Bundle.section("agents") |> Enum.map(&agent_key/1)
-      chains = bundle |> Bundle.section("chains") |> Enum.map(&Map.get(&1, "key"))
+      compositions = bundle |> Bundle.section("compositions") |> Enum.map(&Map.get(&1, "key"))
 
       remove_agents(repo, keys, opts)
-      remove_chains(repo, chains, opts)
+      remove_compositions(repo, compositions, opts)
 
-      {:ok, %{empty() | written: keys ++ chains}}
+      {:ok, %{empty() | written: keys ++ compositions}}
     end
   end
 
@@ -92,17 +92,18 @@ defmodule Atelier.Bundle.Writer do
     :ok
   end
 
-  @doc "Remove chains by key."
-  @spec remove_chains(module(), [String.t()], keyword()) :: :ok
-  def remove_chains(_repo, [], _opts), do: :ok
+  @doc "Remove compositions by key."
+  @spec remove_compositions(module(), [String.t()], keyword()) :: :ok
+  def remove_compositions(_repo, [], _opts), do: :ok
 
-  def remove_chains(repo, keys, opts) do
-    table = table("atelier_chains", opts)
-    versions = table("atelier_chain_versions", opts)
+  def remove_compositions(repo, keys, opts) do
+    table = table("atelier_compositions", opts)
+    versions = table("atelier_composition_versions", opts)
 
     query!(
       repo,
-      "DELETE FROM #{versions} WHERE chain_id IN (SELECT id FROM #{table} WHERE key = ANY($1))",
+      "DELETE FROM #{versions} WHERE composition_id IN " <>
+        "(SELECT id FROM #{table} WHERE key = ANY($1))",
       [keys]
     )
 
@@ -115,8 +116,8 @@ defmodule Atelier.Bundle.Writer do
   defp write_section(repo, "agents", items, opts),
     do: Enum.reduce(items, empty(), &merge(&2, write_agent(repo, &1, opts)))
 
-  defp write_section(repo, "chains", items, opts),
-    do: Enum.reduce(items, empty(), &merge(&2, write_chain(repo, &1, opts)))
+  defp write_section(repo, "compositions", items, opts),
+    do: Enum.reduce(items, empty(), &merge(&2, write_composition(repo, &1, opts)))
 
   defp write_section(repo, "tools", items, opts),
     do:
@@ -289,35 +290,44 @@ defmodule Atelier.Bundle.Writer do
 
   ## Chains ---------------------------------------------------------------------
 
-  defp write_chain(repo, entry, opts) do
+  ## Compositions ---------------------------------------------------------------
+
+  # A composition lands as one published version holding the topology it
+  # travelled with. The pattern comes from the file rather than being guessed:
+  # a graph imported as a chain would be refused by the chain pattern, and
+  # guessing the other way would let an illegal shape through.
+  defp write_composition(repo, entry, opts) do
     key = Map.get(entry, "key")
-    steps = Map.get(entry, "steps", [])
+    topology = Map.get(entry, "topology") || %{}
+    pattern = Map.get(entry, "pattern") || "chain"
     now = now()
 
-    if chain_exists?(repo, key, opts) do
+    if composition_exists?(repo, key, opts) do
       %{empty() | skipped: [key]}
     else
-      chain_id = uuid()
+      composition_id = uuid()
       version_id = uuid()
 
-      insert!(repo, "atelier_chains", opts, %{
-        "id" => chain_id,
+      insert!(repo, "atelier_compositions", opts, %{
+        "id" => composition_id,
         "key" => key,
         "name" => Map.get(entry, "name") || key,
         "description" => Map.get(entry, "description"),
+        "pattern" => pattern,
         "active_version_id" => version_id,
         "inserted_at" => now,
         "updated_at" => now
       })
 
-      insert!(repo, "atelier_chain_versions", opts, %{
+      insert!(repo, "atelier_composition_versions", opts, %{
         "id" => version_id,
-        "chain_id" => chain_id,
+        "composition_id" => composition_id,
         "version" => 1,
         "status" => "published",
-        "steps" => steps,
+        "pattern" => pattern,
+        "topology" => topology,
         "content_hash" =>
-          Map.get(entry, "content_hash") || Definition.content_hash(%{"steps" => steps}),
+          Map.get(entry, "content_hash") || Definition.content_hash(%{"topology" => topology}),
         "changelog" => "Imported",
         "published_at" => now,
         "inserted_at" => now,
@@ -328,8 +338,8 @@ defmodule Atelier.Bundle.Writer do
     end
   end
 
-  defp chain_exists?(repo, key, opts) do
-    query!(repo, "SELECT 1 FROM #{table("atelier_chains", opts)} WHERE key = $1", [key]).rows !=
+  defp composition_exists?(repo, key, opts) do
+    query!(repo, "SELECT 1 FROM #{table("atelier_compositions", opts)} WHERE key = $1", [key]).rows !=
       []
   end
 
@@ -436,8 +446,8 @@ defmodule Atelier.Bundle.Writer do
     ).rows != []
   end
 
-  defp subject_clause(%{"subject" => "chain", "chain_id" => id}),
-    do: {"subject = $1 AND chain_id = $2", ["chain", dump_uuid(id)]}
+  defp subject_clause(%{"subject" => "composition", "composition_id" => id}),
+    do: {"subject = $1 AND composition_id = $2", ["composition", dump_uuid(id)]}
 
   defp subject_clause(%{"subject" => "tool", "tool_name" => name}),
     do: {"subject = $1 AND tool_name = $2", ["tool", name]}
@@ -446,16 +456,21 @@ defmodule Atelier.Bundle.Writer do
     do: {"subject = $1 AND agent_id = $2", ["agent", dump_uuid(id)]}
 
   # A bundle names a case's subject the way a person would — an agent key, a
-  # chain key, a tool name — because a row id means nothing in another database.
+  # composition key, a tool name — because a row id means nothing in another
+  # database.
   defp subject_columns(repo, entry, opts) do
-    case {entry["agent_key"], entry["chain_key"], entry["tool_name"]} do
+    case {entry["agent_key"], entry["composition_key"], entry["tool_name"]} do
       {key, _, _} when is_binary(key) ->
         with %{"id" => id} <- existing_agent(repo, key, opts),
              do: {:ok, %{"subject" => "agent", "agent_id" => id}}
 
       {_, key, _} when is_binary(key) ->
-        case query!(repo, "SELECT id FROM #{table("atelier_chains", opts)} WHERE key = $1", [key]).rows do
-          [[id]] -> {:ok, %{"subject" => "chain", "chain_id" => load_uuid(id)}}
+        case query!(
+               repo,
+               "SELECT id FROM #{table("atelier_compositions", opts)} WHERE key = $1",
+               [key]
+             ).rows do
+          [[id]] -> {:ok, %{"subject" => "composition", "composition_id" => load_uuid(id)}}
           _ -> :error
         end
 

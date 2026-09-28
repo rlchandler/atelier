@@ -1,6 +1,6 @@
 defmodule Atelier.Bundle do
   @moduledoc """
-  Everything Atelier stores, as one file: agents, chains, tool contracts,
+  Everything Atelier stores, as one file: agents, compositions, tool contracts,
   middleware contracts, fixtures and test cases.
 
   One format, four directions. It is what `Atelier.export_bundle/1` writes and
@@ -11,7 +11,7 @@ defmodule Atelier.Bundle do
 
   ## Partial by design
 
-  A bundle holds whatever it holds. One agent, one chain, the lot — restoring a
+  A bundle holds whatever it holds. One agent, one composition, the lot — restoring a
   database and handing somebody a single agent are the same operation at
   different sizes, and a format that insisted on completeness would make the
   second impossible. Import writes the sections that are present and reports
@@ -33,7 +33,7 @@ defmodule Atelier.Bundle do
 
   @format_version 1
 
-  @sections ~w(agents chains tools middleware fixtures cases)
+  @sections ~w(agents compositions tools middleware fixtures cases)
 
   # The first thing in the file, for the person who opened it because they
   # wanted to change a prompt. Editing here changes nothing that runs: a
@@ -54,7 +54,7 @@ defmodule Atelier.Bundle do
   @doc """
   A bundle as deterministic JSON.
 
-  `parts` carries any of `:agents` (definitions), `:chains`, `:tools`,
+  `parts` carries any of `:agents` (definitions), `:compositions`, `:tools`,
   `:middleware`, `:fixtures` and `:cases`. Anything absent is absent from the
   file rather than present and empty, so a one-agent bundle reads as one agent.
 
@@ -140,17 +140,22 @@ defmodule Atelier.Bundle do
 
   defp payload("agents", %{} = map), do: map
 
-  defp payload("chains", %{key: key} = chain) do
+  # A composition travels as its pattern and its topology. The pattern is not
+  # decoration: it is what decides whether the arrangement is legal, so a
+  # bundle that carried nodes and edges without it would import a shape nothing
+  # could validate.
+  defp payload("compositions", %{key: key} = composition) do
     %{
       "key" => key,
-      "name" => Map.get(chain, :name),
-      "description" => Map.get(chain, :description),
-      "steps" => Map.get(chain, :steps, []),
-      "content_hash" => Map.get(chain, :content_hash)
+      "name" => Map.get(composition, :name),
+      "description" => Map.get(composition, :description),
+      "pattern" => Map.get(composition, :pattern) || "chain",
+      "topology" => Map.get(composition, :topology, %{}),
+      "content_hash" => Map.get(composition, :content_hash)
     }
   end
 
-  defp payload("chains", %{} = map), do: stringify(map)
+  defp payload("compositions", %{} = map), do: stringify(map)
 
   defp payload(_section, %_{} = struct),
     do: struct |> Map.from_struct() |> drop_local() |> stringify()
@@ -160,7 +165,7 @@ defmodule Atelier.Bundle do
   # Ids and timestamps are local bookkeeping: the same agent in another database
   # is the same agent, and carrying a row id would make it mean "this row here".
   defp drop_local(map),
-    do: Map.drop(map, [:id, :inserted_at, :updated_at, :__meta__, :agent_id, :chain_id])
+    do: Map.drop(map, [:id, :inserted_at, :updated_at, :__meta__, :agent_id, :composition_id])
 
   defp stringify(map) when is_map(map),
     do: Map.new(map, fn {k, v} -> {to_string(k), stringify(v)} end)

@@ -30,7 +30,7 @@ defmodule Atelier.Web.ChangeRequestLive do
   alias Atelier.Actor
   alias Atelier.Actors
   alias Atelier.ChangeRequests
-  alias Atelier.Chains
+  alias Atelier.Compositions
   alias Atelier.Definitions
   alias Atelier.Publish
   alias Atelier.Schema.ChangeRequest
@@ -40,13 +40,13 @@ defmodule Atelier.Web.ChangeRequestLive do
   alias Atelier.Web.Paths
   alias Atelier.Web.Router, as: BuilderRouter
 
-  # The same screen reviews an agent's request and a chain's: which it is comes
+  # The same screen reviews an agent's request and a composition's: which it is comes
   # from the route, and only the "what changes" card reads differently.
   @impl true
   def mount(params, session, socket) do
     {kind, key} =
       case params do
-        %{"chain_key" => key} -> {:chain, key}
+        %{"composition_key" => key} -> {:composition, key}
         %{"agent_key" => key} -> {:agent, key}
       end
 
@@ -81,20 +81,20 @@ defmodule Atelier.Web.ChangeRequestLive do
      )}
   end
 
-  # /:agent_key/changes is two deep and /chains/:key/changes three; an `:id`
+  # /:agent_key/changes is two deep and /compositions/:key/changes three; an `:id`
   # adds one more.
   defp depth(kind, params) do
-    base = if kind == :chain, do: 3, else: 2
+    base = if kind == :composition, do: 3, else: 2
     if Map.has_key?(params, "id"), do: base + 1, else: base
   end
 
-  defp load(%{assigns: %{kind: :chain}} = socket, params) do
-    chain = Chains.get(socket.assigns.key)
-    subject = chain && Subject.chain(chain)
+  defp load(%{assigns: %{kind: :composition}} = socket, params) do
+    composition = Compositions.get(socket.assigns.key)
+    subject = composition && Subject.composition(composition)
     requests = (subject && ChangeRequests.list_for(subject)) || []
 
     socket
-    |> assign(agent: nil, chain: chain, subject: subject, requests: requests)
+    |> assign(agent: nil, composition: composition, subject: subject, requests: requests)
     |> assign(selected: selected_request(requests, params))
     |> assign_review()
   end
@@ -105,7 +105,7 @@ defmodule Atelier.Web.ChangeRequestLive do
     requests = (agent && ChangeRequests.list(agent.id)) || []
 
     socket
-    |> assign(agent: agent, chain: nil, subject: subject, requests: requests)
+    |> assign(agent: agent, composition: nil, subject: subject, requests: requests)
     |> assign(selected: selected_request(requests, params))
     |> assign_review()
   end
@@ -325,12 +325,12 @@ defmodule Atelier.Web.ChangeRequestLive do
   end
 
   defp explain({:unknown_verifications, names}) do
-    "#{Enum.join(names, ", ")} — no such verification; the step would fail as soon as it finished"
+    "#{Enum.join(names, ", ")} — no such verification; the node would fail as soon as it finished"
   end
 
-  defp explain({:unresolvable_steps, names}) do
+  defp explain({:unresolvable_nodes, names}) do
     "#{Enum.join(names, ", ")} #{if length(names) == 1, do: "names", else: "name"} an agent " <>
-      "version nothing can resolve — the chain would stop there"
+      "version nothing can resolve — the composition would stop there"
   end
 
   defp explain(other), do: inspect(other)
@@ -355,14 +355,14 @@ defmodule Atelier.Web.ChangeRequestLive do
       title="Change Requests"
       prefix={@prefix}
       agent_key={if @kind == :agent, do: @key}
-      subject={if @kind == :chain, do: {:chain, @key}}
+      subject={if @kind == :composition, do: {:composition, @key}}
       active={:changes}
     >
       <:breadcrumb>
         <a :if={@kind == :agent} href={Paths.index(@prefix)}>Agents</a>
-        <a :if={@kind == :chain} href={Paths.chains(@prefix)}>Chains</a> /
+        <a :if={@kind == :composition} href={Paths.compositions(@prefix)}>Compositions</a> /
         <a :if={@kind == :agent} href={Paths.agent(@prefix, @key)}>{agent_display_name(@key)}</a>
-        <a :if={@kind == :chain} href={Paths.chain(@prefix, @key)}>{(@chain && (@chain.name || @chain.key)) || @key}</a>
+        <a :if={@kind == :composition} href={Paths.composition(@prefix, @key)}>{(@composition && (@composition.name || @composition.key)) || @key}</a>
         / Change Requests
       </:breadcrumb>
 
@@ -371,7 +371,7 @@ defmodule Atelier.Web.ChangeRequestLive do
       <div :if={@requests == []} class="ab-card">
         <p class="ab-empty">
           No change requests. Editing a draft and opening one is the only way
-          {if @kind == :chain, do: "a chain", else: "an agent"} reaches production —
+          {if @kind == :composition, do: "a composition", else: "an agent"} reaches production —
           there is deliberately no direct publish.
         </p>
       </div>
@@ -506,9 +506,9 @@ defmodule Atelier.Web.ChangeRequestLive do
             </details>
           </div>
 
-          <%!-- A chain's candidate, as it would run: the whole arrangement,
+          <%!-- A composition's candidate, as it would run: the whole arrangement,
                 since a reviewer approves an order and a set of hand-offs. --%>
-          <div :if={@kind == :chain && @diff && @diff["to"] != []} class="ab-scroll" style="margin-top:.8rem">
+          <div :if={@kind == :composition && @diff && @diff["to"] != []} class="ab-scroll" style="margin-top:.8rem">
             <table>
               <thead>
                 <tr>
@@ -539,11 +539,11 @@ defmodule Atelier.Web.ChangeRequestLive do
 
         <div :if={@radius && @kind == :agent} class="ab-card">
           <h2>What it reaches</h2>
-          <p :if={@radius.chains == [] and @radius.tools == []} class="ab-empty">
+          <p :if={@radius.compositions == [] and @radius.tools == []} class="ab-empty">
             Nothing else uses this agent.
           </p>
-          <p :if={@radius.chains != []}>
-            Chains: <span class="ab-mono">{Enum.join(@radius.chains, ", ")}</span>
+          <p :if={@radius.compositions != []}>
+            Compositions: <span class="ab-mono">{Enum.join(@radius.compositions, ", ")}</span>
             — publishing this changes those pipelines the next time they are republished.
           </p>
           <p :if={@radius.tools != []}>
@@ -554,7 +554,7 @@ defmodule Atelier.Web.ChangeRequestLive do
         <div class="ab-card">
           <h2>Evidence</h2>
           <p :if={@required_cases == []} class="ab-empty">
-            This {if @kind == :chain, do: "chain", else: "agent"} has no required test cases.
+            This {if @kind == :composition, do: "composition", else: "agent"} has no required test cases.
             Nothing is blocking on tests — which is worth knowing before approving, not after.
           </p>
           <ul :if={@required_cases != []}>

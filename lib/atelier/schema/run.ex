@@ -40,9 +40,7 @@ defmodule Atelier.Schema.Run do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
-    field(:chain_id, :binary_id)
     field(:composition_id, :binary_id)
-    field(:step_position, :integer)
 
     # Where this run sits in a composition's graph. `node_id` is the node in
     # the version's topology, `iteration` counts visits to it (a loop reaches
@@ -84,9 +82,7 @@ defmodule Atelier.Schema.Run do
     :subject,
     :agent_id,
     :tool_name,
-    :chain_id,
     :composition_id,
-    :step_position,
     :node_id,
     :iteration,
     :predecessor_run_ids,
@@ -120,7 +116,7 @@ defmodule Atelier.Schema.Run do
     |> validate_subject()
     |> unique_constraint([:agent_id, :seq])
     |> unique_constraint([:tool_name, :seq])
-    |> unique_constraint([:chain_id, :seq])
+    |> unique_constraint([:composition_id, :seq])
     |> unique_constraint([:composition_id, :seq])
     # The engine's claim: one row per node per visit, so two callers racing for
     # a node resolve into one winner and one `:taken`.
@@ -131,7 +127,6 @@ defmodule Atelier.Schema.Run do
     case get_field(changeset, :subject) do
       "tool" -> validate_required(changeset, [:tool_name])
       "composition" -> validate_required(changeset, [:composition_id])
-      "chain" -> validate_required(changeset, [:chain_id])
       _ -> validate_required(changeset, [:agent_id])
     end
   end

@@ -45,9 +45,9 @@ defmodule Atelier do
   name you can guess:
 
     * **A singular noun fetches one thing and returns `nil` when there is
-      none** — `agent/1`, `chain/1`, `run/1`, `trace/1`, `fixture/1`, `tool/1`.
+      none** — `agent/1`, `composition/1`, `run/1`, `trace/1`, `fixture/1`, `tool/1`.
       A `!` variant raises instead where one exists.
-    * **A plural noun lists them** — `agents/1`, `chains/0`, `runs/2`.
+    * **A plural noun lists them** — `agents/1`, `compositions/0`, `runs/2`.
 
   There is no `get_` anywhere on this module. The contexts behind it use
   `get/1` and `get_agent_by_key/1`, because there the word distinguishes a
@@ -56,7 +56,7 @@ defmodule Atelier do
 
   Verbs are used where something happens rather than being read: `create_*`
   writes a row, `new_*` builds a value and writes nothing, and the rest say what
-  they do — `publish/3`, `approve/3`, `advance_chain/2`.
+  they do — `publish/3`, `approve/3`, `advance_composition/2`.
 
   ## What you can do here
 
@@ -128,11 +128,14 @@ defmodule Atelier do
   `middleware_implementation/1`, `unimplemented_middleware/1`,
   `middleware_names/1`.
 
-  ### Chains
+  ### Compositions
 
-  `chains/0`, `chain/1`, `chain_versions/1`, `chain_version/1`,
-  `create_chain_version/3`, `reorder_chain/3`, `chain_step/2`, `start_chain/3`,
-  `advance_chain/2`, `approve_chain/2`, `run_chain/3`, `chain_step_runs/1`.
+  `compositions/0`, `composition/1`, `composition_versions/1`,
+  `composition_version/1`, `create_composition/4`,
+  `create_composition_version/3`, `activate_composition_version/2`,
+  `start_composition/3`, `ready_nodes/1`, `advance_composition/2`,
+  `approve_node/3`, `run_composition/3`, `retry_composition/1`,
+  `composition_runs/1`, `node_runs/1`.
 
   ### Environments and transfer
 
@@ -206,7 +209,9 @@ defmodule Atelier do
   alias Atelier.Activations
   alias Atelier.Actor
   alias Atelier.Actors
-  alias Atelier.Chains
+  alias Atelier.Compositions
+  alias Atelier.Engine
+  alias Atelier.Patterns
   alias Atelier.ChangeRequests
   alias Atelier.Config
   alias Atelier.Context
@@ -293,10 +298,10 @@ defmodule Atelier do
   `:fallback` you supply. It always returns a definition — an agent that cannot
   be resolved is an outage, and this library's job is to not be the cause of one.
 
-  `chain: "key"` asks instead for the version that chain's live version pins
-  for this agent, so a step changes when the chain is republished rather than
-  when the step's agent is. A chain without that step falls through to the
-  agent's own live definition.
+  `composition: "key"` asks instead for the version that composition's live
+  version pins for this agent, so a node changes when the composition is
+  republished rather than when the node's agent is. A composition without that
+  node falls through to the agent's own live definition.
   """
   @spec definition(String.t(), keyword()) :: Definition.t()
   defdelegate definition(agent_key, opts \\ []), to: Resolver, as: :resolve
@@ -369,7 +374,7 @@ defmodule Atelier do
   # ── Shipping ───────────────────────────────────────────────────────────────
 
   @doc "Turn an agent's draft into a change request for review."
-  defdelegate propose(agent_or_chain, actor, attrs), to: ChangeRequests, as: :open
+  defdelegate propose(agent_or_composition, actor, attrs), to: ChangeRequests, as: :open
 
   @doc "Every change request for an agent."
   defdelegate change_requests(agent_key, opts \\ []), to: ChangeRequests, as: :list
@@ -416,7 +421,7 @@ defmodule Atelier do
   """
   defdelegate blockers(change_request, actor), to: ChangeRequests
 
-  @doc "What else a change request touches: the tools and chains in its blast radius."
+  @doc "What else a change request touches: the tools and compositions in its blast radius."
   defdelegate blast_radius(change_request), to: ChangeRequests
 
   @doc "The definition a change request would publish."
@@ -530,7 +535,7 @@ defmodule Atelier do
   Build the agent your runtime would run, and hand it back instead of running it.
 
   Takes an agent key or a definition. A key resolves through `definition/2`
-  — the live version, or with `chain:` the one that chain pins — which is what
+  — the live version, or with `composition:` the one that composition pins — which is what
   production wants; a definition builds exactly that one, which is what the
   builder wants for a draft or a candidate nothing has published yet.
 
@@ -614,7 +619,7 @@ defmodule Atelier do
   @doc """
   The surfaces the library ships, by the screen they are for:
   `:draft`, `:fixture`, `:case`, `:runs`, `:trace`, `:agent`, `:index`,
-  `:contract`, `:chain`, `:change_request`, `:new_agent`.
+  `:contract`, `:change_request`, `:new_agent`.
   """
   @spec assistant_surfaces() :: %{atom() => module()}
   def assistant_surfaces do
@@ -627,7 +632,6 @@ defmodule Atelier do
       agent: Atelier.Assistant.Surfaces.Agent,
       index: Atelier.Assistant.Surfaces.Index,
       contract: Atelier.Assistant.Surfaces.Contract,
-      chain: Atelier.Assistant.Surfaces.Chain,
       change_request: Atelier.Assistant.Surfaces.ChangeRequest,
       new_agent: Atelier.Assistant.Surfaces.NewAgent
     }
@@ -1005,13 +1009,7 @@ defmodule Atelier do
   """
   defdelegate seed_middleware_contracts(), to: Middleware.Modules, as: :seed
 
-  # ── Chains ─────────────────────────────────────────────────────────────────
-
-  @doc "Every chain."
-  defdelegate chains(), to: Chains, as: :list
-
-  @doc "One chain by key, or `nil`."
-  defdelegate chain(key), to: Chains, as: :get
+  # ── Compositions ───────────────────────────────────────────────────────────
 
   @doc """
   Author a new agent: an agent with no live version and a version 1 draft
@@ -1025,77 +1023,78 @@ defmodule Atelier do
   @doc "Whether a string is a key a host could ask for."
   defdelegate valid_agent_key?(key), to: Definitions, as: :valid_key?
 
-  @doc "Every version of a chain."
-  defdelegate chain_versions(chain), to: Chains, as: :versions
-
-  @doc "The live version of a chain, or `nil`."
-  defdelegate chain_version(key), to: Chains, as: :active_version
-
-  @doc "Record a new version of a chain."
-  defdelegate create_chain_version(chain, steps, opts \\ []), to: Chains, as: :create_version
-
-  @doc "Make a chain version the live one."
-  defdelegate activate_chain_version(chain, version), to: Chains, as: :activate
-
-  @doc "Reorder a chain's steps."
-  defdelegate reorder_chain(chain, step_names, opts \\ []), to: Chains, as: :reorder
-
-  @doc "Author a chain: a chain row and a version 1 draft with its first steps."
-  defdelegate create_chain(attrs, actor), to: Chains, as: :create
-
-  @doc "A chain's open draft, or `nil`."
-  defdelegate chain_draft(chain), to: Chains, as: :draft
-
-  @doc "Open a chain draft from its live version, or return the one open."
-  defdelegate open_chain_draft(chain, actor), to: Chains, as: :open_draft
-
-  @doc "Replace a chain draft's steps: a list of step maps, in run order."
-  defdelegate save_chain_draft(draft, steps, actor), to: Chains, as: :save_draft
-
-  @doc "Discard a chain's open draft."
-  defdelegate discard_chain_draft(chain, actor), to: Chains, as: :discard_draft
-
-  @doc "Chain runs, newest first, across every chain or for one (`chain_id:`)."
-  defdelegate chain_runs(opts \\ []), to: Atelier.Runs, as: :chain_runs
-
-  @doc "A chain run's step traces, in the order they started."
-  defdelegate chain_run_traces(chain_run_id), to: Atelier.Traces, as: :for_chain_run
-
-  @doc "Change requests for a subject — an agent or a chain — newest first."
+  @doc "Change requests for a subject — an agent or a composition — newest first."
   defdelegate change_requests_for(subject, opts \\ []), to: ChangeRequests, as: :list_for
 
-  @doc "The definition a chain step runs."
-  defdelegate chain_step(chain_key, step_name), to: Chains, as: :step_definition
+  @doc "Every composition."
+  defdelegate compositions(), to: Compositions, as: :list
+
+  @doc "One composition by key, or `nil`."
+  defdelegate composition(key), to: Compositions, as: :get
+
+  @doc "Every version of a composition, newest first."
+  defdelegate composition_versions(composition), to: Compositions, as: :versions
+
+  @doc "The live version of a composition, or `nil`."
+  defdelegate composition_version(key), to: Compositions, as: :active_version
 
   @doc """
-  Open a chain run, without running anything yet.
+  Author a composition: a row, and a first version from the pattern's own form.
 
-  The same runner production drives (`Atelier.Chains.Host`) and the builder's
-  chain tests run through; see `advance_chain/2`.
+  A chain is authored as a list of steps, a graph as nodes and edges — the
+  pattern normalises whichever into the topology the engine runs.
   """
-  defdelegate start_chain(chain_or_version, fixture_or_input, opts \\ []),
-    to: Chains.Runner,
-    as: :start
+  defdelegate create_composition(key, pattern, authored, opts \\ []),
+    to: Compositions,
+    as: :create
+
+  @doc "Record a new version of a composition from a topology."
+  defdelegate create_composition_version(composition, topology, opts \\ []),
+    to: Compositions,
+    as: :create_version
+
+  @doc "Make a composition version the live one."
+  defdelegate activate_composition_version(composition, version), to: Compositions, as: :activate
+
+  @doc "Every pattern this build can run."
+  defdelegate patterns(), to: Patterns, as: :names
 
   @doc """
-  Run a chain run's next incomplete step and return: `{:advanced, run}`,
-  `{:gated, run, step}`, `{:done, run}`, or `{:failed, run, step, reason}`.
+  Open a composition run, without running anything yet.
+
+  The manual loop: `ready/1` says what could run, `advance_composition/2` runs
+  it. This is how a host drives a composition through its own job queue.
   """
-  defdelegate advance_chain(chain_run, opts \\ []), to: Chains.Runner, as: :advance
+  defdelegate start_composition(version, input, opts \\ []), to: Engine, as: :start
 
-  @doc "Record that `actor` approved a chain run past its gate."
-  defdelegate approve_chain(chain_run, actor), to: Chains.Runner, as: :approve
+  @doc "The nodes of a composition run that could run right now."
+  defdelegate ready_nodes(run), to: Engine, as: :ready
 
-  @doc "Run a chain to the end, or to its gate; `approve: true` approves inline."
-  defdelegate run_chain(chain_or_version, fixture_or_input, opts \\ []),
-    to: Chains.Runner,
-    as: :run
+  @doc """
+  Run a composition run's ready nodes and return `{:advanced, run}`,
+  `{:gated, run, node}`, `{:done, run}`, or `{:failed, run, node, reason}`.
 
-  @doc "A chain run's step runs, in order, every attempt included."
-  defdelegate chain_step_runs(chain_run), to: Chains.Runner, as: :steps
+  A fan-out runs concurrently; see `Atelier.Engine`.
+  """
+  defdelegate advance_composition(run, opts \\ []), to: Engine, as: :advance
 
-  @doc "Reopen a failed chain run so the next `advance_chain/2` retries its failed step."
-  defdelegate retry_chain(chain_run), to: Chains.Runner, as: :retry
+  @doc "Record that `actor` approved one gated node. Approval is per node."
+  defdelegate approve_node(run, node, actor), to: Engine, as: :approve
+
+  @doc "Run a composition to the end, or to the first gate that is not open."
+  defdelegate run_composition(version, input, opts \\ []), to: Engine, as: :run
+
+  @doc "A composition run's node runs, in the order they were recorded."
+  defdelegate node_runs(run), to: Engine, as: :node_runs
+
+  @doc "Reopen a failed composition run so the next advance retries its node."
+  defdelegate retry_composition(run), to: Engine, as: :retry
+
+  @doc "Composition runs, newest first, across every composition or for one."
+  defdelegate composition_runs(opts \\ []), to: Atelier.Runs, as: :composition_runs
+
+  @doc "A composition run's node traces, in the order they started."
+  defdelegate composition_run_traces(run_id), to: Atelier.Traces, as: :for_composition_run
 
   # ── Environments and transfer ──────────────────────────────────────────────
 
@@ -1298,7 +1297,7 @@ defmodule Atelier do
   @doc """
   Everything this database holds, as one bundle.
 
-  Options name what to include — `:agents`, `:chains`, `:tools`,
+  Options name what to include — `:agents`, `:compositions`, `:tools`,
   `:middleware`, `:cases` — and default to all of them. A partial bundle is a
   first-class thing: one agent travels on its own.
   """

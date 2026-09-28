@@ -29,6 +29,7 @@ defmodule Atelier.Schema.CompositionVersion do
     field(:status, :string, default: "draft")
     field(:pattern, :string, default: "chain")
     field(:topology, :map, default: %{})
+    field(:supplied, {:array, :string}, default: [])
     field(:content_hash, :string)
     field(:changelog, :string)
     field(:published_at, :utc_datetime_usec)
@@ -39,7 +40,7 @@ defmodule Atelier.Schema.CompositionVersion do
 
   @type t :: %__MODULE__{}
 
-  @fields ~w(composition_id version status pattern topology content_hash changelog
+  @fields ~w(composition_id version status pattern topology supplied content_hash changelog
              published_at published_by)a
 
   @doc "The statuses a version can have."
@@ -47,19 +48,24 @@ defmodule Atelier.Schema.CompositionVersion do
   def statuses, do: @statuses
 
   @doc false
-  def changeset(version, attrs, supplied_keys \\ []) do
+  def changeset(version, attrs) do
     version
     |> cast(attrs, @fields)
     |> validate_required([:composition_id, :version, :pattern, :topology, :content_hash])
     |> validate_inclusion(:status, @statuses)
     |> unique_constraint([:composition_id, :version])
-    |> validate_topology(supplied_keys)
+    |> validate_topology()
   end
 
-  defp validate_topology(changeset, supplied_keys) do
+  # The version's own `supplied` is what the topology is checked against, so a
+  # version created later — a re-pin, a draft off a published one — is held to
+  # the same contract rather than to an empty one it would always fail.
+  defp validate_topology(changeset) do
+    supplied = get_field(changeset, :supplied) || []
+
     case get_field(changeset, :topology) do
       topology when is_map(topology) ->
-        case Topology.problems(topology, supplied_keys) do
+        case Topology.problems(topology, supplied) do
           [] -> changeset
           problems -> add_error(changeset, :topology, Enum.join(problems, "; "))
         end

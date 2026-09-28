@@ -85,40 +85,46 @@ defmodule Atelier.Web.Paths do
   @spec agent_bundle(String.t(), String.t()) :: String.t()
   def agent_bundle(prefix, key), do: join(prefix, [encode(key), "bundle.json"])
 
-  @doc "One chain as a bundle, with the agents its steps pin."
-  @spec chain_bundle(String.t(), String.t()) :: String.t()
-  def chain_bundle(prefix, key), do: join(prefix, ["chains", encode(key), "bundle.json"])
+  @doc "One composition as a bundle, with the agents its nodes pin."
+  @spec composition_bundle(String.t(), String.t()) :: String.t()
+  def composition_bundle(prefix, key),
+    do: join(prefix, ["compositions", encode(key), "bundle.json"])
 
-  @doc "The chain index."
-  @spec chains(String.t()) :: String.t()
-  def chains(prefix), do: join(prefix, ["chains"])
+  @doc "The composition index."
+  @spec compositions(String.t()) :: String.t()
+  def compositions(prefix), do: join(prefix, ["compositions"])
 
-  @doc "One chain."
-  @spec chain(String.t(), String.t()) :: String.t()
-  def chain(prefix, key), do: join(prefix, ["chains", encode(key)])
+  @doc "One composition."
+  @spec composition(String.t(), String.t()) :: String.t()
+  def composition(prefix, key), do: join(prefix, ["compositions", encode(key)])
 
-  @doc "Chain runs, traced: every chain's, or one chain's."
-  @spec chain_traces(String.t(), String.t() | nil) :: String.t()
-  def chain_traces(prefix, key \\ nil)
-  def chain_traces(prefix, nil), do: join(prefix, ["chains", "traces"])
-  def chain_traces(prefix, key), do: join(prefix, ["chains", encode(key), "traces"])
+  @doc "Composition runs, traced: every composition's, or one composition's."
+  @spec composition_traces(String.t(), String.t() | nil) :: String.t()
+  def composition_traces(prefix, key \\ nil)
+  def composition_traces(prefix, nil), do: join(prefix, ["compositions", "traces"])
 
-  @doc "One chain run, step by step."
-  @spec chain_trace(String.t(), String.t(), String.t()) :: String.t()
-  def chain_trace(prefix, key, run_id),
-    do: join(prefix, ["chains", encode(key), "traces", run_id])
+  def composition_traces(prefix, key),
+    do: join(prefix, ["compositions", encode(key), "traces"])
 
-  @doc "A chain's draft: where its steps are edited."
-  @spec chain_draft(String.t(), String.t()) :: String.t()
-  def chain_draft(prefix, key), do: join(prefix, ["chains", encode(key), "draft"])
+  @doc "One composition run, node by node."
+  @spec composition_trace(String.t(), String.t(), String.t()) :: String.t()
+  def composition_trace(prefix, key, run_id),
+    do: join(prefix, ["compositions", encode(key), "traces", run_id])
 
-  @doc "A chain's change requests."
-  @spec chain_changes(String.t(), String.t()) :: String.t()
-  def chain_changes(prefix, key), do: join(prefix, ["chains", encode(key), "changes"])
+  @doc "A composition's draft: where its topology is edited."
+  @spec composition_draft(String.t(), String.t()) :: String.t()
+  def composition_draft(prefix, key),
+    do: join(prefix, ["compositions", encode(key), "draft"])
 
-  @doc "One of a chain's change requests."
-  @spec chain_change(String.t(), String.t(), String.t()) :: String.t()
-  def chain_change(prefix, key, id), do: join(prefix, ["chains", encode(key), "changes", id])
+  @doc "A composition's change requests."
+  @spec composition_changes(String.t(), String.t()) :: String.t()
+  def composition_changes(prefix, key),
+    do: join(prefix, ["compositions", encode(key), "changes"])
+
+  @doc "One of a composition's change requests."
+  @spec composition_change(String.t(), String.t(), String.t()) :: String.t()
+  def composition_change(prefix, key, id),
+    do: join(prefix, ["compositions", encode(key), "changes", id])
 
   @doc """
   One agent's draft editor — the system prompt and the variables it references.
@@ -183,21 +189,21 @@ defmodule Atelier.Web.Paths do
 
   The three subjects share one set of screens, and their paths differ only in
   where the subject lives: `/:agent_key/fixtures`, `/tools/:name/fixtures`,
-  `/chains/:key/fixtures`. `segments` is the part after the subject —
+  `/compositions/:key/fixtures`. `segments` is the part after the subject —
   `["fixtures"]`, `["fixtures", "new"]`, `["cases", id, "edit"]`, `["runs"]`.
   """
-  @spec testing(String.t(), :agent | :tool | :chain, String.t(), [String.t()]) :: String.t()
+  @spec testing(String.t(), :agent | :tool | :composition, String.t(), [String.t()]) :: String.t()
   def testing(prefix, kind, key, segments) do
     join(prefix, subject_segments(kind, key) ++ Enum.map(segments, &encode/1))
   end
 
-  @doc "The subject's own page: the agent, the tool, or the chain."
-  @spec subject(String.t(), :agent | :tool | :chain, String.t()) :: String.t()
+  @doc "The subject's own page: the agent, the tool, or the composition."
+  @spec subject(String.t(), :agent | :tool | :composition, String.t()) :: String.t()
   def subject(prefix, kind, key), do: join(prefix, subject_segments(kind, key))
 
   defp subject_segments(:agent, key), do: [encode(key)]
   defp subject_segments(:tool, name), do: ["tools", encode(name)]
-  defp subject_segments(:chain, key), do: ["chains", encode(key)]
+  defp subject_segments(:composition, key), do: ["compositions", encode(key)]
 
   @doc "An agent's version history."
   @spec versions(String.t(), String.t()) :: String.t()

@@ -11,7 +11,8 @@ defmodule Atelier.Bundle.Snapshot do
   """
 
   alias Atelier.Bundle
-  alias Atelier.Chains
+  alias Atelier.Compositions
+  alias Atelier.Compositions.Topology
   alias Atelier.Definition
   alias Atelier.Definitions
   alias Atelier.Fixtures
@@ -25,20 +26,22 @@ defmodule Atelier.Bundle.Snapshot do
 
   Two independent ways to narrow it:
 
-    * **By section** — `:agents`, `:chains`, `:tools`, `:middleware`, `:cases`,
-      each a boolean. Naming any as true takes only those; naming some as false
-      takes everything else.
-    * **By key** — `:agent` and `:chain`, a key or a list of them. One agent
-      travelling on its own is a first-class thing, and so is one chain.
+    * **By section** — `:agents`, `:compositions`, `:tools`, `:middleware`,
+      `:cases`, each a boolean. Naming any as true takes only those; naming
+      some as false takes everything else.
+    * **By key** — `:agent` and `:composition`, a key or a list of them. One
+      agent travelling on its own is a first-class thing, and so is one
+      composition.
 
   Plus `:label` and `:environment` for the header.
 
   ## What a key filter drags along
 
-  A chain's steps name agents, and a chain that arrived without them would land
-  as steps pointing at nothing. So `:chain` brings each step's agent — at the
-  **version that step pinned**, which is what that chain was actually running,
-  not whatever is live now. See `step_agents/1` for what that does to the pins.
+  A composition's nodes name agents, and a composition that arrived without them
+  would land as nodes pointing at nothing. So `:composition` brings each node's
+  agent — at the **version that node pinned**, which is what that composition
+  was actually running, not whatever is live now. See `node_agents/1` for what
+  that does to the pins.
 
   A definition names its tools and middleware as strings, resolved through the
   host's registries at publish time. A one-agent bundle whose contracts stayed
@@ -51,18 +54,21 @@ defmodule Atelier.Bundle.Snapshot do
     wanted = wanted(opts)
     picked = picked(opts)
 
-    chains = if :chains in wanted, do: chains(picked), else: []
-    {chains, from_steps} = if :agents in wanted, do: step_agents(chains), else: {chains, []}
-    agents = if :agents in wanted, do: agents(picked, from_steps), else: []
+    compositions = if :compositions in wanted, do: compositions(picked), else: []
+
+    {compositions, from_nodes} =
+      if :agents in wanted, do: node_agents(compositions), else: {compositions, []}
+
+    agents = if :agents in wanted, do: agents(picked, from_nodes), else: []
 
     named = named_contracts(agents)
 
     []
     |> put(wanted, :agents, fn -> agents end)
-    |> put(wanted, :chains, fn -> chains end)
+    |> put(wanted, :compositions, fn -> compositions end)
     |> put(wanted, :tools, fn -> tools(picked, named) end)
     |> put(wanted, :middleware, fn -> middleware(picked, named) end)
-    |> put(wanted, :cases, fn -> cases(picked, agents, chains) end)
+    |> put(wanted, :cases, fn -> cases(picked, agents, compositions) end)
     |> Bundle.encode(opts)
   end
 
@@ -70,9 +76,11 @@ defmodule Atelier.Bundle.Snapshot do
   # filter was given, so nothing matches by default.
   defp picked(opts) do
     agents = list_opt(opts, :agent)
-    chains = list_opt(opts, :chain)
+    compositions = list_opt(opts, :composition)
 
-    if is_nil(agents) and is_nil(chains), do: :all, else: %{agents: agents, chains: chains}
+    if is_nil(agents) and is_nil(compositions),
+      do: :all,
+      else: %{agents: agents, compositions: compositions}
   end
 
   defp list_opt(opts, key) do
@@ -91,7 +99,7 @@ defmodule Atelier.Bundle.Snapshot do
   # somebody typing that expects and the opposite of what "only the true ones"
   # would give them: nothing at all.
   defp wanted(opts) do
-    sections = [:agents, :chains, :tools, :middleware, :cases]
+    sections = [:agents, :compositions, :tools, :middleware, :cases]
 
     case Enum.filter(sections, &(Keyword.get(opts, &1) == true)) do
       [] -> Enum.reject(sections, &(Keyword.get(opts, &1) == false))
@@ -106,9 +114,9 @@ defmodule Atelier.Bundle.Snapshot do
   # The live definition of each agent. A draft is somebody's work in progress
   # and does not belong in something another database will treat as published.
   #
-  # `borrowed` is what a chain's steps pinned, which is not necessarily what is
-  # live — those win, because a chain that travels with its agents' current
-  # prompts is not the chain that was running.
+  # `borrowed` is what a composition's nodes pinned, which is not necessarily
+  # what is live — those win, because a composition that travels with its
+  # agents' current prompts is not the composition that was running.
   defp agents(picked, borrowed) do
     from_agents =
       for agent <- Definitions.list_agents(),
@@ -132,60 +140,71 @@ defmodule Atelier.Bundle.Snapshot do
     }
   end
 
-  defp chains(picked) do
-    for chain <- Chains.list(),
-        wanted?(picked, :chains, chain.key),
-        version = Chains.active_version(chain.key),
+  defp compositions(picked) do
+    for composition <- Compositions.list(),
+        wanted?(picked, :compositions, composition.key),
+        version = Compositions.active_version(composition.key),
         version != nil do
       %{
-        "key" => chain.key,
-        "name" => chain.name,
-        "description" => chain.description,
-        "steps" => version.steps,
+        "key" => composition.key,
+        "name" => composition.name,
+        "description" => composition.description,
+        "pattern" => version.pattern,
+        "topology" => version.topology,
         "content_hash" => version.content_hash
       }
     end
   end
 
   @doc false
-  # The agents a chain's steps name, at the version each step pinned.
+  # The agents a composition's nodes name, at the version each node pinned.
   #
   # The pins are rewritten to 1 on the way out, because a bundle carries **one**
-  # version of each agent and an import writes it as version 1. A step still
+  # version of each agent and an import writes it as version 1. A node still
   # saying `agent_version: 7` would land pointing at a version the target
-  # database does not have. A step that follows live keeps following live.
+  # database does not have. A node that follows live keeps following live.
   #
   # The caveat, which is real: importing into a database that *already* has
-  # these agents skips them, so the chain's steps then point at that database's
-  # version 1 rather than at the content in this file. The import result names
-  # every agent it skipped, which is where you see that happen.
-  def step_agents(chains) do
-    Enum.map_reduce(chains, [], fn chain, acc ->
-      {steps, borrowed} = Enum.map_reduce(chain["steps"], acc, &pin_step/2)
-      {%{chain | "steps" => steps}, borrowed}
+  # these agents skips them, so the composition's nodes then point at that
+  # database's version 1 rather than at the content in this file. The import
+  # result names every agent it skipped, which is where you see that happen.
+  def node_agents(compositions) do
+    Enum.map_reduce(compositions, [], fn composition, acc ->
+      {nodes, borrowed} =
+        composition["topology"]
+        |> Topology.nodes()
+        |> Enum.map_reduce(acc, &pin_node/2)
+
+      {put_in(composition, ["topology", "nodes"], nodes), borrowed}
     end)
-    |> then(fn {chains, borrowed} ->
-      {chains, Enum.uniq_by(borrowed, & &1["definition"]["agent_key"])}
+    |> then(fn {compositions, borrowed} ->
+      {compositions, Enum.uniq_by(borrowed, & &1["definition"]["agent_key"])}
     end)
   end
 
-  defp pin_step(%{"agent_version" => nil} = step, acc), do: {step, acc}
+  # A node that pins nothing follows live, and so does one that never named a
+  # version at all — the second is the common case for a hand-authored
+  # topology, and reading it as a pin asked the database for version nil.
+  defp pin_node(node, acc) when not is_integer(:erlang.map_get("agent_version", node)),
+    do: {node, acc}
 
-  defp pin_step(step, acc) do
-    key = step["agent_key"]
+  defp pin_node(node, acc) when not is_map_key(node, "agent_version"), do: {node, acc}
 
-    case Definitions.get_version(key, step["agent_version"]) do
+  defp pin_node(node, acc) do
+    key = node["agent_key"]
+
+    case Definitions.get_version(key, node["agent_version"]) do
       %{definition: definition} ->
         case Definition.from_map(definition) do
-          {:ok, parsed} -> {Map.put(step, "agent_version", 1), [row(parsed) | acc]}
-          _ -> {step, acc}
+          {:ok, parsed} -> {Map.put(node, "agent_version", 1), [row(parsed) | acc]}
+          _ -> {node, acc}
         end
 
       # A pin to a version this database no longer has. Left as it is rather
-      # than silently repointed: the chain is already wrong here, and saying so
-      # on import beats carrying a different wrongness somewhere else.
+      # than silently repointed: the composition is already wrong here, and
+      # saying so on import beats carrying a different wrongness somewhere else.
       nil ->
-        {step, acc}
+        {node, acc}
     end
   end
 
@@ -255,8 +274,8 @@ defmodule Atelier.Bundle.Snapshot do
 
   # A case travels with its fixture inline and names its subject the way a
   # person would, because a row id means nothing in another database.
-  defp cases(picked, agents, chains) do
-    for subject <- subjects(picked, agents, chains), test_case <- Tests.list(subject) do
+  defp cases(picked, agents, compositions) do
+    for subject <- subjects(picked, agents, compositions), test_case <- Tests.list(subject) do
       test_case
       |> Map.from_struct()
       |> Map.take([
@@ -276,24 +295,28 @@ defmodule Atelier.Bundle.Snapshot do
   end
 
   # A one-agent bundle carries that agent's cases and not everybody else's. The
-  # agents and chains that ended up in the bundle are the authority, so a chain's
-  # borrowed step agents bring their cases too.
-  defp subjects(:all, _agents, _chains) do
+  # agents and compositions that ended up in the bundle are the authority, so a
+  # composition's borrowed node agents bring their cases too.
+  defp subjects(:all, _agents, _compositions) do
     Enum.map(Definitions.list_agents(), &Subject.agent/1) ++
-      Enum.map(Chains.list(), &Subject.chain/1) ++
+      Enum.map(Compositions.list(), &Subject.composition/1) ++
       Enum.map(Tools.list(), &Subject.tool(&1.name))
   end
 
-  defp subjects(%{}, agents, chains) do
+  defp subjects(%{}, agents, compositions) do
     keys = MapSet.new(agents, & &1["definition"]["agent_key"])
-    chain_keys = MapSet.new(chains, & &1["key"])
+    composition_keys = MapSet.new(compositions, & &1["key"])
 
     for(
       agent <- Definitions.list_agents(),
       MapSet.member?(keys, agent.key),
       do: Subject.agent(agent)
     ) ++
-      for(chain <- Chains.list(), MapSet.member?(chain_keys, chain.key), do: Subject.chain(chain))
+      for(
+        composition <- Compositions.list(),
+        MapSet.member?(composition_keys, composition.key),
+        do: Subject.composition(composition)
+      )
   end
 
   defp subject_name(%Subject{kind: :agent, id: id}) do
@@ -303,10 +326,10 @@ defmodule Atelier.Bundle.Snapshot do
     end
   end
 
-  defp subject_name(%Subject{kind: :chain, id: id}) do
-    case Enum.find(Chains.list(), &(&1.id == id)) do
+  defp subject_name(%Subject{kind: :composition, id: id}) do
+    case Enum.find(Compositions.list(), &(&1.id == id)) do
       nil -> %{}
-      chain -> %{"chain_key" => chain.key}
+      composition -> %{"composition_key" => composition.key}
     end
   end
 

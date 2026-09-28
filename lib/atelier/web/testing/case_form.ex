@@ -38,7 +38,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   ]
 
   @doc "The expectation rows a subject kind offers: `{value, label, needs_text?}`."
-  @spec expectations(:agent | :tool | :chain) :: [{String.t(), String.t(), boolean()}]
+  @spec expectations(:agent | :tool | :composition) :: [{String.t(), String.t(), boolean()}]
   def expectations(:tool),
     do: Enum.map(@tool_expectations, &{elem(&1, 0), elem(&1, 1), elem(&1, 4) != nil})
 
@@ -46,7 +46,7 @@ defmodule Atelier.Web.Testing.CaseForm do
     do: Enum.map(@agent_expectations, &{elem(&1, 0), elem(&1, 1), elem(&1, 4) != nil})
 
   @doc "The classes a case of this kind may be."
-  @spec classes(:agent | :tool | :chain) :: [{String.t(), String.t()}]
+  @spec classes(:agent | :tool | :composition) :: [{String.t(), String.t()}]
   def classes(:tool),
     do: [{"schema", "Check the contract only"}, {"invoke", "Run the implementation"}]
 
@@ -58,7 +58,7 @@ defmodule Atelier.Web.Testing.CaseForm do
     ]
 
   @doc "An empty form for a new case."
-  @spec blank(:agent | :tool | :chain) :: form()
+  @spec blank(:agent | :tool | :composition) :: form()
   def blank(kind) do
     %{
       "name" => "",
@@ -99,7 +99,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   end
 
   @doc "A form pre-filled from a run: the fixture it used and the class it ran in."
-  @spec from_run(:agent | :tool | :chain, map()) :: form()
+  @spec from_run(:agent | :tool | :composition, map()) :: form()
   def from_run(kind, run) do
     kind
     |> blank()
@@ -114,7 +114,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   Put assertions on the form: the ones the friendly rows can say become
   rows, the rest go to the advanced editor. What the assistant's edits use.
   """
-  @spec put_assertions(form(), [map()], :agent | :tool | :chain) :: form()
+  @spec put_assertions(form(), [map()], :agent | :tool | :composition) :: form()
   def put_assertions(form, assertions, kind) do
     {rows, leftovers} = split_assertions(assertions, kind)
 
@@ -164,7 +164,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   defp expectations_from(_params, current), do: current || []
 
   @doc "One more expectation row."
-  @spec add_expectation(form(), :agent | :tool | :chain) :: form()
+  @spec add_expectation(form(), :agent | :tool | :composition) :: form()
   def add_expectation(form, kind) do
     Map.update(
       form,
@@ -193,7 +193,7 @@ defmodule Atelier.Web.Testing.CaseForm do
   never pass. The advanced JSON, when present, must be a list of assertions;
   anything else is an error the form shows rather than a silent drop.
   """
-  @spec to_attrs(form(), :agent | :tool | :chain) :: {:ok, map()} | {:error, String.t()}
+  @spec to_attrs(form(), :agent | :tool | :composition) :: {:ok, map()} | {:error, String.t()}
   def to_attrs(form, kind) do
     with {:ok, advanced} <- decode_advanced(form["advanced"]),
          {:ok, stubs} <- decode_stubs(form["stubs"] || %{}) do

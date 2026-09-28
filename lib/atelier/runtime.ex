@@ -151,7 +151,7 @@ defmodule Atelier.Runtime do
   Build the agent for a definition, or for an agent key, when the runtime can.
 
   Handed a key, it resolves the definition first — the live version, or with
-  `chain:` the version that chain pins — and builds from that. Handed a
+  `composition:` the version that composition pins — and builds from that. Handed a
   definition, it builds exactly that one, which is what the builder does with
   a draft or a candidate nothing has published. Everything else in `opts` goes
   to the runtime; `:context` fills the prompt's declared variables.
@@ -164,7 +164,7 @@ defmodule Atelier.Runtime do
   def build(definition_or_key, opts \\ [])
 
   def build(agent_key, opts) when is_binary(agent_key) do
-    {resolve_opts, build_opts} = Keyword.split(opts, [:chain, :fallback])
+    {resolve_opts, build_opts} = Keyword.split(opts, [:composition, :fallback])
     build(Atelier.Resolver.resolve(agent_key, resolve_opts), build_opts)
   end
 

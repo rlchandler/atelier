@@ -28,7 +28,7 @@ defmodule Atelier.Schema.ChangeRequest do
   schema "atelier_change_requests" do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
-    field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:title, :string)
     field(:description, :string)
 
@@ -54,7 +54,7 @@ defmodule Atelier.Schema.ChangeRequest do
   @castable [
     :subject,
     :agent_id,
-    :chain_id,
+    :composition_id,
     :title,
     :description,
     :candidate_version_id,
@@ -82,20 +82,22 @@ defmodule Atelier.Schema.ChangeRequest do
 
   defp validate_owner(changeset) do
     case get_field(changeset, :subject) do
-      "chain" -> validate_required(changeset, [:chain_id])
+      "composition" -> validate_required(changeset, [:composition_id])
       _ -> validate_required(changeset, [:agent_id])
     end
   end
 
   @doc "What this request is about, as a subject."
   @spec subject(t()) :: Atelier.Subject.t()
-  def subject(%__MODULE__{subject: "chain", chain_id: id}), do: Atelier.Subject.chain(id)
+  def subject(%__MODULE__{subject: "composition", composition_id: id}),
+    do: Atelier.Subject.composition(id)
+
   def subject(%__MODULE__{agent_id: id}), do: Atelier.Subject.agent(id)
 
   @doc "Whether this request proposes a chain."
-  @spec chain?(t()) :: boolean()
-  def chain?(%__MODULE__{subject: "chain"}), do: true
-  def chain?(_change_request), do: false
+  @spec composition?(t()) :: boolean()
+  def composition?(%__MODULE__{subject: "composition"}), do: true
+  def composition?(_change_request), do: false
 
   @doc "Whether this request is still in play."
   @spec open?(t()) :: boolean()

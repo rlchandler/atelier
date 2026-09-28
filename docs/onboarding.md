@@ -66,7 +66,7 @@ definition into that path, or to observe what happened after.
 | `Atelier.Definition.ContextVariable` **public** | One declared input to a prompt: name, type, required, default. |
 | `Atelier.Definition.Diff` | Structural comparison of two definitions, for review screens. |
 | `Atelier.Actor` **public** | Who is acting and what they may do. Five permissions. The host builds these; the library never authenticates. |
-| `Atelier.Subject` **public** | What a fixture/case/run is *about*: an agent, a tool, or a chain. Normalises the three into one shape. |
+| `Atelier.Subject` **public** | What a fixture/case/run is *about*: an agent, a tool, or a composition. Normalises the three into one shape. |
 | `Atelier.TextDiff` | Line-level text diff, used by the review screens. |
 
 ### Storage and lifecycle
@@ -96,22 +96,26 @@ definition into that path, or to observe what happened after.
 | `Atelier.Runs` | Executing a definition against a test input and keeping every result. Also the refusal rules: permissions, dangerous tools, and the `spend` switch. |
 | `Atelier.Observability` | Runtime switches for trace capture, and the middleware entry that reads them. |
 
-### Chains
+### Compositions
 
-An ordered pipeline of agents, versioned as one unit, each step pinned to an
-agent version.
+An arrangement of agents, versioned as one unit, each node pinned to an agent
+version. A chain is the arrangement that is a line.
 
 | Module | Role |
 |---|---|
-| `Atelier.Chains` | The context: chains, their versions, drafts, and step resolution. |
-| `Atelier.Chains.Steps` | Editing a step list, as pure functions. Easiest module in the chain stack to read. |
-| `Atelier.Chains.Diff` | What changed between two arrangements, for a reviewer. |
-| `Atelier.Chains.Runner` | Runs **one step**: hand-off, gate, verify, repair, retry. |
-| `Atelier.Chains.Driver` **public** | The loop **between** steps, with the decisions left to the host (retry, park, give up). |
-| `Atelier.Chains.Host` **public** | What a host adds to a chain run: per-step context, agent options, verification, step events. |
+| `Atelier.Compositions` | The context: compositions, their versions, drafts, and node resolution. |
+| `Atelier.Compositions.Topology` | Nodes and edges, and the three rules a legal arrangement obeys. |
+| `Atelier.Patterns` | The registry of patterns, and validation through the one a composition names. |
+| `Atelier.Patterns.Pattern` **public** | The behaviour a pattern implements: normalise, validate, diff, events. |
+| `Atelier.Patterns.Chain` | The first pattern: agents in a line. |
+| `Atelier.Engine` | Runs a composition: ready set, claim, execute, merge. One engine for every pattern. |
+| `Atelier.Engine.Node` | Runs **one node**: resolve, build the input, execute, verify. |
+| `Atelier.Engine.State` | The run's shared map, and the reads/writes rules about who may change it. |
+| `Atelier.Engine.Driver` **public** | The loop **between** nodes, with the decisions left to the host (retry, park, give up). |
+| `Atelier.Engine.Host` **public** | What a host adds to a run: per-node context, agent options, verification, node events. |
 
-`docs/chains.md` is the long-form guide and worth reading before touching any of
-these five.
+`docs/compositions.md` is the long-form guide and worth reading before touching
+any of these.
 
 ---
 
@@ -164,7 +168,7 @@ This trips up everyone once. Read this table before you grep.
 | `Atelier.Test.Suite` **public** | Macro that runs a bundle's cases as ordinary ExUnit tests. |
 | `Atelier.Test.StubRuntime` | A runtime that records instead of spending. The workhorse of the library's own suite. |
 | `Atelier.Test.ReplayOnlyRuntime` | Serves replay and nothing else. |
-| `Atelier.Fixtures` | Named, reusable test inputs for an agent, tool, or chain. |
+| `Atelier.Fixtures` | Named, reusable test inputs for an agent, tool, or composition. |
 
 ---
 
@@ -190,7 +194,7 @@ This trips up everyone once. Read this table before you grep.
 
 | Module | Role |
 |---|---|
-| `Atelier.Bundle` | Everything Atelier stores, as one file: agents, chains, contracts, cases. |
+| `Atelier.Bundle` | Everything Atelier stores, as one file: agents, compositions, contracts, cases. |
 | `Atelier.Bundle.Snapshot` | A bundle read out of a database. |
 | `Atelier.Bundle.Writer` | A bundle written into a database, in raw SQL (so it can run inside a migration). |
 | `Atelier.Export` | The deterministic encoder every artifact goes through. |
@@ -206,7 +210,7 @@ This trips up everyone once. Read this table before you grep.
 ## 9. Schema and migrations
 
 `lib/atelier/schema/*.ex` — 23 thin Ecto schemas. The ones a host actually holds
-are documented (`Agent`, `Version`, `Chain`, `ChainVersion`, `Run`,
+are documented (`Agent`, `Version`, `Composition`, `CompositionVersion`, `Run`,
 `ChangeRequest`, `Trace`, `TraceEvent`); the rest are internal. They are
 deliberately thin: business logic lives in the context modules.
 
@@ -221,12 +225,10 @@ defmodule MyApp.Repo.Migrations.AddAtelier do
 end
 ```
 
-`lib/atelier/migrations/v1.ex` … `v24.ex` are the incremental steps. You rarely
-read these, but the moduledoc of each says what it added and why.
-`Atelier.Migration.ChainBuilder` **public** writes a chain from a migration
-without assembling the map by hand, and `update_definitions/2` / `repin_chains/2`
-change published definitions from a migration — the one sanctioned way to
-publish without a change request.
+`lib/atelier/migrations/v1.ex` is the whole schema, in one migration.
+`update_definitions/2` and `repin_compositions/2` change published definitions
+and arrangements from a migration — the one sanctioned way to publish without a
+change request.
 
 ---
 
@@ -236,9 +238,9 @@ All under `lib/atelier/web/`. Mounted by the host through `Atelier.Router`; the
 host owns authentication and supplies the actor via `conn.assigns[:atelier_actor]`.
 
 **Screens** (`web/live/`): `AgentIndexLive`, `AgentNewLive`, `AgentShowLive`,
-`VersionShowLive`, `DraftEditLive`, `ChangeRequestLive`, `ChainIndexLive`,
-`ChainShowLive`, `ChainDraftLive`, `ChainTracesLive`, `TestingLive`,
-`ToolCatalogLive`, `TraceIndexLive`, `TraceShowLive`, `TransferLive`.
+`VersionShowLive`, `DraftEditLive`, `ChangeRequestLive`, `TestingLive`,
+`ToolCatalogLive`, `TraceIndexLive`, `TraceShowLive`, `TransferLive`. The
+composition screens are being rebuilt on the engine and are not here yet.
 
 **Controllers**: `BundleController` (downloads), `TransferController` (the
 serving half of transfer), `MCPController` (the catalog to MCP clients),
@@ -246,7 +248,7 @@ serving half of transfer), `MCPController` (the catalog to MCP clients),
 as markdown).
 
 **Shared view code**: `Layouts` (chrome + the stylesheet), `Paths` (link
-building from the mount prefix), `Chains.View`, `Definitions.Show`, `Tools.Show`,
+building from the mount prefix), `Definitions.Show`, `Tools.Show`,
 `Traces.Show`, `Files`, and `web/testing/*` (`CaseForm`, `FixtureForm`,
 `Messages`, `RunModal`, `RunsView`, `Stubs`, `Targets`).
 
@@ -269,7 +271,7 @@ on it.
 |---|---|
 | `Atelier.Assistant` | The session, the turn loop, the PubSub streaming. |
 | `Atelier.Assistant.Surface` **public** | The behaviour: what the assistant can see and do on one screen. |
-| `Atelier.Assistant.Surfaces.*` | Eleven implementations, one per screen (`Index`, `Agent`, `Draft`, `Chain`, `ChangeRequest`, `Case`, `Fixture`, `Contract`, `Runs`, `Trace`, `NewAgent`). |
+| `Atelier.Assistant.Surfaces.*` | One implementation per screen (`Index`, `Agent`, `Draft`, `ChangeRequest`, `Case`, `Fixture`, `Contract`, `Runs`, `Trace`, `NewAgent`). |
 | `Atelier.Assistant.Context` | The page as text the model can read, within a token budget. |
 | `Atelier.Assistant.Tools` | A surface's tool specs as functions the runtime can hand to the model. |
 | `Atelier.Assistant.Baseline` | The assistant's own definition as shipped, before a host edits it. |
@@ -308,13 +310,13 @@ The library's own suite lives in `test/` and runs against a real database:
 - `test/support/test_repo.ex`, `test_endpoint.ex`, `test_router.ex` stand in for
   a host application.
 - `test/support/seed.ex` + `seed/bundle.json` import a set of sample agents,
-  tools, middleware, and one chain. Most tests start with `Seed.seed()`.
+  tools, middleware, and one composition. Most tests start with `Seed.seed()`.
 - `test/support/data_case.ex` and `conn_case.ex` are the two case templates.
 - `test/support/tools/*.ex` are four stub tool implementations the seeded
   contracts point at.
 
-The example host is `examples/hello_agent/` — one agent, one tool, one chain, the
-builder mounted at `/atelier`. It has its own `mix.exs` and its own Postgres
+The example host is `examples/hello_agent/` — one agent, one tool, one
+composition, the builder mounted at `/atelier`. It has its own `mix.exs` and its own Postgres
 database.
 
 ---
@@ -330,8 +332,10 @@ database.
 3. **Percentage rollouts are not wired.** `Activations` can record a 0% publish,
    but `Resolver` reads only `agent.active_version_id`, so a 0% publish routes to
    everyone. Do not rely on the rollout story until it is connected.
-4. **Chain gate approval is per-run, not per-gate.** A chain with two gated steps
-   opens the second gate on the first approval.
+4. **A gate holds its own node.** Approving one never opens another, and the
+   approval is recorded against the node that was approved. The chain runner
+   this replaces got that wrong, and a composition with two gated nodes was the
+   case it got wrong.
 5. **The seed is the host's data.** `test/support/seed/bundle.json` is a frozen
    export from the first host application, so tests assert on its prompts, its
    agent keys, and correlation fields like `oban_job_id` that mean nothing to the
@@ -352,4 +356,4 @@ database.
 | Add a tool | Implement `Atelier.Tool`, list it in `config :atelier, tools:`, create the contract in the catalog |
 | Support a new provider | `Atelier.Providers` and `Runtime.Sagents.build_model/3` |
 | Change what a trace records | `Middleware.Observability`, then `Traces.Payload` and `Redactor` |
-| Understand a failing chain | `docs/chains.md`, then `Chains.Runner` |
+| Understand a failing composition | `docs/compositions.md`, then `Engine` and `Engine.Node` |

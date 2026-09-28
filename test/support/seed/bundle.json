@@ -611,7 +611,7 @@
           "tier": "structural"
         }
       ],
-      "chain_key": "infra_build",
+      "composition_key": "infra_build",
       "description": "The whole chain, through the runner production drives, with every tool stubbed: each step completes, in order, and nothing is executed. A prompt or step-setting change that stops a step from completing fails here before it fails a build.",
       "fixture": {
         "description": "A frozen project context — what production builds from the project record — with the working directory and plan the step prompts reference.",

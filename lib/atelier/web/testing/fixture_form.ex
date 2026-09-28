@@ -2,7 +2,7 @@ defmodule Atelier.Web.Testing.FixtureForm do
   @moduledoc """
   The fixture form: its state, its rendering, and what it saves.
 
-  An agent or chain fixture is a conversation plus context values and, when
+  An agent or composition fixture is a conversation plus context values and, when
   a middleware needs it, starting state; a tool fixture is the arguments a
   tool is called with. Every part is a form — the conversation through
   `Atelier.Web.Testing.Messages`, one field per declared context variable,
@@ -153,12 +153,12 @@ defmodule Atelier.Web.Testing.FixtureForm do
   @doc """
   The attributes to save, for a subject of `kind`.
 
-  Messages, context, and state for an agent or a chain; `tools` names the
+  Messages, context, and state for an agent or a composition; `tools` names the
   tools the agent offers so a tool call's arguments are cast by their
   contracts. Arguments for a tool, typed by the contract's declared
   variables, with the raw JSON box winning when it is present.
   """
-  @spec to_attrs(form(), :agent | :tool | :chain, ToolContract.t() | nil, [Messages.tool()]) ::
+  @spec to_attrs(form(), :agent | :tool | :composition, ToolContract.t() | nil, [Messages.tool()]) ::
           {:ok, map()} | {:error, String.t()}
   def to_attrs(form, kind, contract, tools \\ [])
 

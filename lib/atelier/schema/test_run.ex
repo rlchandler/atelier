@@ -26,7 +26,6 @@ defmodule Atelier.Schema.TestRun do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
-    field(:chain_id, :binary_id)
     field(:composition_id, :binary_id)
 
     field(:agent_version_id, :binary_id)
@@ -57,7 +56,6 @@ defmodule Atelier.Schema.TestRun do
       :subject,
       :agent_id,
       :tool_name,
-      :chain_id,
       :composition_id,
       :agent_version_id,
       :definition_hash,

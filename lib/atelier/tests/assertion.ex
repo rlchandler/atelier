@@ -144,16 +144,22 @@ defmodule Atelier.Tests.Assertion do
     end
   end
 
-  # A chain run records each step it completed; an agent run has no steps and
-  # cannot have completed one.
+  # A composition run records the nodes it completed, by id; an agent run
+  # records none and cannot have completed one. The assertion names a node the
+  # way a person does — by its label — so it is resolved through the topology
+  # the run was started from rather than by matching stored text.
   defp check("structural", "step_completed", %{"name" => name}, run) do
-    steps = ((run.execution || %{})["steps"] || []) |> Enum.filter(&(&1["status"] == "completed"))
+    nodes = composition_nodes(run)
+    completed = (run.execution || %{})["completed"] || %{}
 
-    if Enum.any?(steps, &(&1["name"] == name)),
-      do: {:pass, "step #{name} completed"},
-      else:
-        {:fail,
-         "step #{name} did not complete (completed: #{Enum.map_join(steps, ", ", & &1["name"])})"}
+    done =
+      for node <- nodes,
+          Map.has_key?(completed, node["id"]),
+          do: node["label"] || node["id"]
+
+    if name in done,
+      do: {:pass, "#{name} completed"},
+      else: {:fail, "#{name} did not complete (completed: #{Enum.join(done, ", ")})"}
   end
 
   defp check("structural", "no_error", _config, run) do
@@ -383,5 +389,16 @@ defmodule Atelier.Tests.Assertion do
     Jason.decode(text)
   rescue
     _ -> :error
+  end
+
+  # The nodes of the version this run was started from, or none when the run is
+  # not a composition run at all.
+  defp composition_nodes(run) do
+    with %{"composition_version_id" => id} when is_binary(id) <- run.execution || %{},
+         version when not is_nil(version) <- Atelier.Compositions.version(id) do
+      Atelier.Compositions.Topology.nodes(version.topology)
+    else
+      _ -> []
+    end
   end
 end

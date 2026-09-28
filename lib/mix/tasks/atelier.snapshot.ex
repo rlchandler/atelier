@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Atelier.Snapshot do
-  @shortdoc "Write this database's agents, chains and contracts as one bundle"
+  @shortdoc "Write this database's agents, compositions and contracts as one bundle"
 
   @moduledoc """
   Freeze what is in the database as a bundle.
@@ -15,24 +15,24 @@ defmodule Mix.Tasks.Atelier.Snapshot do
       migration exists to prevent.
     * **A backup**, taken as often as you like.
 
-  Sections default to everything. Naming any (`--agents`, `--chains`,
+  Sections default to everything. Naming any (`--agents`, `--compositions`,
   `--tools`, `--middleware`, `--cases`) takes only those; naming one with
   `--no-` takes everything else.
 
-  ## One agent, or one chain
+  ## One agent, or one composition
 
       mix atelier.snapshot --agent support:triage --out triage.json
-      mix atelier.snapshot --chain infra_build --out chain.json
+      mix atelier.snapshot --composition infra_build --out composition.json
 
   Both repeat, and both may be combined. One agent travelling on its own is a
   first-class thing — "send me your triage agent" and "restore everything" are
   the same operation at different sizes.
 
-  `--chain` brings the agents its steps name, at the **version each step
-  pinned**: a chain that arrived without them would land as steps pointing at
-  nothing, and one that arrived with whatever is live now is not the chain that
-  was running. `--chain KEY --no-agents` takes the arrangement alone, for a
-  target you know already has the agents.
+  `--composition` brings the agents its nodes name, at the **version each node
+  pinned**: a composition that arrived without them would land as nodes pointing
+  at nothing, and one that arrived with whatever is live now is not the
+  composition that was running. `--composition KEY --no-agents` takes the
+  arrangement alone, for a target you know already has the agents.
 
   A key filter also narrows the tool and middleware contracts to the ones the
   chosen definitions name, and the cases to the ones belonging to what
@@ -42,14 +42,14 @@ defmodule Mix.Tasks.Atelier.Snapshot do
 
   use Mix.Task
 
-  @sections ~w(agents chains tools middleware cases)a
+  @sections ~w(agents compositions tools middleware cases)a
 
   @impl Mix.Task
   def run(argv) do
     {opts, _rest} =
       OptionParser.parse!(argv,
         strict:
-          [out: :string, label: :string, agent: :keep, chain: :keep] ++
+          [out: :string, label: :string, agent: :keep, composition: :keep] ++
             Enum.map(@sections, &{&1, :boolean})
       )
 
@@ -59,7 +59,7 @@ defmodule Mix.Tasks.Atelier.Snapshot do
       Atelier.export_bundle(
         Keyword.take(opts, [:label | @sections]) ++
           keys(opts, :agent) ++
-          keys(opts, :chain) ++
+          keys(opts, :composition) ++
           [environment: to_string(Mix.env())]
       )
 
@@ -89,7 +89,7 @@ defmodule Mix.Tasks.Atelier.Snapshot do
     case Atelier.decode_export(bundle) do
       {:ok, decoded} ->
         counts =
-          for section <- ~w(agents chains tools middleware cases),
+          for section <- ~w(agents compositions tools middleware cases),
               items = decoded[section],
               is_list(items) and items != [],
               do: "#{length(items)} #{section}"

@@ -29,7 +29,6 @@ defmodule Atelier.Schema.TestCase do
     # everything passed.
     field(:subject, :string, default: "agent")
     field(:tool_name, :string)
-    field(:chain_id, :binary_id)
     field(:composition_id, :binary_id)
 
     # A tool case's arguments used to live here. They now come from its
@@ -81,7 +80,6 @@ defmodule Atelier.Schema.TestCase do
   @castable [
     :subject,
     :tool_name,
-    :chain_id,
     :composition_id,
     :arguments,
     :agent_id,
@@ -144,7 +142,7 @@ defmodule Atelier.Schema.TestCase do
     |> validate_threshold()
     |> unique_constraint([:agent_id, :name])
     |> unique_constraint([:tool_name, :name])
-    |> unique_constraint([:chain_id, :name])
+    |> unique_constraint([:composition_id, :name])
   end
 
   # A case has to name what it is about. An agent case with no agent, or a tool
@@ -161,11 +159,6 @@ defmodule Atelier.Schema.TestCase do
           do: changeset,
           else: add_error(changeset, :composition_id, "is required for a composition case")
 
-      "chain" ->
-        if get_field(changeset, :chain_id),
-          do: changeset,
-          else: add_error(changeset, :chain_id, "is required for a chain case")
-
       _ ->
         if get_field(changeset, :agent_id),
           do: changeset,
@@ -177,11 +170,6 @@ defmodule Atelier.Schema.TestCase do
   @spec tool?(t()) :: boolean()
   def tool?(%__MODULE__{subject: "tool"}), do: true
   def tool?(%__MODULE__{}), do: false
-
-  @doc "Whether this case exercises a chain end to end."
-  @spec chain?(t()) :: boolean()
-  def chain?(%__MODULE__{subject: "chain"}), do: true
-  def chain?(%__MODULE__{}), do: false
 
   @doc "Whether this case exercises a composition end to end."
   @spec composition?(t()) :: boolean()

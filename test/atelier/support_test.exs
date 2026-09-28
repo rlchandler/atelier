@@ -15,14 +15,19 @@ defmodule Atelier.SupportTest do
     :ok
   end
 
-  test "the seed lands every agent, tool, and the chain, and is idempotent" do
+  test "the seed lands every agent, tool, and the composition, and is idempotent" do
     assert Seed.agent_keys() == Enum.sort(Enum.map(Atelier.agents(), & &1.key))
 
     assert Enum.map(Atelier.tools(), & &1.name) |> Enum.sort() ==
              ~w(code_scan run_infracost run_opentofu write_terraform_file)
 
-    assert Enum.map(Seed.chain_steps(), & &1.name) |> length() == 5
-    assert Atelier.chain_version(Seed.chain_key()).steps |> length() == 5
+    assert Enum.map(Seed.composition_nodes_in_order(), & &1.name) |> length() == 5
+
+    assert Seed.composition_key()
+           |> Atelier.composition_version()
+           |> Map.fetch!(:topology)
+           |> Atelier.Compositions.Topology.nodes()
+           |> length() == 5
 
     # A second pass writes nothing and raises nothing.
     assert Seed.seed() == :ok

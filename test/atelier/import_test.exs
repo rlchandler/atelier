@@ -25,7 +25,7 @@ defmodule Atelier.ImportTest do
 
   defp empty_atelier! do
     for table <- ~w(atelier_test_cases atelier_fixtures atelier_agent_versions atelier_agents
-                    atelier_chain_versions atelier_chains atelier_tool_contracts
+                    atelier_composition_versions atelier_compositions atelier_tool_contracts
                     atelier_middleware_contracts) do
       Ecto.Adapters.SQL.query!(Atelier.TestRepo, "DELETE FROM #{table}", [])
     end
@@ -63,7 +63,7 @@ defmodule Atelier.ImportTest do
       # chain, and the two would disagree the first time either changed.
       Atelier.Migration.import_bundle(@bundle)
 
-      refute Atelier.chain("infra_build")
+      refute Atelier.composition("infra_build")
     end
 
     test "the contracts arrive with it" do
@@ -90,42 +90,6 @@ defmodule Atelier.ImportTest do
       assert second.skipped != []
       assert length(Atelier.agents()) == before
       assert length(Atelier.versions(Atelier.Seed.conversation_key())) == 1
-    end
-  end
-
-  describe "the infra-build chain" do
-    test "arrives with the gate that stops a build for a person" do
-      # The failure this prevents, exactly: a chain that reached production
-      # before the gate existed ran every build past its cost estimate without
-      # stopping. It is a migration's now, not the bundle's, so this is what
-      # says the move preserved it.
-      version = Atelier.chain_version("infra_build")
-      gates = Map.new(version.steps, &{&1["name"], &1["gate"]})
-
-      assert gates["Run Plan"] == "approval"
-      assert version.status == "published"
-      assert length(version.steps) == 5
-    end
-
-    test "every step pins an agent this database has" do
-      # What `import_chains/2` refuses at migration time, asserted on the
-      # result: a step pointing at nothing imports cleanly and fails on the
-      # first run.
-      for step <- Atelier.chain_version("infra_build").steps do
-        assert {:ok, definition} = Atelier.chain_step("infra_build", step["agent_key"])
-        assert definition.system_prompt != ""
-      end
-    end
-
-    test "its test case landed, even though its subject arrived after the bundle" do
-      # The ordering hazard the migration exists around: the bundle runs first
-      # and carries the case, but a chain case needs its chain to exist. The
-      # migration imports the chain and then re-reads the bundle for exactly
-      # this row.
-      chain = Atelier.chain("infra_build")
-
-      assert [test_case] = Atelier.test_cases(Atelier.Subject.chain(chain))
-      assert test_case.origin == "import"
     end
   end
 
@@ -233,90 +197,6 @@ defmodule Atelier.ImportTest do
     end
   end
 
-  describe "a chain written out in the migration" do
-    setup do
-      empty_atelier!()
-
-      Atelier.Migration.import_definitions([
-        %{
-          agent_key: "release:draft",
-          name: "Draft notes",
-          system_prompt: "You draft release notes.",
-          model: %{"provider" => "anthropic", "model" => "claude-sonnet-5"}
-        },
-        %{
-          agent_key: "release:review",
-          name: "Review notes",
-          system_prompt: "You review release notes.",
-          model: %{"provider" => "anthropic", "model" => "claude-sonnet-5"}
-        }
-      ])
-
-      :ok
-    end
-
-    test "needs no JSON, and fills in what a person would not type" do
-      Atelier.Migration.import_chains([
-        %{
-          key: "release_notes",
-          name: "Release notes",
-          steps: [
-            %{name: "Draft", agent_key: "release:draft"},
-            %{name: "Review", agent_key: "release:review", gate: "approval"}
-          ]
-        }
-      ])
-
-      version = Atelier.chain_version("release_notes")
-
-      # Position from the order it was written in, and the pin from the version
-      # an import writes — neither is a thing to make somebody type.
-      assert Enum.map(version.steps, & &1["position"]) == [1, 2]
-      assert Enum.all?(version.steps, &(&1["agent_version"] == 1))
-      assert Enum.map(version.steps, & &1["name"]) == ["Draft", "Review"]
-      assert Enum.find(version.steps, &(&1["name"] == "Review"))["gate"] == "approval"
-
-      # And it resolves, which is the whole point of pinning to something real.
-      assert {:ok, definition} = Atelier.chain_step("release_notes", "release:draft")
-      assert definition.system_prompt == "You draft release notes."
-    end
-
-    test "a step may follow live instead of pinning" do
-      Atelier.Migration.import_chains([
-        %{
-          key: "release_notes",
-          steps: [%{name: "Draft", agent_key: "release:draft", follow_live: true}]
-        }
-      ])
-
-      assert [%{"agent_version" => nil}] = Atelier.chain_version("release_notes").steps
-    end
-
-    test "refuses a step naming an agent this database does not have" do
-      # It would import cleanly and fail on its first run, several deploys from
-      # the migration that wrote it.
-      assert_raise ArgumentError, ~r/does not have: release:nope/, fn ->
-        Atelier.Migration.import_chains([
-          %{key: "release_notes", steps: [%{name: "Draft", agent_key: "release:nope"}]}
-        ])
-      end
-
-      refute Atelier.chain("release_notes")
-    end
-
-    test "remove_chains/1 takes it back, so down is real" do
-      Atelier.Migration.import_chains([
-        %{key: "release_notes", steps: [%{name: "Draft", agent_key: "release:draft"}]}
-      ])
-
-      assert Atelier.chain("release_notes")
-
-      Atelier.Migration.remove_chains(["release_notes"])
-
-      refute Atelier.chain("release_notes")
-    end
-  end
-
   describe "what it refuses" do
     test "a bundle from a format this build does not know" do
       later =
@@ -344,7 +224,7 @@ defmodule Atelier.ImportTest do
       Atelier.Migration.remove_bundle(@bundle)
 
       assert Atelier.agents() == []
-      assert Atelier.chain("infra_build") == nil
+      assert Atelier.composition("infra_build") == nil
     end
   end
 end

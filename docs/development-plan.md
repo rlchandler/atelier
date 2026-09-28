@@ -238,17 +238,17 @@ The centre of the work. Built against §The engine model, which is settled.
 | # | Item | Done when |
 |---|---|---|
 | 2.0 ✅ | Throwaway prototype of the node/state/ready-set model, running a chain and a parallel-and-judge | **Done.** The model holds; see §The engine model for what it found, including the cycle-detection gap now owed by 2.6 |
-| 2.1 | Squash 24 migrations into one `V1` creating the new schema directly | One migration file; the `origin_column` probe, the rename shims and the 24-clause dispatch are gone |
-| 2.2 | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb carrying node ids and labels | Tables exist; `atelier_chains` does not |
+| 2.1 ✅ | Squash 24 migrations into one `V1` creating the new schema directly | One migration file; the `origin_column` probe, the rename shims and the 24-clause dispatch are gone |
+| 2.2 ✅ | `atelier_compositions` and `atelier_composition_versions`, with `pattern` and a `topology` jsonb carrying node ids and labels | Tables exist; `atelier_chains` does not |
 | 2.3 ✅ | Run record becomes a graph: `node_id`, `iteration` and `predecessor_run_ids` on runs; `composition_run_id`, `node_id`, `iteration`, `node_label` on traces | **Done.** The graph columns exist and are tested. `step_position` and `chain_run_id` are still written by the chain runner and are removed with it in 2.10 — see below |
-| 2.4 | Widen `subject` to `agent \| tool \| composition` across fixtures, cases, runs, test runs, suite revisions | No `chain_id` column remains |
-| 2.5 | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
-| 2.6 | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time. Reachability is cycle-safe |
-| 2.7 | Concurrent `run/3` with `max_concurrency`, and sandbox ownership passed to spawned tasks | A fan-out test passes inside the Ecto sandbox |
-| 2.8 | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
-| 2.9 | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
-| 2.10 | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | The four `:phase2` tests go green and their tags come off |
-| 2.11 | Composition screens; the chain LiveViews delegate their editor to the pattern module | A chain renders as it does today |
+| 2.4 ✅ | Widen `subject` to `agent \| tool \| composition` across fixtures, cases, runs, test runs, suite revisions | No `chain_id` column remains |
+| 2.5 ✅ | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
+| 2.6 ✅ | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time. Reachability is cycle-safe |
+| 2.7 ✅ | Concurrent `run/3` with `max_concurrency`, and sandbox ownership passed to spawned tasks | A fan-out test passes inside the Ecto sandbox |
+| 2.8 ✅ | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
+| 2.9 ✅ | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
+| 2.10 ✅ | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | **Done.** No chain module, column, route or bundle section remains; the suite is green with no exclusion for chain behaviour — see below |
+| 2.11 | Composition screens, and the draft API they edit through | A chain renders as it does today, and a composition can be drafted, proposed and published from the builder |
 | 2.12 | Node-path assertion kinds | A composition can be tested for the path it took |
 
 **Item 2.3's done-condition was amended.** It read "no `step_position` column
@@ -264,6 +264,39 @@ have it yet.
 `node_id` and `iteration` and loses `step_position`. Each change is reconciled
 in the commit that causes it, with the reason in the message — never
 regenerated wholesale to make a failure go away.
+
+**Item 2.10's done-condition was amended.** It read "the four `:phase2` tests
+go green and their tags come off". Three of them asserted that the chain
+runner's gate and ordering bugs were fixed, and the runner was deleted rather
+than fixed; `test/atelier/engine_test.exs` asserts the same three behaviours
+against the engine, which is the evidence those tests existed for. The fourth
+is about percentage rollouts, which phase 2 never touched: it keeps its tag,
+now named `:unwired`, and the gap is still real.
+
+**Item 2.10 found four things the plan did not have in it**, each fixed in it
+rather than deferred, because each one made a composition less than a chain
+had been:
+
+  * **A version did not record what the run supplies.** `supplied` was a
+    validation argument that was thrown away, so a re-pin or a second version
+    was checked against an empty contract and refused. It is a column now.
+  * **Nothing pinned a node to an agent version.** `create_version/3` stored
+    whatever it was handed, so every node followed live and a published
+    composition was not frozen. It pins at creation unless the node says
+    `follow_live`.
+  * **The resolver had no way to ask for a version.** `resolve/2` took
+    `version:` and ignored it, so a pin resolved to live anyway. It resolves
+    the pinned version, uncached, and raises rather than falling back.
+  * **The bundle lost its compositions.** The writer's chain clause went out
+    with the chain modules, so a bundle carrying compositions imported none of
+    them and a restore lost every arrangement. Restored as a compositions
+    section carrying the pattern and the topology.
+
+**Item 2.11 gained the draft API.** Nothing opens or saves a composition draft:
+`Chains.open_draft/save_draft` went with the chain modules and the engine never
+needed them. A composition therefore cannot be proposed, which makes the change
+request path for compositions unreachable. The screens and the context
+functions they call belong in the same item.
 
 **Risk:** highest of any phase, which is why 2.0 exists and why phase 1.5 came
 first.

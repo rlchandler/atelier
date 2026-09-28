@@ -1,6 +1,6 @@
 defmodule Atelier.Web.TestingLive do
   @moduledoc """
-  Fixtures, test cases, and runs — for an agent, a tool, or a chain.
+  Fixtures, test cases, and runs — for an agent, a tool, or a composition.
 
   One module, three subjects, seven screens. The screens are the same for every
   subject because the vocabulary is: a **fixture** is a saved input, a **test
@@ -21,7 +21,7 @@ defmodule Atelier.Web.TestingLive do
 
   import Atelier.Web.Layouts
 
-  alias Atelier.Chains
+  alias Atelier.Compositions
   alias Atelier.Definitions
   alias Atelier.Fixtures
   alias Atelier.Runs
@@ -168,7 +168,7 @@ defmodule Atelier.Web.TestingLive do
 
   defp subject_from(%{"agent_key" => key}), do: {:agent, key}
   defp subject_from(%{"tool_name" => name}), do: {:tool, name}
-  defp subject_from(%{"chain_key" => key}), do: {:chain, key}
+  defp subject_from(%{"composition_key" => key}), do: {:composition, key}
 
   # How many segments this route added past the mount point.
   defp depth(kind, action) do
@@ -195,19 +195,21 @@ defmodule Atelier.Web.TestingLive do
 
   defp owner(:agent, key), do: Definitions.get_agent_by_key(key)
   defp owner(:tool, name), do: Tools.get(name)
-  defp owner(:chain, key), do: Chains.get(key)
+  defp owner(:composition, key), do: Compositions.get(key)
 
   defp subject(:agent, agent), do: Subject.agent(agent)
   defp subject(:tool, contract), do: Subject.tool(contract.name)
-  defp subject(:chain, chain), do: Subject.chain(chain)
+  defp subject(:composition, composition), do: Subject.composition(composition)
 
   defp targets(%{kind: :agent, owner: agent}), do: Targets.for_agent(agent)
   defp targets(%{kind: :tool, owner: contract}), do: [Targets.for_tool(contract)]
-  defp targets(%{kind: :chain, owner: chain}), do: Targets.for_chain(chain)
+
+  defp targets(%{kind: :composition, owner: composition}),
+    do: Targets.for_composition(composition)
 
   # The definition a fixture form and a case form describe inputs for: the
   # draft when one is open, else the live version. A tool has a contract
-  # instead, and a chain's first step decides what it is asked.
+  # instead, and a composition's first step decides what it is asked.
   defp definition(%{kind: :agent, owner: agent}) do
     case Targets.default(agent) do
       nil -> nil
@@ -215,7 +217,9 @@ defmodule Atelier.Web.TestingLive do
     end
   end
 
-  defp definition(%{kind: :chain, owner: chain}), do: Chains.first_step_definition(chain)
+  defp definition(%{kind: :composition, owner: composition}),
+    do: Compositions.first_node_definition(composition)
+
   defp definition(_assigns), do: nil
 
   defp heading(:fixtures), do: "Fixtures"
@@ -286,7 +290,9 @@ defmodule Atelier.Web.TestingLive do
 
   defp owner_name(%{kind: :agent, owner: agent}), do: agent.name || agent.key
   defp owner_name(%{kind: :tool, owner: contract}), do: contract.name
-  defp owner_name(%{kind: :chain, owner: chain}), do: chain.name || chain.key
+
+  defp owner_name(%{kind: :composition, owner: composition}),
+    do: composition.name || composition.key
 
   ## Fixtures -----------------------------------------------------------------
 
@@ -764,20 +770,20 @@ defmodule Atelier.Web.TestingLive do
 
   defp nav_root(:agent), do: :agents
   defp nav_root(:tool), do: :tools
-  defp nav_root(:chain), do: :chains
+  defp nav_root(:composition), do: :compositions
 
   defp nav_active(_kind, screen), do: screen
 
   defp root_label(:agent), do: "Agents"
   defp root_label(:tool), do: "Tools"
-  defp root_label(:chain), do: "Chains"
+  defp root_label(:composition), do: "Compositions"
 
   defp root_path(prefix, :agent), do: Paths.index(prefix)
   defp root_path(prefix, :tool), do: Paths.tools(prefix)
-  defp root_path(prefix, :chain), do: Paths.chains(prefix)
+  defp root_path(prefix, :composition), do: Paths.compositions(prefix)
 
-  defp step_runs(%{subject: "chain"} = run),
-    do: Runs.children(run) |> Enum.sort_by(& &1.step_position)
+  defp step_runs(%{subject: "composition"} = run),
+    do: Runs.children(run) |> Enum.sort_by(& &1.iteration)
 
   defp step_runs(_run), do: []
 
@@ -1109,9 +1115,9 @@ defmodule Atelier.Web.TestingLive do
     do:
       "A saved set of arguments, so the tool can be called the same way every time — by a run, or by a case that says what should come back."
 
-  defp fixtures_blurb(:chain),
+  defp fixtures_blurb(:composition),
     do:
-      "A saved input for the whole chain — the first step's messages and the context every step reads. A frozen project, in effect."
+      "A saved input for the whole composition — the first step's messages and the context every step reads. A frozen project, in effect."
 
   defp fixtures_blurb(_),
     do:

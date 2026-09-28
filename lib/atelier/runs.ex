@@ -48,7 +48,7 @@ defmodule Atelier.Runs do
     query =
       if Keyword.get(opts, :steps, false),
         do: query,
-        else: from(r in query, where: is_nil(r.step_position))
+        else: from(r in query, where: is_nil(r.iteration))
 
     query =
       Enum.reduce(opts, query, fn
@@ -74,9 +74,9 @@ defmodule Atelier.Runs do
   end
 
   @doc """
-  Chain runs, newest first, across every chain or for one (`:chain_id`).
+  Composition runs, newest first, across every composition or for one (`:composition_id`).
 
-  Options: `:chain_id`, `:status`, `:mode`, `:limit` (default 100), and
+  Options: `:composition_id`, `:status`, `:mode`, `:limit` (default 100), and
   `:order` — `{field, :asc | :desc}` over `:started`, `:duration` or
   `:status`.
 
@@ -84,13 +84,13 @@ defmodule Atelier.Runs do
   first: sorting a page of the newest hundred by duration answers a different
   question from "the slowest runs there are".
   """
-  @spec chain_runs(keyword()) :: [Run.t()]
-  def chain_runs(opts \\ []) do
+  @spec composition_runs(keyword()) :: [Run.t()]
+  def composition_runs(opts \\ []) do
     from(r in Run,
-      where: r.subject == "chain" and is_nil(r.step_position),
+      where: r.subject == "chain" and is_nil(r.iteration),
       limit: ^Keyword.get(opts, :limit, 100)
     )
-    |> chain_run_filter(:chain_id, Keyword.get(opts, :chain_id))
+    |> chain_run_filter(:composition_id, Keyword.get(opts, :composition_id))
     |> chain_run_filter(:status, Keyword.get(opts, :status))
     |> chain_run_filter(:mode, Keyword.get(opts, :mode))
     |> chain_run_order(Keyword.get(opts, :order, {:started, :desc}))
@@ -116,7 +116,7 @@ defmodule Atelier.Runs do
   defp chain_run_order(query, {_started, direction}),
     do: from(r in query, order_by: [{^direction, r.inserted_at}])
 
-  @doc "The fields `chain_runs/1` can be ordered by."
+  @doc "The fields `composition_runs/1` can be ordered by."
   @spec chain_run_orders() :: [atom()]
   def chain_run_orders, do: [:started, :duration, :status]
 
@@ -142,7 +142,7 @@ defmodule Atelier.Runs do
     * `:mode` — `:replay` (default), `:stubbed`, or `:integration`
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
-    * `:step_position` — for a chain's step runs, which step this was
+    * `:iteration` — for a chain's step runs, which step this was
     * `:trusted` — a host's own production run, which no refusal applies to
 
   A failure to build the request is recorded as an errored run rather than
@@ -159,7 +159,7 @@ defmodule Atelier.Runs do
     # The id is decided here rather than by the insert, so the trace the
     # runtime captures can name the run that produced it.
     run_id = Keyword.get(opts, :run_id) || Ecto.UUID.generate()
-    opts = Keyword.put(opts, :step_run_id, run_id)
+    opts = Keyword.put(opts, :node_run_id, run_id)
 
     base =
       subject
@@ -173,7 +173,7 @@ defmodule Atelier.Runs do
         seq: next_seq(subject),
         label: Keyword.get(opts, :label) || label_for(subject, definition, fixture_id),
         parent_run_id: Keyword.get(opts, :parent_run_id),
-        step_position: Keyword.get(opts, :step_position),
+        iteration: Keyword.get(opts, :iteration),
         mode: to_string(Keyword.get(opts, :mode, :replay))
       })
 
@@ -550,7 +550,7 @@ defmodule Atelier.Runs do
       repo().one(
         from(r in Run,
           where: ^Subject.where(subject),
-          where: r.definition_hash == ^hash and is_nil(r.step_position),
+          where: r.definition_hash == ^hash and is_nil(r.iteration),
           where: ^fixture_match(fixture_id),
           select: count(r.id)
         )
