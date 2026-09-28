@@ -284,6 +284,58 @@ defmodule Atelier.EngineTest do
     end
   end
 
+  describe "the driver" do
+    defmodule Driver do
+      use Atelier.Engine.Driver
+
+      @impl true
+      def composition_run({_record, run}), do: {:ok, run}
+
+      # The host's own record, re-read between nodes. A gate consulted after a
+      # node that took minutes has to read a current row, which is the whole
+      # reason the host travels through the loop.
+      @impl true
+      def reload({record, run}), do: {record, run}
+
+      @impl true
+      def approved?({record, _run}, _run_now, node),
+        do: node["id"] in Agent.get(record, & &1.approved)
+
+      @impl true
+      def approver(_host, _run, _node), do: "ryan"
+
+      @impl true
+      def on_gate(_host, _run, node), do: send(self(), {:parked, node["id"]})
+
+      @impl true
+      def on_done(_host, _run), do: send(self(), :finished)
+    end
+
+    test "parks at a gate, and finishes once the host has approved it" do
+      version =
+        composition!("driven", %{
+          "nodes" => [
+            node("n1", "First", ["topic"], ["a"]),
+            node("n2", "Second", ["a"], ["b"], %{"gate" => "approval"})
+          ],
+          "edges" => [%{"from" => "n1", "to" => "n2"}]
+        })
+
+      {:ok, run} = Engine.start(version, %{"topic" => "otters"})
+      {:ok, record} = Agent.start_link(fn -> %{approved: []} end)
+
+      assert {:ok, :gated} = Atelier.Engine.Driver.drive(Driver, {record, run})
+      assert_received {:parked, "n2"}
+
+      # The approval lands on the host's row, and the same call drives on.
+      Agent.update(record, &%{&1 | approved: ["n2"]})
+      assert {:ok, :done} = Atelier.Engine.Driver.drive(Driver, {record, Atelier.run(run.id)})
+      assert_received :finished
+
+      assert Atelier.run(run.id).execution["approved_by"]["n2"] == "ryan"
+    end
+  end
+
   describe "iteration" do
     test "node ids are stable and labels are not" do
       topology = %{

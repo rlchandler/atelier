@@ -1,11 +1,11 @@
 defmodule HelloAgent.Stories do
   @moduledoc """
-  The host's own record of each story request: the topic, the chain run it
-  became, who approved it, and where it got to.
+  The host's own record of each story request: the topic, the run it became,
+  who approved it, and where it got to.
 
   A real host keeps this as a database row — the build, the order, the ticket
-  — and `Atelier.Chains.Driver` is written around exactly that: it re-reads
-  the row between steps and asks it whether a person has approved. This is
+  — and `Atelier.Engine.Driver` is written around exactly that: it re-reads
+  the row between nodes and asks it whether a person has approved. This is
   the smallest thing that plays that part. It is a map in an `Agent` rather
   than a table only because the example has no table to spare.
   """

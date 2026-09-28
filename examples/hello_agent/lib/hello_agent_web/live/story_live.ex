@@ -1,15 +1,15 @@
 defmodule HelloAgentWeb.StoryLive do
   @moduledoc """
-  Run the `story` chain from the browser.
+  Run the `story` composition from the browser.
 
-  A topic goes in; the outline step runs and the chain parks at its gate. An
-  approval lets the writing step run. Each step's answer appears as it lands,
-  and the finished run links to the chain's trace page in the builder, which
-  shows every step with what it was handed and what it answered.
+  A topic goes in; the outline node runs and the run parks at its gate. An
+  approval lets the writing node run. Each node's answer appears as it lands,
+  and the finished run links to the builder's traces, which show every node
+  with what it was handed and what it answered.
 
   Deliberately a separate page from `/greet`: that one runs a single agent
-  through the framework directly, and this one runs a chain through the
-  library's runner. They are two different things a host does.
+  through the framework directly, and this one runs a composition through the
+  library's engine. They are two different things a host does.
   """
 
   use Phoenix.LiveView
@@ -24,7 +24,8 @@ defmodule HelloAgentWeb.StoryLive do
        actor: actor(session),
        topic: "",
        run: nil,
-       steps: [],
+       nodes: [],
+       gated_node: nil,
        state: :idle,
        error: nil
      )}
@@ -41,7 +42,7 @@ defmodule HelloAgentWeb.StoryLive do
 
       {:noreply,
        socket
-       |> assign(topic: topic, run: nil, steps: [], error: nil, state: :outlining)
+       |> assign(topic: topic, run: nil, nodes: [], error: nil, state: :outlining)
        |> start_async(:advance, fn ->
          with {:ok, run} <- Story.start(topic, actor), do: Story.advance(run)
        end)}
@@ -50,11 +51,15 @@ defmodule HelloAgentWeb.StoryLive do
 
   def handle_event("approve", _params, %{assigns: %{run: run, actor: actor}} = socket)
       when not is_nil(run) do
+    node = socket.assigns.gated_node
+
     {:noreply,
      socket
      |> assign(state: :writing, error: nil)
      |> start_async(:advance, fn ->
-       with {:ok, run} <- Story.approve(run, actor), do: Story.advance(run)
+       # The approval names the node it is for: a gate holds its own node, and
+       # approving one never opens another.
+       with {:ok, run} <- Story.approve(run, node, actor), do: Story.advance(run)
      end)}
   end
 
@@ -62,10 +67,17 @@ defmodule HelloAgentWeb.StoryLive do
   def handle_async(:advance, {:ok, outcome}, socket) do
     socket =
       case outcome do
-        {:gated, run, _step} -> assign(socket, run: run, steps: Story.steps(run), state: :gated)
-        {:done, run} -> assign(socket, run: run, steps: Story.steps(run), state: :done)
-        {:failed, run, step, reason} -> failed(socket, run, "#{step["name"]}: #{reason}")
-        {:error, reason} -> failed(socket, socket.assigns.run, inspect(reason))
+        {:gated, run, node} ->
+          assign(socket, run: run, nodes: Story.nodes(run), gated_node: node, state: :gated)
+
+        {:done, run} ->
+          assign(socket, run: run, nodes: Story.nodes(run), state: :done)
+
+        {:failed, run, node, reason} ->
+          failed(socket, run, "#{node["label"]}: #{inspect(reason)}")
+
+        {:error, reason} ->
+          failed(socket, socket.assigns.run, inspect(reason))
       end
 
     {:noreply, socket}
@@ -75,8 +87,8 @@ defmodule HelloAgentWeb.StoryLive do
     do: {:noreply, failed(socket, socket.assigns.run, "the run crashed: #{inspect(reason)}")}
 
   defp failed(socket, run, message) do
-    steps = if run, do: Story.steps(run), else: socket.assigns.steps
-    assign(socket, run: run, steps: steps, state: :failed, error: message)
+    nodes = if run, do: Story.nodes(run), else: socket.assigns.nodes
+    assign(socket, run: run, nodes: nodes, state: :failed, error: message)
   end
 
   # Who approves. A real host would build this from the signed-in user; here
@@ -93,8 +105,8 @@ defmodule HelloAgentWeb.StoryLive do
       </nav>
       <h1>story</h1>
       <p class="meta">
-        A two-step chain: <code>Outline</code>, then — once you approve the outline —
-        <code>Write</code>. Edit the steps in <a href="/atelier/chains/story">the builder</a>.
+        A two-node composition: <code>Outline</code>, then — once you approve the outline —
+        <code>Write</code>. Its runs and traces are in <a href="/atelier/traces">the builder</a>.
       </p>
 
       <form phx-submit="start">
@@ -104,13 +116,13 @@ defmodule HelloAgentWeb.StoryLive do
         </button>
       </form>
 
-      <section :for={step <- @steps} class="reply">
-        <div class="meta">{step.name}</div>
-        <div class="text">{step.output}</div>
+      <section :for={node <- @nodes} class="reply">
+        <div class="meta">{node.name}</div>
+        <div class="text">{node.output}</div>
       </section>
 
       <div :if={@state == :gated} class="reply gate">
-        <p class="meta">The chain is parked at the <code>Write</code> step, which needs an approval.</p>
+        <p class="meta">The run is parked at the <code>Write</code> node, which needs an approval.</p>
         <button phx-click="approve">Approve the outline and write it</button>
       </div>
 
@@ -118,7 +130,7 @@ defmodule HelloAgentWeb.StoryLive do
       <div :if={@error} class="reply error">{@error}</div>
 
       <p :if={@run && @state in [:done, :failed]} class="meta">
-        <a href={"/atelier/chains/story/traces/#{@run.id}"}>Every step, with what it was handed and what it answered</a>
+        <a href="/atelier/traces">Every node, with what it was handed and what it answered</a>
       </p>
     </main>
     """

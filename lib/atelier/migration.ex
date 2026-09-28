@@ -317,6 +317,65 @@ defmodule Atelier.Migration do
   def remove_definitions(keys, opts \\ []) when is_list(keys),
     do: Atelier.Bundle.Writer.remove_agents(migration_repo(), keys, migration_opts(opts))
 
+  @doc """
+  Write a composition out in the migration itself.
+
+  The counterpart to `import_definitions/2`, and it goes after it: creating a
+  version pins each node to the agent version live at that moment, so the
+  agents have to be there already.
+
+  Each entry names a `key`, a `pattern`, and the arrangement in that pattern's
+  own authored form — for a chain, the list of steps. The version is published
+  and made live, because a migration is not a proposal.
+
+      Atelier.Migration.import_compositions([
+        %{
+          key: "story",
+          name: "Story",
+          pattern: "chain",
+          authored: [
+            %{"label" => "Outline", "agent_key" => "story:outline"},
+            %{"label" => "Write", "agent_key" => "story:draft", "gate" => "approval"}
+          ]
+        }
+      ])
+
+  Skips a composition the database already has, so re-running is harmless.
+  """
+  @spec import_compositions([map()], keyword()) :: [{String.t(), :written | :skipped}]
+  def import_compositions(compositions, opts \\ []) when is_list(compositions) do
+    ensure_tables!(opts)
+
+    for entry <- compositions do
+      entry = Map.new(entry, fn {k, v} -> {to_string(k), v} end)
+      key = Map.fetch!(entry, "key")
+
+      if Atelier.Compositions.get(key) do
+        {key, :skipped}
+      else
+        {:ok, composition, version} =
+          Atelier.Compositions.create(
+            key,
+            Map.get(entry, "pattern", "chain"),
+            Map.fetch!(entry, "authored"),
+            name: Map.get(entry, "name"),
+            description: Map.get(entry, "description"),
+            supplied: Map.get(entry, "supplied", ["messages"]),
+            status: "published",
+            changelog: Map.get(entry, "changelog", "Imported by a migration")
+          )
+
+        {:ok, _} = Atelier.Compositions.activate(composition, version)
+        {key, :written}
+      end
+    end
+  end
+
+  @doc "Remove compositions by key, for a migration that wrote them out."
+  @spec remove_compositions([String.t()], keyword()) :: :ok
+  def remove_compositions(keys, opts \\ []) when is_list(keys),
+    do: Atelier.Bundle.Writer.remove_compositions(migration_repo(), keys, migration_opts(opts))
+
   defp import_decoded(bundle, opts) do
     ensure_tables!(opts)
 

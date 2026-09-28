@@ -30,9 +30,8 @@ defmodule HelloAgentWeb.Router do
 
     get("/", HelloAgentWeb.HomeController, :index)
 
-    # Our one page: talk to the agent.
-    # Our two pages: talk to an agent, and run a chain. Separate on purpose —
-    # they are two different things a host does with the library.
+    # Three pages: talk to an agent, and run a composition two ways. Separate
+    # on purpose — they are different things a host does with the library.
     live_session :pages, root_layout: {HelloAgentWeb.Layouts, :root} do
       live("/greet", HelloAgentWeb.GreetLive, :index)
       live("/story", HelloAgentWeb.StoryLive, :index)

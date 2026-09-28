@@ -15,16 +15,25 @@ defmodule Atelier.Engine.Driver do
         def composition_run(build), do: {:ok, Atelier.run(build.run_id)}
 
         @impl true
-        def approved?(_run, node), do: MyApp.Approvals.granted?(node["id"])
+        def reload(build), do: MyApp.Builds.get!(build.id)
 
         @impl true
-        def on_failed(run, node, reason), do: MyApp.Build.fail(run, node, reason)
+        def approved?(build, _run, node), do: MyApp.Builds.approved?(build, node["id"])
+
+        @impl true
+        def on_failed(build, _run, node, reason), do: MyApp.Builds.fail(build, node, reason)
       end
 
       Atelier.Engine.Driver.drive(MyApp.Build.Driver, build)
 
+  Every callback takes the host's own record first, because every one of these
+  decisions is about the host's row rather than about the run: whether a person
+  approved *this build*, what to write on it when the composition parks. The
+  record is re-read through `reload/1` between nodes, so a gate consulted after
+  a node that took minutes reads a current row.
+
   Replaces `Atelier.Chains.Driver`, with two differences that matter:
-  `approved?/2` takes the node, because a gate holds its own node and approving
+  `approved?/3` takes the node, because a gate holds its own node and approving
   one never opens another; and a pattern may declare events of its own, so a
   swarm can report a handoff without every driver learning that vocabulary.
   """
@@ -38,34 +47,34 @@ defmodule Atelier.Engine.Driver do
   @doc "The composition run this host is driving."
   @callback composition_run(host()) :: {:ok, Run.t()} | {:error, term()}
 
-  @doc "Re-read the host's own record, if it keeps one."
+  @doc "Re-read the host's own record. Called between nodes."
   @callback reload(host()) :: host()
 
   @doc "Whether this node's gate has been approved. Per node, never per run."
-  @callback approved?(run :: Run.t(), node :: map()) :: boolean()
+  @callback approved?(host(), run :: Run.t(), node :: map()) :: boolean()
 
   @doc "Who approved it, for the record."
-  @callback approver(run :: Run.t(), node :: map()) :: term()
+  @callback approver(host(), run :: Run.t(), node :: map()) :: term()
 
-  @doc "A gate is holding the run. `drive/2` returns `{:ok, :gated}` after this."
-  @callback on_gate(run :: Run.t(), node :: map()) :: any()
+  @doc "A gate is holding the run. `drive/3` returns `{:ok, :gated}` after this."
+  @callback on_gate(host(), run :: Run.t(), node :: map()) :: any()
 
   @doc "Every node is done."
-  @callback on_done(run :: Run.t()) :: any()
+  @callback on_done(host(), run :: Run.t()) :: any()
 
   @doc "A node failed. Answer `:retry` to run it again, anything else to stop."
-  @callback on_failed(run :: Run.t(), node :: map(), reason :: term()) :: :retry | any()
+  @callback on_failed(host(), run :: Run.t(), node :: map(), reason :: term()) :: :retry | any()
 
   @doc "An event a pattern declared — `:handoff` for a swarm, `:critique` for a reflection."
-  @callback on_event(event :: atom(), run :: Run.t(), payload :: map()) :: any()
+  @callback on_event(host(), event :: atom(), run :: Run.t(), payload :: map()) :: any()
 
   @optional_callbacks reload: 1,
-                      approved?: 2,
-                      approver: 2,
-                      on_gate: 2,
-                      on_done: 1,
-                      on_failed: 3,
-                      on_event: 3
+                      approved?: 3,
+                      approver: 3,
+                      on_gate: 3,
+                      on_done: 2,
+                      on_failed: 4,
+                      on_event: 4
 
   defmacro __using__(_opts) do
     quote do
@@ -75,30 +84,30 @@ defmodule Atelier.Engine.Driver do
       def reload(host), do: host
 
       @impl true
-      def approved?(_run, _node), do: false
+      def approved?(_host, _run, _node), do: false
 
       @impl true
-      def approver(_run, _node), do: nil
+      def approver(_host, _run, _node), do: nil
 
       @impl true
-      def on_gate(_run, _node), do: :ok
+      def on_gate(_host, _run, _node), do: :ok
 
       @impl true
-      def on_done(_run), do: :ok
+      def on_done(_host, _run), do: :ok
 
       @impl true
-      def on_failed(_run, _node, _reason), do: :stop
+      def on_failed(_host, _run, _node, _reason), do: :stop
 
       @impl true
-      def on_event(_event, _run, _payload), do: :ok
+      def on_event(_host, _event, _run, _payload), do: :ok
 
       defoverridable reload: 1,
-                     approved?: 2,
-                     approver: 2,
-                     on_gate: 2,
-                     on_done: 1,
-                     on_failed: 3,
-                     on_event: 3
+                     approved?: 3,
+                     approver: 3,
+                     on_gate: 3,
+                     on_done: 2,
+                     on_failed: 4,
+                     on_event: 4
     end
   end
 
@@ -120,20 +129,22 @@ defmodule Atelier.Engine.Driver do
         loop(module, module.reload(host), next, opts)
 
       {:done, finished} ->
-        module.on_done(finished)
+        module.on_done(host, finished)
         {:ok, :done}
 
       {:gated, gated, node} ->
-        if module.approved?(gated, node) do
-          {:ok, approved} = Engine.approve(gated, node, module.approver(gated, node))
-          loop(module, module.reload(host), approved, opts)
+        host = module.reload(host)
+
+        if module.approved?(host, gated, node) do
+          {:ok, approved} = Engine.approve(gated, node, module.approver(host, gated, node))
+          loop(module, host, approved, opts)
         else
-          module.on_gate(gated, node)
+          module.on_gate(host, gated, node)
           {:ok, :gated}
         end
 
       {:failed, failed, node, reason} ->
-        case module.on_failed(failed, node, reason) do
+        case module.on_failed(host, failed, node, reason) do
           :retry -> loop(module, module.reload(host), Engine.retry(failed), opts)
           _stop -> {:error, reason}
         end

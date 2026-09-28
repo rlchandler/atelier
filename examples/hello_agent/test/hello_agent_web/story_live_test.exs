@@ -1,8 +1,8 @@
 defmodule HelloAgentWeb.StoryLiveTest do
   @moduledoc """
-  The page drives the chain to its gate, and past it once approved.
+  The page drives the composition to its gate, and past it once approved.
 
-  The chain runs through the library's runner, which asks the configured
+  The composition runs through the library's engine, which asks the configured
   runtime for each step — so the stub runtime answers per agent and nothing
   is paid for.
   """
@@ -44,7 +44,7 @@ defmodule HelloAgentWeb.StoryLiveTest do
 
     done = render_async(view)
     assert done =~ "The cat found a hat and napped in it."
-    assert done =~ "/atelier/chains/story/traces/"
+    assert done =~ "/atelier/traces"
   end
 
   test "ignores an empty topic", %{conn: conn} do
