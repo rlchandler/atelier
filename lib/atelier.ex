@@ -1110,6 +1110,9 @@ defmodule Atelier do
   @doc "Reopen a failed composition run so the next advance retries its node."
   defdelegate retry_composition(run), to: Engine, as: :retry
 
+  @doc "Carry on a composition run that already exists — after a retry, or after an approval."
+  defdelegate drive_composition(run, opts \\ []), to: Engine, as: :drive
+
   @doc "Composition runs, newest first, across every composition or for one."
   defdelegate composition_runs(opts \\ []), to: Atelier.Runs, as: :composition_runs
 

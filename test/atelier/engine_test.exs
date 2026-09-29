@@ -24,12 +24,23 @@ defmodule Atelier.EngineTest do
     @impl true
     def build_opts(_run, _node), do: []
 
+    # Refuses the first `:verify_failures` answers and then passes, so a test can
+    # say how many repairs a node should need.
     @impl true
-    def verify(_run, _node, _name, _answer), do: :ok
+    def verify(_run, _node, _name, _answer) do
+      case Process.get(:verify_failures, 0) do
+        0 ->
+          :ok
+
+        n ->
+          Process.put(:verify_failures, n - 1)
+          {:error, "attempt #{n}: the answer does not validate"}
+      end
+    end
 
     @impl true
-    def on_node(event, _run, node, _payload) do
-      send(self(), {:node, event, node["id"]})
+    def on_node(event, _run, node, payload) do
+      send(self(), {:node, event, node["id"], payload})
       :ok
     end
   end
@@ -391,6 +402,216 @@ defmodule Atelier.EngineTest do
       relabelled = put_in(topology, ["nodes"], [node("n1", "Renamed", ["topic"], ["a"])])
       assert [%{"id" => "n1", "label" => "Renamed"}] = Topology.nodes(relabelled)
       assert node_run.node_id == "n1"
+    end
+  end
+
+  describe "repair" do
+    # The chain runner repaired a step whose verification failed; the engine did
+    # not, although `Atelier.Engine.Node`'s own first line said it did. The one
+    # host running a real composition needs it: its Terraform node writes HCL,
+    # `tofu validate` says what is wrong, and the node fixes it.
+    test "a node whose verification fails is handed the reason and tries again" do
+      topology = %{
+        "nodes" => [
+          node("n1", "Generate", ["topic"], ["a"], %{
+            "verify" => "validates",
+            "repair" => %{"max" => 3}
+          })
+        ],
+        "edges" => []
+      }
+
+      version = composition!("repairs", topology)
+      Process.put(:verify_failures, 2)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "completed"
+
+      # Two repairs, reported as they happened, with which attempt and why.
+      assert_receive {:node, :repairing, "n1", %{attempt: 1, reason: reason1}}
+      assert_receive {:node, :repairing, "n1", %{attempt: 2, reason: reason2}}
+      assert reason1 =~ "does not validate"
+      assert reason2 =~ "does not validate"
+
+      # One visit, not three: a repair is inside a visit, and a retry is not.
+      assert length(Engine.node_runs(run)) == 1
+    end
+
+    test "a node out of repair attempts fails the run, with the last reason" do
+      topology = %{
+        "nodes" => [
+          node("n1", "Generate", ["topic"], ["a"], %{
+            "verify" => "validates",
+            "repair" => %{"max" => 1}
+          })
+        ],
+        "edges" => []
+      }
+
+      version = composition!("repairs_out", topology)
+      Process.put(:verify_failures, 5)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "error"
+      assert run.error =~ "does not validate"
+
+      assert_receive {:node, :repairing, "n1", %{attempt: 1}}
+      refute_receive {:node, :repairing, "n1", %{attempt: 2}}
+    end
+
+    test "a node with no repair budget fails on the first refusal" do
+      topology = %{
+        "nodes" => [node("n1", "Generate", ["topic"], ["a"], %{"verify" => "validates"})],
+        "edges" => []
+      }
+
+      version = composition!("no_repair", topology)
+      Process.put(:verify_failures, 1)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "error"
+      refute_receive {:node, :repairing, "n1", _payload}
+    end
+  end
+
+  describe "repair from an earlier node" do
+    # The check a node cannot fix itself. `tofu plan` failing says the Terraform
+    # is wrong, and the node that wrote it ran two nodes ago; repairing the plan
+    # node would ask it to fix something it did not write.
+    test "un-completes the named node and everything after it, and goes again" do
+      topology = %{
+        "nodes" => [
+          node("write", "Write", ["topic"], ["hcl"]),
+          node("plan", "Plan", ["hcl"], ["plan"], %{
+            "verify" => "plans",
+            "repair" => %{"max" => 2, "from" => "Write"}
+          })
+        ],
+        "edges" => [%{"from" => "write", "to" => "plan"}]
+      }
+
+      version = composition!("rewind", topology)
+      Process.put(:verify_failures, 1)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "completed"
+
+      # Reported against the node that goes again, and says who asked.
+      assert_receive {:node, :repairing, "write", %{attempt: 1, asked_by: "plan"}}
+
+      # The write node really ran twice; the first attempt is still on record.
+      labels = run |> Engine.node_runs() |> Enum.map(& &1.node_id)
+      assert Enum.count(labels, &(&1 == "write")) == 2
+      assert Enum.count(labels, &(&1 == "plan")) == 2
+    end
+
+    test "gives up once the budget is spent, and the run says why" do
+      topology = %{
+        "nodes" => [
+          node("write", "Write", ["topic"], ["hcl"]),
+          node("plan", "Plan", ["hcl"], ["plan"], %{
+            "verify" => "plans",
+            "repair" => %{"max" => 1, "from" => "Write"}
+          })
+        ],
+        "edges" => [%{"from" => "write", "to" => "plan"}]
+      }
+
+      version = composition!("rewind_out", topology)
+      Process.put(:verify_failures, 9)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "error"
+      assert run.error =~ "does not validate"
+    end
+
+    test "a node named by nothing in the topology fails rather than looping" do
+      topology = %{
+        "nodes" => [
+          node("plan", "Plan", ["topic"], ["plan"], %{
+            "verify" => "plans",
+            "repair" => %{"max" => 2, "from" => "Nowhere"}
+          })
+        ],
+        "edges" => []
+      }
+
+      version = composition!("rewind_missing", topology)
+      Process.put(:verify_failures, 1)
+
+      assert {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "error"
+      assert run.error =~ "no node"
+    end
+  end
+
+  describe "rewind/3 on its own" do
+    test "keeps the node runs and the approvals, and clears the failure" do
+      topology = %{
+        "nodes" => [
+          node("a", "A", ["topic"], ["x"]),
+          node("b", "B", ["x"], ["y"])
+        ],
+        "edges" => [%{"from" => "a", "to" => "b"}]
+      }
+
+      version = composition!("rewind_direct", topology)
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "completed"
+
+      before = length(Engine.node_runs(run))
+
+      assert {:ok, rewound} = Engine.rewind(run, "a", "start over")
+      assert rewound.status == "running"
+      assert rewound.error == nil
+
+      # Both nodes are offerable again — "a" directly, "b" because "a" reaches it.
+      assert rewound.execution["completed"] == %{}
+      assert Enum.map(Engine.ready(rewound), & &1["id"]) == ["a"]
+
+      # The record of what happened is untouched.
+      assert length(Engine.node_runs(rewound)) == before
+
+      # And the reason reached the state the node reads.
+      assert rewound.execution["state"]["repair"] == "start over"
+    end
+
+    test "refuses a node it cannot find" do
+      topology = %{"nodes" => [node("a", "A", ["topic"], ["x"])], "edges" => []}
+      version = composition!("rewind_unknown", topology)
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+
+      assert {:error, message} = Engine.rewind(run, "nope", "why")
+      assert message =~ "no node"
+    end
+  end
+
+  describe "retry" do
+    # `retry/1` cleared the failure and nothing could act on it. The claim's
+    # iteration came from `execution["iterations"]`, which is only written when a
+    # node *completes*, so a failed node was offered again at iteration 1 — where
+    # its own failed row already sat. The insert collided, `claim/2` read that as
+    # "another driver has it", and `drive/2` answers that by looping. A retry span
+    # forever, and so did `Engine.Driver`'s `:retry`.
+    test "a failed node runs again, and the failed attempt stays on the record" do
+      topology = %{
+        "nodes" => [node("n1", "Only", ["topic"], ["a"], %{"verify" => "validates"})],
+        "edges" => []
+      }
+
+      version = composition!("retry_once", topology)
+      Process.put(:verify_failures, 1)
+
+      assert {:ok, failed} = Engine.run(version, %{"topic" => "otters"})
+      assert failed.status == "error"
+      assert [%{status: "error", iteration: 1}] = Engine.node_runs(failed)
+
+      assert {:ok, run} = Engine.drive(Engine.retry(failed))
+      assert run.status == "completed"
+
+      # Two attempts on the record, numbered, the failure kept.
+      assert [%{status: "error", iteration: 1}, %{status: "completed", iteration: 2}] =
+               Engine.node_runs(run)
     end
   end
 end

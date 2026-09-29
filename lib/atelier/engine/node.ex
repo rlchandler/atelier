@@ -29,12 +29,84 @@ defmodule Atelier.Engine.Node do
   """
   @spec run(Run.t(), map(), Run.t(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def run(composition_run, node, claim_run, inputs, opts \\ []) do
-    with {:ok, definition} <- resolve(node),
-         {:ok, answer} <- execute(composition_run, node, claim_run, definition, inputs, opts),
-         :ok <- verify(composition_run, node, answer) do
-      {:ok, produced(node, answer)}
+    with {:ok, definition} <- resolve(node) do
+      attempt(composition_run, node, claim_run, definition, inputs, opts, 0)
     end
   end
+
+  # Execute, verify, and on a failed verification hand the node back what was
+  # wrong and let it try again, up to its budget.
+  #
+  # This module's own first line promised "resolve, execute, verify, repair" and
+  # did the first three. The chain runner it replaced repaired, and the one host
+  # running a real composition relies on it: its Terraform node writes HCL,
+  # `tofu validate` says what is wrong with it, and the node fixes it — three
+  # attempts, because the second one usually lands. Without repair a build failed
+  # on the first invalid brace.
+  #
+  # A repair is not a retry. A retry re-runs a node that errored, from the
+  # outside, deliberately; a repair is inside one visit and the node never knows
+  # it was not the first attempt except by what it is told.
+  defp attempt(composition_run, node, claim_run, definition, inputs, opts, repairs) do
+    with {:ok, answer} <- execute(composition_run, node, claim_run, definition, inputs, opts),
+         :ok <- verify(composition_run, node, answer) do
+      {:ok, produced(node, answer)}
+    else
+      {:error, reason} ->
+        cond do
+          not repairable?(node, repairs) ->
+            {:error, reason}
+
+          # A node may send an *earlier* node back instead of retrying itself,
+          # which is the only sensible answer for a check this node cannot fix:
+          # `tofu plan` failing says the Terraform is wrong, and the node that
+          # writes Terraform is upstream. The engine owns that, because it means
+          # un-completing part of the run — see `Atelier.Engine.rewind/3`.
+          from = repair_from(node) ->
+            {:repair_from, from, reason}
+
+          true ->
+            Host.on_node(:repairing, composition_run, node, %{
+              attempt: repairs + 1,
+              reason: reason
+            })
+
+            attempt(
+              composition_run,
+              node,
+              claim_run,
+              definition,
+              repair_input(inputs, reason),
+              opts,
+              repairs + 1
+            )
+        end
+    end
+  end
+
+  defp repairable?(node, repairs) do
+    case repair_max(node) do
+      nil -> false
+      max -> repairs < max
+    end
+  end
+
+  defp repair_max(%{"repair" => %{"max" => max}}) when is_integer(max), do: max
+  defp repair_max(%{"repair" => %{max: max}}) when is_integer(max), do: max
+  defp repair_max(_node), do: nil
+
+  defp repair_from(%{"repair" => %{"from" => from}}) when is_binary(from) and from != "", do: from
+  defp repair_from(%{"repair" => %{from: from}}) when is_binary(from) and from != "", do: from
+  defp repair_from(_node), do: nil
+
+  # Under its own key rather than appended to the prompt, so a node that reads
+  # named inputs sees it as one more named input and the text a person wrote
+  # stays the text a person wrote.
+  defp repair_input(inputs, reason),
+    do: Map.put(inputs, "repair", to_text_reason(reason))
+
+  defp to_text_reason(reason) when is_binary(reason), do: reason
+  defp to_text_reason(reason), do: inspect(reason)
 
   # `Resolver.resolve/2` answers with a definition or raises; a node that pins a
   # version asks for that one, and a node that does not follows live.
