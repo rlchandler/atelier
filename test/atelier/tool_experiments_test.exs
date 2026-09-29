@@ -9,9 +9,9 @@ defmodule Atelier.ToolExperimentsTest do
   rather than as permission.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   # The catalog the tests check against arrives with the seed, the way a
   # host's arrives with its migration.

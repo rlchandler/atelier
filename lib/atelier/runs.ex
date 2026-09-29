@@ -36,8 +36,9 @@ defmodule Atelier.Runs do
 
   Options: `:limit`; `:before_seq` to page further back; `:fixture_id` to see
   one input's history; `:target` — `{kind, ref}` — to see only the runs against
-  one draft or one version. Chain step runs are omitted unless `:steps` is
-  true — they belong to their chain run and are read through it.
+  one draft or one version. A composition's node runs are omitted unless
+  `:nodes` is true — they belong to their composition run and are read through
+  it.
   """
   @spec list(Subject.t() | String.t(), keyword()) :: [Run.t()]
   def list(subject_or_id, opts \\ []) do
@@ -46,9 +47,9 @@ defmodule Atelier.Runs do
     query = from(r in Run, where: ^Subject.where(subject), order_by: [desc: r.seq])
 
     query =
-      if Keyword.get(opts, :steps, false),
+      if Keyword.get(opts, :nodes, false),
         do: query,
-        else: from(r in query, where: is_nil(r.step_position))
+        else: from(r in query, where: is_nil(r.iteration))
 
     query =
       Enum.reduce(opts, query, fn
@@ -74,9 +75,9 @@ defmodule Atelier.Runs do
   end
 
   @doc """
-  Chain runs, newest first, across every chain or for one (`:chain_id`).
+  Composition runs, newest first, across every composition or for one (`:composition_id`).
 
-  Options: `:chain_id`, `:status`, `:mode`, `:limit` (default 100), and
+  Options: `:composition_id`, `:status`, `:mode`, `:limit` (default 100), and
   `:order` — `{field, :asc | :desc}` over `:started`, `:duration` or
   `:status`.
 
@@ -84,41 +85,41 @@ defmodule Atelier.Runs do
   first: sorting a page of the newest hundred by duration answers a different
   question from "the slowest runs there are".
   """
-  @spec chain_runs(keyword()) :: [Run.t()]
-  def chain_runs(opts \\ []) do
+  @spec composition_runs(keyword()) :: [Run.t()]
+  def composition_runs(opts \\ []) do
     from(r in Run,
-      where: r.subject == "chain" and is_nil(r.step_position),
+      where: r.subject == "composition" and is_nil(r.iteration),
       limit: ^Keyword.get(opts, :limit, 100)
     )
-    |> chain_run_filter(:chain_id, Keyword.get(opts, :chain_id))
-    |> chain_run_filter(:status, Keyword.get(opts, :status))
-    |> chain_run_filter(:mode, Keyword.get(opts, :mode))
-    |> chain_run_order(Keyword.get(opts, :order, {:started, :desc}))
+    |> composition_run_filter(:composition_id, Keyword.get(opts, :composition_id))
+    |> composition_run_filter(:status, Keyword.get(opts, :status))
+    |> composition_run_filter(:mode, Keyword.get(opts, :mode))
+    |> composition_run_order(Keyword.get(opts, :order, {:started, :desc}))
     |> repo().all()
   end
 
-  defp chain_run_filter(query, _field, value) when value in [nil, ""], do: query
+  defp composition_run_filter(query, _field, value) when value in [nil, ""], do: query
 
-  defp chain_run_filter(query, field, value),
+  defp composition_run_filter(query, field, value),
     do: from(r in query, where: field(r, ^field) == ^value)
 
   # A run still going has no duration, and a nulls-first sort would put every
   # one of them ahead of the slowest finished run.
-  defp chain_run_order(query, {:duration, :asc}),
+  defp composition_run_order(query, {:duration, :asc}),
     do: from(r in query, order_by: [asc_nulls_last: r.latency_ms])
 
-  defp chain_run_order(query, {:duration, :desc}),
+  defp composition_run_order(query, {:duration, :desc}),
     do: from(r in query, order_by: [desc_nulls_last: r.latency_ms])
 
-  defp chain_run_order(query, {:status, direction}),
+  defp composition_run_order(query, {:status, direction}),
     do: from(r in query, order_by: [{^direction, r.status}, desc: r.inserted_at])
 
-  defp chain_run_order(query, {_started, direction}),
+  defp composition_run_order(query, {_started, direction}),
     do: from(r in query, order_by: [{^direction, r.inserted_at}])
 
-  @doc "The fields `chain_runs/1` can be ordered by."
-  @spec chain_run_orders() :: [atom()]
-  def chain_run_orders, do: [:started, :duration, :status]
+  @doc "The fields `composition_runs/1` can be ordered by."
+  @spec composition_run_orders() :: [atom()]
+  def composition_run_orders, do: [:started, :duration, :status]
 
   @doc "One run by id, or nil."
   @spec get(String.t()) :: Run.t() | nil
@@ -142,7 +143,7 @@ defmodule Atelier.Runs do
     * `:mode` — `:replay` (default), `:stubbed`, or `:integration`
     * `:tool_stubs` — what each tool returns, for `:stubbed`
     * `:middleware` — per-run overrides of the definition's stack
-    * `:step_position` — for a chain's step runs, which step this was
+    * `:iteration` — for a node run, which attempt at that node this was
     * `:trusted` — a host's own production run, which no refusal applies to
 
   A failure to build the request is recorded as an errored run rather than
@@ -158,8 +159,8 @@ defmodule Atelier.Runs do
 
     # The id is decided here rather than by the insert, so the trace the
     # runtime captures can name the run that produced it.
-    run_id = Ecto.UUID.generate()
-    opts = Keyword.put(opts, :step_run_id, run_id)
+    run_id = Keyword.get(opts, :run_id) || Ecto.UUID.generate()
+    opts = Keyword.put(opts, :node_run_id, run_id)
 
     base =
       subject
@@ -173,7 +174,7 @@ defmodule Atelier.Runs do
         seq: next_seq(subject),
         label: Keyword.get(opts, :label) || label_for(subject, definition, fixture_id),
         parent_run_id: Keyword.get(opts, :parent_run_id),
-        step_position: Keyword.get(opts, :step_position),
+        iteration: Keyword.get(opts, :iteration),
         mode: to_string(Keyword.get(opts, :mode, :replay))
       })
 
@@ -393,7 +394,7 @@ defmodule Atelier.Runs do
   """
   @spec refuse(Definition.t(), atom(), keyword()) :: String.t() | nil
   def refuse(definition, mode, opts) do
-    # A host's own production run — a chain worker driving the runner — is
+    # A host's own production run — a worker driving the engine — is
     # not a person at a screen, and the tools it executes are the tools
     # production executes. The host says so by passing `trusted: true`,
     # which nothing in the builder ever does. Nothing below applies to it.
@@ -496,16 +497,27 @@ defmodule Atelier.Runs do
   end
 
   @doc false
-  # Insert a run row directly. For the tool and chain runners, which produce a
+  # Insert a run row directly. For the tool runner and the engine, which produce a
   # result without going through a chat model.
   def insert(attrs) do
-    %Run{id: attrs[:id]}
-    |> Run.changeset(Map.delete(attrs, :id))
-    |> repo().insert()
+    case attrs[:id] && repo().get(Run, attrs[:id]) do
+      nil ->
+        %Run{id: attrs[:id]}
+        |> Run.changeset(Map.delete(attrs, :id))
+        |> repo().insert()
+
+      # The engine claims a node by inserting its run row, then runs it. That
+      # row *is* the node's run, so this records into it rather than leaving a
+      # claim and a result side by side pretending to be two things.
+      existing ->
+        existing
+        |> Run.changeset(Map.drop(attrs, [:id, :seq]))
+        |> repo().update()
+    end
   end
 
   @doc false
-  # The one sanctioned update: a chain-level run is opened before its steps
+  # The one sanctioned update: a composition run is opened before its nodes
   # run and closed once when they are done. Everything else is append-only.
   def close(%Run{} = run, attrs) do
     run
@@ -539,7 +551,7 @@ defmodule Atelier.Runs do
       repo().one(
         from(r in Run,
           where: ^Subject.where(subject),
-          where: r.definition_hash == ^hash and is_nil(r.step_position),
+          where: r.definition_hash == ^hash and is_nil(r.iteration),
           where: ^fixture_match(fixture_id),
           select: count(r.id)
         )

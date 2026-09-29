@@ -21,7 +21,7 @@ defmodule Atelier.Schema.TestSuiteRevision do
   schema "atelier_test_suite_revisions" do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
-    field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:revision, :integer)
     field(:case_ids, {:array, :binary_id}, default: [])
     field(:content_hash, :string)
@@ -32,12 +32,12 @@ defmodule Atelier.Schema.TestSuiteRevision do
   @doc false
   def changeset(revision, attrs) do
     revision
-    |> cast(attrs, [:subject, :agent_id, :chain_id, :revision, :case_ids])
+    |> cast(attrs, [:subject, :agent_id, :composition_id, :revision, :case_ids])
     |> validate_required([:subject, :revision])
     |> validate_inclusion(:subject, ~w(agent chain))
     |> put_content_hash()
     |> unique_constraint([:agent_id, :revision])
-    |> unique_constraint([:chain_id, :revision])
+    |> unique_constraint([:composition_id, :revision])
   end
 
   # Hashed over the sorted ids, so the same set of cases is the same revision

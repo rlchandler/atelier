@@ -1,6 +1,10 @@
 defmodule Atelier.Assistant.Tools do
   @moduledoc """
-  A surface's tool specs as functions the runtime can hand to the model.
+  A surface's actions as tool specs the runtime can hand to the model.
+
+  These are `Atelier.Tools.Spec` structs rather than any framework's function
+  type: the adapter converts them, so the assistant works on whichever runtime
+  is installed.
 
   Three kinds. A **read** tool answers from data. An **apply** tool sends its
   edit to the LiveView that owns the page and waits for what changed — the
@@ -14,20 +18,20 @@ defmodule Atelier.Assistant.Tools do
   Internal. The public API is `Atelier`.
   """
 
-  alias LangChain.Function
+  alias Atelier.Tools.Spec
 
   @apply_timeout 5_000
 
-  @doc "Build the functions for `specs`; `env` is what every closure carries."
-  @spec build([map()], map()) :: [Function.t()]
+  @doc "Build the tool specs for `specs`; `env` is what every closure carries."
+  @spec build([map()], map()) :: [Spec.t()]
   def build(specs, env) do
     Enum.map(specs, fn spec ->
-      Function.new!(%{
+      %Spec{
         name: spec.name,
         description: spec.description,
-        parameters_schema: spec.schema,
-        function: fn args, _context -> {:ok, run(spec, args || %{}, env)} end
-      })
+        schema: spec.schema,
+        run: fn args, _context -> {:ok, run(spec, args || %{}, env)} end
+      }
     end)
   end
 

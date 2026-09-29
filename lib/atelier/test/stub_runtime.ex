@@ -18,16 +18,43 @@ defmodule Atelier.Test.StubRuntime do
   @behaviour Atelier.Runtime
 
   alias Atelier.Request
+  alias Atelier.Traces.Capture
 
   @impl Atelier.Runtime
   def capabilities, do: %{modes: Atelier.Runtime.modes(), interrupts: false}
 
   @impl Atelier.Runtime
-  # Real construction, delegated. This double exists to avoid *spending*, not to
-  # avoid building an agent — and production paths build agents through the
-  # configured runtime, so stubbing that out would break them in every test that
-  # installs this.
-  def build(definition, opts \\ []), do: Atelier.Runtime.Sagents.build(definition, opts)
+  # Real construction, delegated to whatever runtime was configured before this
+  # stub replaced it. This double exists to avoid *spending*, not to avoid
+  # building an agent — and production paths build agents through the configured
+  # runtime, so stubbing that out would break them in every test that installs
+  # this.
+  def build(definition, opts \\ []), do: base(:build, [definition, opts], {:error, :no_runtime})
+
+  @impl Atelier.Runtime
+  # Likewise delegated, and for the same reason. A stub stands in for a real
+  # runtime; it does not stand in for a different *framework*. The definitions
+  # under test name that framework's middleware and the publish gate checks
+  # those names, so reporting an empty catalog here would block publishing
+  # everything in every test that installs this.
+  def middleware_catalog, do: base(:middleware_catalog, [], [])
+
+  @impl Atelier.Runtime
+  # And for the third time: where capture hooks into a turn is the framework's,
+  # not the runtime's. A test that installs this still gets the entry the real
+  # runtime would have run, which is what lets it assert that a turn asked to be
+  # recorded without the turn costing anything.
+  def capture_middleware(opts), do: base(:capture_middleware, [opts], nil)
+
+  # The runtime this stub displaced, asked only for the things that are a
+  # framework's rather than a runtime's.
+  defp base(callback, args, default) do
+    module = Application.get_env(:atelier, :__stub_runtime_base__)
+
+    if Atelier.Config.exports?(module, callback, length(args)),
+      do: apply(module, callback, args),
+      else: default
+  end
 
   @impl Atelier.Runtime
   def run(definition, input, opts \\ []) do
@@ -37,11 +64,64 @@ defmodule Atelier.Test.StubRuntime do
       send(owner(), {:replay_request, request})
 
       case Keyword.get(stub_opts(), :result, :ok) do
-        :ok -> answer(definition, input, request, mode, opts)
-        {:error, reason} -> {:error, reason}
+        :ok ->
+          definition
+          |> answer(input, request, mode, opts)
+          |> record(definition, request, opts)
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end
   end
+
+  # A stub stands in for a runtime, and a runtime records. With capture on, a
+  # stubbed run writes the same events a real one would — a trace started, the
+  # request paired with what came back, and a final state — so a test can assert
+  # on a composition's traces without a provider, a framework, or a bill.
+  #
+  # Nothing here is a fake of a *trace*: `Atelier.Traces.Capture` is the real
+  # one, and the events go through `Atelier.Traces.Payload`'s shapes exactly as
+  # an adapter's would.
+  defp record({:ok, execution}, definition, request, opts) do
+    if Atelier.Observability.capture?(opts) do
+      trace_id = Ecto.UUID.generate()
+      answer = execution.final_message || %{}
+
+      meta =
+        opts
+        |> Keyword.take([:agent_id, :kind | Atelier.Correlation.names()])
+        |> Map.new()
+        |> Map.merge(%{
+          trace_id: trace_id,
+          agent_key: definition.agent_key,
+          agent_id: Keyword.get(opts, :agent_id) || "stub",
+          kind: to_string(Keyword.get(opts, :kind, "stub")),
+          composition_run_id: Keyword.get(opts, :composition_run_id),
+          node_run_id: Keyword.get(opts, :node_run_id),
+          iteration: Keyword.get(opts, :iteration),
+          node_label: Keyword.get(opts, :node_label)
+        })
+
+      messages = request["messages"] || []
+
+      Capture.emit(trace_id, "trace_started", %{
+        "trace" => Capture.trace_meta(meta),
+        "state" => %{"messages" => messages}
+      })
+
+      Capture.emit(trace_id, "llm_interaction", %{"request" => request, "response" => answer})
+
+      Capture.emit(trace_id, "state_after", %{
+        "messages" => messages ++ [Map.put(answer, "role", "assistant")],
+        "final?" => true
+      })
+    end
+
+    {:ok, execution}
+  end
+
+  defp record(other, _definition, _request, _opts), do: other
 
   # `content:` is a string, or a function of the definition and the input — so
   # a chain's steps can each answer differently, and a stubbed step can say

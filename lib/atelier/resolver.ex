@@ -45,26 +45,47 @@ defmodule Atelier.Resolver do
 
   `:fallback` is a zero-arity function returning the host's code-defined
   `Definition` for this agent. It is called only when both the database and the
-  cache have failed to answer. `:chain` names a chain whose live version pins
-  the agent version to use — see `resolve_pinned/3`.
+  cache have failed to answer. `:composition` names a composition whose live
+  version pins the agent version to use — see `resolve_pinned/3`.
+
+  `:version` asks for one published version by number. It is not cached and it
+  does not fall back: a caller asking for version 7 wants version 7, and
+  quietly handing back a different one would make a pin a suggestion.
   """
   @spec resolve(String.t(), keyword()) :: Definition.t()
   def resolve(agent_key, opts \\ []) when is_binary(agent_key) do
-    case Keyword.get(opts, :chain) do
-      nil -> resolve_live(agent_key, opts)
-      chain_key -> resolve_pinned(chain_key, agent_key, opts)
+    cond do
+      version = Keyword.get(opts, :version) -> resolve_version(agent_key, version)
+      key = Keyword.get(opts, :composition) -> resolve_pinned(key, agent_key, opts)
+      true -> resolve_live(agent_key, opts)
     end
   end
 
-  # `chain:` asks for the version the chain's live version pins for this
-  # agent, so a step changes when the chain is republished rather than when
-  # somebody publishes the step's agent on its own. A chain that has no such
-  # step, or no live version, falls through to the agent's own live
-  # definition: a chain is an additional layer of intent, not an additional
-  # way to fail.
-  defp resolve_pinned(chain_key, agent_key, opts) do
-    case Atelier.Chains.step_definition(chain_key, agent_key) do
-      {:ok, definition} -> definition
+  # No cache and no fallback. The cache is keyed by agent, so a pinned read
+  # would either miss every time or poison the live entry; and the whole point
+  # of a pin is that it is this version or an error.
+  defp resolve_version(agent_key, version) when is_integer(version) do
+    with %{definition: stored} <- Definitions.get_version(agent_key, version),
+         {:ok, definition} <- Definition.from_map(stored) do
+      definition
+    else
+      nil ->
+        raise "no version #{version} of #{inspect(agent_key)} in this database"
+
+      {:error, reason} ->
+        raise "version #{version} of #{inspect(agent_key)} does not parse: #{inspect(reason)}"
+    end
+  end
+
+  # `composition:` asks for the version the composition's live version pins for
+  # this agent, so a node changes when the composition is republished rather
+  # than when somebody publishes the node's agent on its own. A composition that
+  # has no such node, or no live version, falls through to the agent's own live
+  # definition: a composition is an additional layer of intent, not an
+  # additional way to fail.
+  defp resolve_pinned(composition_key, agent_key, opts) do
+    case Atelier.Compositions.node_definition(composition_key, agent_key) do
+      %Definition{} = definition -> definition
       _ -> resolve_live(agent_key, opts)
     end
   end
@@ -189,7 +210,7 @@ defmodule Atelier.Resolver do
   end
 
   # The cache doubles as the "last known good" store — a resolved definition is
-  # exactly what step 2 of the fallback chain wants, so there is no second cache.
+  # exactly what step 2 of the fallback sequence wants, so there is no second cache.
   defp last_known(agent_key), do: cached(agent_key)
 
   defp put_cache(agent_key, definition), do: :persistent_term.put(key(agent_key), definition)

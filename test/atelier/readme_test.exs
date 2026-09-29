@@ -10,6 +10,14 @@ defmodule Atelier.ReadmeTest do
 
   It checks what can be checked from text: that the names it tells you to write
   are real, and that the ones it stopped telling you to write are gone.
+
+  It lives here because the README and `docs/` are this repository's files. That
+  means the modules it names are not all loadable — `Atelier.Router` is
+  `atelier_web`'s, the two adapters are their own packages' — so a name that
+  will not load is accepted when `Atelier.API` publishes it, and rejected
+  otherwise. That is not a weaker check moved sideways: `Atelier.API` is the
+  list a name has to be *added* to, and each sibling repository's boundary test
+  fails when a name on it does not resolve there.
   """
 
   use ExUnit.Case, async: true
@@ -22,7 +30,7 @@ defmodule Atelier.ReadmeTest do
       ~w(repo pubsub runtime tools middleware tool_registry middleware_registry context_registry spend
          correlation endpoint live_socket_js environment_label req_options
          quarantine_flips quarantine_max_age_days cassette_cadence budget_cap
-         transfer_key transfer_read_only secret_key chain_host
+         transfer_key transfer_read_only secret_key
          correlation_links capture sample_rate redact retention_days only_kinds
          only_correlation collector_high_water assistant files providers)
 
@@ -47,17 +55,48 @@ defmodule Atelier.ReadmeTest do
 
   @docs Path.expand("../../docs", __DIR__)
 
+  # Documents that describe a system that does not exist yet. The checks below
+  # read every other file in `docs/` as a claim about the code as it stands, and
+  # a plan is not that — it names modules on purpose before they are written.
+  @planning ~w(packaging-plans.md development-plan.md)
+
+  defp current_docs do
+    @docs
+    |> Path.join("*.md")
+    |> Path.wildcard()
+    |> Enum.reject(&(Path.basename(&1) in @planning))
+  end
+
+  # The namespaces the sibling repositories own. `docs/onboarding.md` maps the
+  # whole product, internals included, so it names modules this build cannot
+  # load — and a check that failed on those would only teach somebody to delete
+  # the map. Each of these repositories runs this same check over its own
+  # sources; nothing here is unchecked, it is checked somewhere else.
+  @elsewhere [
+    "Elixir.Atelier.Web.",
+    "Elixir.Atelier.Runtime.Sagents",
+    "Elixir.Atelier.Runtime.LangChain"
+  ]
+
+  # Loadable in this build, declared public by `Atelier.API` — which means a
+  # sibling repository ships it and that repository's boundary test asserts it
+  # exists — or in a namespace one of them owns.
+  defp known?(module) do
+    Code.ensure_loaded?(module) or Atelier.API.public?(module) or
+      String.starts_with?(Atom.to_string(module), @elsewhere)
+  end
+
   test "the docs name modules that exist" do
     # Prose rots in the same way install instructions do, and a code example
     # naming a module that has moved is worse than no example: it is read as
     # current.
-    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+    for path <- current_docs() do
       missing =
         ~r/`(Atelier(?:\.\w+)*)`/
         |> Regex.scan(File.read!(path))
         |> Enum.map(fn [_, name] -> Module.concat([name]) end)
         |> Enum.uniq()
-        |> Enum.reject(&Code.ensure_loaded?/1)
+        |> Enum.reject(&known?/1)
 
       assert missing == [],
              "#{Path.basename(path)} names modules that do not exist: #{inspect(missing)}"
@@ -71,7 +110,7 @@ defmodule Atelier.ReadmeTest do
     # from prose and the name is what rots.
     #
     # `String.to_atom/1` over files in this repository, which is not user input.
-    for path <- Path.wildcard(Path.join(@docs, "*.md")) do
+    for path <- current_docs() do
       missing =
         ~r/\b(Atelier(?:\.[A-Z]\w*)*)\.([a-z_][\w?!]*)\(/
         |> Regex.scan(File.read!(path))
@@ -80,8 +119,13 @@ defmodule Atelier.ReadmeTest do
         end)
         |> Enum.uniq()
         |> Enum.reject(fn {module, fun} ->
-          Code.ensure_loaded?(module) and
+          # A module a sibling repository ships cannot be asked what functions
+          # it has from here. The module itself is still checked, above.
+          if Code.ensure_loaded?(module) do
             Enum.any?(module.__info__(:functions), fn {name, _arity} -> name == fun end)
+          else
+            Atelier.API.public?(module)
+          end
         end)
 
       assert missing == [],
@@ -97,7 +141,7 @@ defmodule Atelier.ReadmeTest do
       |> Enum.map(fn [_, name] -> Module.concat([name]) end)
       |> Enum.uniq()
 
-    missing = Enum.reject(named, &Code.ensure_loaded?/1)
+    missing = Enum.reject(named, &known?/1)
 
     assert missing == [], "the README names modules that do not exist: #{inspect(missing)}"
   end

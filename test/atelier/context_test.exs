@@ -1,18 +1,14 @@
 defmodule Atelier.ContextTest do
   @moduledoc """
-  Context variables: the two renderers agree, and the runtime's is the one
-  every production build goes through.
+  Context variables, as the builder renders them.
 
-  The builder has always filled `{{name}}` from a fixture when running an
-  experiment. The runtime once did not: it passed `definition.system_prompt`
-  verbatim, so a variable that rendered correctly in an experiment reached the
-  model as four literal characters and a word. These are the tests that were
-  missing: the same substitution asserted on both sides.
+  The other half — the runtime's renderer, which every production build goes
+  through — is `Atelier.Sagents.ContextTest`, because building an agent is the
+  adapter's. The two have to agree, and they are asserted against the same
+  cases on both sides.
   """
 
-  use Atelier.DataCase, async: false
-
-  import ExUnit.CaptureLog
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Definition
 
@@ -73,46 +69,6 @@ defmodule Atelier.ContextTest do
 
       assert {"Run abc-123.", []} =
                Atelier.system_prompt_leniently(definition, %{run_id: "abc-123"})
-    end
-  end
-
-  describe "the runtime's renderer, which every production build goes through" do
-    defp built_prompt(definition, context) do
-      {:ok, agent} = Atelier.build_agent(definition, agent_id: "ctx-test", context: context)
-
-      agent.base_system_prompt
-    end
-
-    test "fills what it has" do
-      definition = definition("Advising {{tenant}}.", [%{name: "tenant", required: true}])
-
-      assert built_prompt(definition, %{"tenant" => "Acme"}) == "Advising Acme."
-    end
-
-    test "renders a missing required value blank rather than raising" do
-      definition = definition("Advising {{tenant}}.", [%{name: "tenant", required: true}])
-
-      assert capture_log(fn ->
-               assert built_prompt(definition, %{}) == "Advising ."
-             end) =~ "no value for tenant"
-    end
-
-    test "the log names the agent, so the gap is findable without a stacktrace" do
-      definition =
-        definition("{{a}} {{b}}", [%{name: "a", required: true}, %{name: "b", required: true}])
-
-      log = capture_log(fn -> built_prompt(definition, %{}) end)
-
-      assert log =~ "test_agent"
-      assert log =~ "a, b"
-    end
-
-    test "says nothing when there is nothing to say" do
-      definition = definition("No variables here.", [])
-
-      assert capture_log(fn ->
-               assert built_prompt(definition, %{}) == "No variables here."
-             end) == ""
     end
   end
 end

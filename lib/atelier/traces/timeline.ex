@@ -6,14 +6,16 @@ defmodule Atelier.Traces.Timeline do
   ## Why this exists
 
   `seq` records emission order, faithfully — and emission order is causally
-  backwards for tool calls. In `LangChain.Chains.LLMChain` (`llm_chain.ex:1275-1286`),
-  `augment_and_notify_tool_calls/2` fires `:on_tool_call_identified` *before*
-  `:on_message_processed` fires the `llm_interaction` that contains those calls:
+  backwards for tool calls. A framework generally notices the tool calls in a
+  response while parsing it, and emits one event per call *before* it emits the
+  interaction that contains them. The Sagents adapter does exactly that
+  (`LangChain.Chains.LLMChain` fires `:on_tool_call_identified` ahead of
+  `:on_message_processed`), and any adapter that streams is likely to, because
+  the calls are known before the turn is finished.
 
-      augmented_message = augment_and_notify_tool_calls(chain, updated_message)  # tool_call events
-      chain
-      |> add_message(augmented_message)
-      |> fire_callback_and_return(:on_message_processed, [augmented_message])    # llm_interaction
+  So this module must not assume `seq` order is causal order. It reads the
+  interaction as the parent and claims the tool-call events that precede it,
+  which is true whichever adapter produced them.
 
   So a naive `ORDER BY seq` renders a tool call before the model turn that
   requested it, which is impossible. Sorting by timestamp doesn't help either —
@@ -154,9 +156,10 @@ defmodule Atelier.Traces.Timeline do
 
   defp entry_for(event, _claimed, _consumed, _events), do: [{:event, event}]
 
-  # Attach the usage event that follows an interaction — LangChain fires
-  # `:on_llm_token_usage` immediately after `:on_message_processed`
-  # (`llm_chain.ex:1287`), so the next usage event by seq belongs to this turn.
+  # Attach the usage event that follows an interaction. Usage is reported once
+  # the provider has answered, so the next `token_usage` by seq belongs to the
+  # turn that just closed. `Atelier.Traces.Payload` requires that ordering of
+  # every adapter for this reason.
   defp usage_for(interaction, events) do
     events
     |> Enum.filter(&(&1.type == "token_usage" and &1.seq > interaction.seq))

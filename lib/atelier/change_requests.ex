@@ -6,10 +6,10 @@ defmodule Atelier.ChangeRequests do
   on production prompt behaviour. This puts it back, in the place where the
   editing now happens.
 
-  A request proposes an agent's draft or a chain's draft. The gate is the
+  A request proposes an agent's draft or a composition's draft. The gate is the
   same for both — an author cannot approve their own, an approval binds to
   the content hash, publishing is a separate act — and what differs is only
-  what is read to check it: an agent's definition, or a chain's steps.
+  what is read to check it: an agent's definition, or a composition's topology.
 
   ## The rules that matter
 
@@ -41,10 +41,10 @@ defmodule Atelier.ChangeRequests do
   alias Atelier.Definition
   alias Atelier.Definitions
   alias Atelier.Middleware
-  alias Atelier.Chains
+  alias Atelier.Compositions
   alias Atelier.Schema.Agent
-  alias Atelier.Schema.Chain
-  alias Atelier.Schema.ChainVersion
+  alias Atelier.Schema.Composition
+  alias Atelier.Schema.CompositionVersion
   alias Atelier.Schema.ChangeRequest
   alias Atelier.Schema.ChangeRequestEvent
   alias Atelier.Schema.TestRun
@@ -57,14 +57,14 @@ defmodule Atelier.ChangeRequests do
   @spec list(String.t(), keyword()) :: [ChangeRequest.t()]
   def list(agent_id, opts \\ []), do: list_for(Subject.agent(agent_id), opts)
 
-  @doc "Change requests for a subject — an agent or a chain — newest first."
+  @doc "Change requests for a subject — an agent or a composition — newest first."
   @spec list_for(Subject.t(), keyword()) :: [ChangeRequest.t()]
   def list_for(%Subject{} = subject, opts \\ []) do
     query = from(c in ChangeRequest, order_by: [desc: c.inserted_at])
 
     query =
       case subject do
-        %Subject{kind: :chain, id: id} -> from(c in query, where: c.chain_id == ^id)
+        %Subject{kind: :composition, id: id} -> from(c in query, where: c.composition_id == ^id)
         %Subject{kind: :agent, id: id} -> from(c in query, where: c.agent_id == ^id)
         _ -> from(c in query, where: false)
       end
@@ -133,7 +133,7 @@ defmodule Atelier.ChangeRequests do
   The draft becomes `proposed` — still editable, but no longer just somebody's
   scratch copy.
   """
-  @spec open(Agent.t() | Chain.t(), Actor.t(), map()) ::
+  @spec open(Agent.t() | Composition.t(), Actor.t(), map()) ::
           {:ok, ChangeRequest.t()} | {:error, term()}
   def open(%Agent{} = agent, %Actor{} = actor, attrs) do
     cond do
@@ -148,18 +148,23 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  # A chain's draft takes the same door. Its base is nil for a chain authored
+  # A composition's draft takes the same door. Its base is nil for one authored
   # in the builder that has never been published.
-  def open(%Chain{} = chain, %Actor{} = actor, attrs) do
+  def open(%Composition{} = composition, %Actor{} = actor, attrs) do
     cond do
       not Actor.can?(actor, :draft) ->
         {:error, :forbidden}
 
-      is_nil(chain.draft_version_id) ->
+      is_nil(composition.draft_version_id) ->
         {:error, :no_draft}
 
       true ->
-        do_open(%{subject: "chain", chain_id: chain.id}, chain, actor, attrs)
+        do_open(
+          %{subject: "composition", composition_id: composition.id},
+          composition,
+          actor,
+          attrs
+        )
     end
   end
 
@@ -295,10 +300,10 @@ defmodule Atelier.ChangeRequests do
   any more, quietly reverting whatever landed in between.
   """
   @spec stale?(ChangeRequest.t()) :: boolean()
-  def stale?(%ChangeRequest{subject: "chain"} = change_request) do
-    case chain(change_request) do
+  def stale?(%ChangeRequest{subject: "composition"} = change_request) do
+    case composition(change_request) do
       nil -> false
-      chain -> chain.active_version_id != change_request.base_version_id
+      composition -> composition.active_version_id != change_request.base_version_id
     end
   end
 
@@ -316,30 +321,33 @@ defmodule Atelier.ChangeRequests do
   reviewer should not have to discover that from memory. Reports the agents that
   delegate to this one and the tools whose contracts it names.
   """
-  @spec blast_radius(ChangeRequest.t()) :: %{tools: [String.t()], chains: [String.t()]}
-  def blast_radius(%ChangeRequest{subject: "chain"}), do: %{tools: [], chains: []}
+  @spec blast_radius(ChangeRequest.t()) :: %{tools: [String.t()], compositions: [String.t()]}
+  def blast_radius(%ChangeRequest{subject: "composition"}), do: %{tools: [], compositions: []}
 
   def blast_radius(%ChangeRequest{} = change_request) do
     case candidate_definition(change_request) do
       {:ok, definition} ->
-        %{tools: definition.tools, chains: chains_using(change_request.agent_id)}
+        %{tools: definition.tools, compositions: compositions_using(change_request.agent_id)}
 
       _ ->
-        %{tools: [], chains: []}
+        %{tools: [], compositions: []}
     end
   end
 
-  defp chains_using(agent_id) do
+  defp compositions_using(agent_id) do
     case repo().get(Agent, agent_id) do
       nil ->
         []
 
       agent ->
-        for chain <- Atelier.Chains.list(),
-            version = Atelier.Chains.active_version(chain.key),
+        for composition <- Atelier.Compositions.list(),
+            version = Atelier.Compositions.active_version(composition.key),
             version != nil,
-            Enum.any?(version.steps, &(&1["agent_key"] == agent.key)),
-            do: chain.key
+            Enum.any?(
+              Atelier.Compositions.Topology.nodes(version.topology),
+              &(&1["agent_key"] == agent.key)
+            ),
+            do: composition.key
     end
   end
 
@@ -364,8 +372,8 @@ defmodule Atelier.ChangeRequests do
     |> Enum.reverse()
   end
 
-  defp add_subject_blockers(blockers, %ChangeRequest{subject: "chain"} = change_request),
-    do: add_step_blockers(blockers, change_request)
+  defp add_subject_blockers(blockers, %ChangeRequest{subject: "composition"} = change_request),
+    do: add_node_blockers(blockers, change_request)
 
   defp add_subject_blockers(blockers, change_request) do
     blockers
@@ -389,13 +397,13 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  # A chain whose step names an agent nothing can resolve would run as far as
-  # that step and stop. Knowable at publish time, so refused there.
-  defp add_step_blockers(blockers, change_request) do
+  # A composition whose node names an agent nothing can resolve would run as far
+  # as that node and stop. Knowable at publish time, so refused there.
+  defp add_node_blockers(blockers, change_request) do
     blockers =
-      case unresolvable_steps(change_request) do
+      case unresolvable_nodes(change_request) do
         [] -> blockers
-        names -> [{:unresolvable_steps, names} | blockers]
+        names -> [{:unresolvable_nodes, names} | blockers]
       end
 
     case unknown_verifications(change_request) do
@@ -405,16 +413,16 @@ defmodule Atelier.ChangeRequests do
   end
 
   @doc """
-  Verifications a chain candidate names that the host does not offer.
+  Verifications a composition candidate names that the host does not offer.
 
   Empty when the host lists none: a host that has not said what it checks
   is not thereby wrong about every name.
   """
   @spec unknown_verifications(ChangeRequest.t()) :: [String.t()]
-  def unknown_verifications(%ChangeRequest{subject: "chain"} = change_request) do
-    offered = Chains.Host.verifications() |> Enum.map(& &1.name)
+  def unknown_verifications(%ChangeRequest{subject: "composition"} = change_request) do
+    offered = Atelier.Engine.Host.verifications() |> Enum.map(& &1.name)
 
-    case {offered, candidate_chain_version(change_request)} do
+    case {offered, candidate_composition_version(change_request)} do
       {[], _} ->
         []
 
@@ -422,30 +430,30 @@ defmodule Atelier.ChangeRequests do
         []
 
       {offered, version} ->
-        for step <- version.steps,
-            is_binary(step["verify"]),
-            step["verify"] not in offered,
-            do: "#{step["name"] || step["agent_key"]}: #{step["verify"]}"
+        for node <- Atelier.Compositions.Topology.nodes(version.topology),
+            is_binary(node["verify"]),
+            node["verify"] not in offered,
+            do: "#{node["label"] || node["agent_key"]}: #{node["verify"]}"
     end
   end
 
   def unknown_verifications(%ChangeRequest{}), do: []
 
-  @doc "Steps of a chain candidate whose agent version cannot be resolved."
-  @spec unresolvable_steps(ChangeRequest.t()) :: [String.t()]
-  def unresolvable_steps(%ChangeRequest{subject: "chain"} = change_request) do
-    case candidate_chain_version(change_request) do
+  @doc "Nodes of a composition candidate whose agent version cannot be resolved."
+  @spec unresolvable_nodes(ChangeRequest.t()) :: [String.t()]
+  def unresolvable_nodes(%ChangeRequest{subject: "composition"} = change_request) do
+    case candidate_composition_version(change_request) do
       nil ->
         []
 
       version ->
-        for step <- version.steps,
-            match?({:error, _}, Chains.resolve_step(version, step)),
-            do: step["name"] || step["agent_key"]
+        for node <- Atelier.Compositions.Topology.nodes(version.topology),
+            match?({:error, _}, Compositions.resolve_node(version, node)),
+            do: node["label"] || node["agent_key"]
     end
   end
 
-  def unresolvable_steps(%ChangeRequest{}), do: []
+  def unresolvable_nodes(%ChangeRequest{}), do: []
 
   # A declared variable the call site cannot supply will render blank on every
   # request, forever. That is knowable now and expensive to discover later — the
@@ -640,9 +648,9 @@ defmodule Atelier.ChangeRequests do
     |> repo().update()
   end
 
-  @doc "The candidate's definition. An agent's request only; a chain has steps instead."
+  @doc "The candidate's definition. An agent's request only; a composition has a topology instead."
   @spec candidate_definition(ChangeRequest.t()) :: {:ok, Definition.t()} | {:error, term()}
-  def candidate_definition(%ChangeRequest{subject: "chain"}), do: {:error, :not_an_agent}
+  def candidate_definition(%ChangeRequest{subject: "composition"}), do: {:error, :not_an_agent}
 
   def candidate_definition(%ChangeRequest{candidate_version_id: id}) do
     case repo().get(Version, id) do
@@ -651,17 +659,20 @@ defmodule Atelier.ChangeRequests do
     end
   end
 
-  @doc "A chain request's candidate version, or nil."
-  @spec candidate_chain_version(ChangeRequest.t()) :: ChainVersion.t() | nil
-  def candidate_chain_version(%ChangeRequest{subject: "chain", candidate_version_id: id}),
-    do: repo().get(ChainVersion, id)
+  @doc "A composition request's candidate version, or nil."
+  @spec candidate_composition_version(ChangeRequest.t()) :: CompositionVersion.t() | nil
+  def candidate_composition_version(%ChangeRequest{
+        subject: "composition",
+        candidate_version_id: id
+      }),
+      do: repo().get(CompositionVersion, id)
 
-  def candidate_chain_version(%ChangeRequest{}), do: nil
+  def candidate_composition_version(%ChangeRequest{}), do: nil
 
   @doc "The candidate's content hash, or nil."
   @spec candidate_hash(ChangeRequest.t()) :: String.t() | nil
-  def candidate_hash(%ChangeRequest{subject: "chain"} = change_request) do
-    case candidate_chain_version(change_request) do
+  def candidate_hash(%ChangeRequest{subject: "composition"} = change_request) do
+    case candidate_composition_version(change_request) do
       nil -> nil
       version -> version.content_hash
     end
@@ -677,25 +688,28 @@ defmodule Atelier.ChangeRequests do
   @doc """
   The structural diff a reviewer reads: base against candidate.
 
-  An agent's is `Atelier.Definition.Diff`; a chain's is `Atelier.Chains.Diff`.
+  An agent's is `Atelier.Definition.Diff`; a composition's is `Atelier.Compositions.Diff`.
   Both carry `"identical"` and `"changed"`, which is what the review screen
   reads first.
   """
   @spec review_diff(ChangeRequest.t()) :: map() | nil
-  def review_diff(%ChangeRequest{subject: "chain"} = change_request) do
-    case candidate_chain_version(change_request) do
+  def review_diff(%ChangeRequest{subject: "composition"} = change_request) do
+    case candidate_composition_version(change_request) do
       nil ->
         nil
 
       candidate ->
         base =
           case change_request.base_version_id &&
-                 repo().get(ChainVersion, change_request.base_version_id) do
-            %ChainVersion{steps: steps} -> steps
-            _ -> nil
+                 repo().get(CompositionVersion, change_request.base_version_id) do
+            %CompositionVersion{topology: topology} ->
+              Atelier.Compositions.Topology.nodes(topology)
+
+            _ ->
+              nil
           end
 
-        Chains.Diff.compare(base, candidate.steps)
+        Compositions.diff(candidate.pattern, base, candidate.topology)
     end
   end
 
@@ -723,8 +737,8 @@ defmodule Atelier.ChangeRequests do
   def agent(%ChangeRequest{agent_id: id}), do: repo().get(Agent, id)
 
   @doc false
-  def chain(%ChangeRequest{chain_id: nil}), do: nil
-  def chain(%ChangeRequest{chain_id: id}), do: repo().get(Chain, id)
+  def composition(%ChangeRequest{composition_id: nil}), do: nil
+  def composition(%ChangeRequest{composition_id: id}), do: repo().get(Composition, id)
 
   @doc false
   def definitions_module, do: Definitions

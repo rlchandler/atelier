@@ -23,8 +23,9 @@ defmodule Atelier.Schema.TraceEvent do
   @foreign_key_type :binary_id
   @timestamps_opts [type: :utc_datetime_usec, updated_at: false]
 
-  @types ~w(trace_started state_before state_after llm_message llm_interaction
-            tool_call tool_result tool_error token_usage error)
+  # `Atelier.Traces.Payload` is where the format is written down, including
+  # what each of these carries. Read from there so the two cannot disagree.
+  @types Atelier.Traces.Payload.types()
 
   schema "atelier_events" do
     field(:trace_id, :binary_id)

@@ -62,9 +62,21 @@ defmodule Atelier.Observability do
   end
 
   def middleware(opts) when is_list(opts) do
-    if capture?(opts) and Code.ensure_loaded?(Atelier.Middleware.Observability),
-      do: [{Atelier.Middleware.Observability, Keyword.merge(Ambient.get(), opts)}],
-      else: []
+    # Where capture hooks into a turn is the adapter's business, so the entry
+    # comes from the adapter. No adapter, or one with nowhere to hook, records
+    # nothing — which beats naming a module this package does not depend on.
+    if capture?(opts) do
+      case Atelier.Runtime.optional(
+             :capture_middleware,
+             [Keyword.merge(Ambient.get(), opts)],
+             nil
+           ) do
+        {module, config} -> [{module, config}]
+        _ -> []
+      end
+    else
+      []
+    end
   end
 
   @doc """

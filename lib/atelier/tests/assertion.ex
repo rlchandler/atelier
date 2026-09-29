@@ -38,7 +38,8 @@ defmodule Atelier.Tests.Assertion do
 
   @kinds %{
     "structural" =>
-      ~w(tool_called tool_not_called tool_arguments no_error matches_output_schema turns_at_most step_completed),
+      ~w(tool_called tool_not_called tool_arguments no_error matches_output_schema turns_at_most
+         node_completed node_not_run node_before path_was node_attempts_at_most),
     "budget" => ~w(latency_under tokens_under),
     "textual" => ~w(contains not_contains matches equals),
     "snapshot" => ~w(unchanged),
@@ -144,16 +145,74 @@ defmodule Atelier.Tests.Assertion do
     end
   end
 
-  # A chain run records each step it completed; an agent run has no steps and
-  # cannot have completed one.
-  defp check("structural", "step_completed", %{"name" => name}, run) do
-    steps = ((run.execution || %{})["steps"] || []) |> Enum.filter(&(&1["status"] == "completed"))
+  # --- the path a composition took ------------------------------------------
+  #
+  # A composition run records the nodes it completed, by id, and the order it
+  # completed them in; an agent run records neither and cannot satisfy any of
+  # these. The assertions name a node the way a person does — by its label —
+  # and it is resolved through the topology the run was started from, so an
+  # assertion survives a relabelling only if the label is what the author
+  # meant, and survives a reordering always.
 
-    if Enum.any?(steps, &(&1["name"] == name)),
-      do: {:pass, "step #{name} completed"},
-      else:
-        {:fail,
-         "step #{name} did not complete (completed: #{Enum.map_join(steps, ", ", & &1["name"])})"}
+  defp check("structural", "node_completed", %{"name" => name}, run) do
+    if name in completed_labels(run),
+      do: {:pass, "#{name} completed"},
+      else: {:fail, "#{name} did not complete (completed: #{path_text(run)})"}
+  end
+
+  # The other half of a router's test. "It took the cheap branch" is only half
+  # an assertion; "and it did not take the expensive one" is the rest.
+  defp check("structural", "node_not_run", %{"name" => name}, run) do
+    if name in completed_labels(run),
+      do: {:fail, "#{name} ran, which this case forbids (path: #{path_text(run)})"},
+      else: {:pass, "#{name} did not run"}
+  end
+
+  # Ordering without pinning the whole path, which is what a fan-out needs: the
+  # judge runs after both writers, and the two writers have no order at all.
+  defp check("structural", "node_before", %{"first" => first, "then" => then_name}, run) do
+    path = completed_labels(run)
+
+    case {Enum.find_index(path, &(&1 == first)), Enum.find_index(path, &(&1 == then_name))} do
+      {nil, _} ->
+        {:fail, "#{first} did not run (path: #{path_text(run)})"}
+
+      {_, nil} ->
+        {:fail, "#{then_name} did not run (path: #{path_text(run)})"}
+
+      {a, b} when a < b ->
+        {:pass, "#{first} ran before #{then_name}"}
+
+      _ ->
+        {:fail, "#{then_name} ran before #{first} (path: #{path_text(run)})"}
+    end
+  end
+
+  # The exact route, in order. Brittle on purpose: a case that says "this is
+  # the path" is asserting the arrangement's whole behaviour, and a change to
+  # it should be somebody's decision rather than a silent pass.
+  defp check("structural", "path_was", %{"nodes" => expected}, run) do
+    actual = completed_labels(run)
+
+    if actual == expected,
+      do: {:pass, "took #{path_text(run)}"},
+      else: {:fail, "took #{path_text(run)}, not #{Enum.join(expected, " → ")}"}
+  end
+
+  # A node that only ever passes on its third repair is a node whose
+  # verification or prompt is wrong, and nothing else here would notice: the
+  # run completes, and completes expensively.
+  defp check("structural", "node_attempts_at_most", %{"name" => name, "max" => max}, run) do
+    case attempts_at(run, name) do
+      nil ->
+        {:fail, "#{name} did not run (path: #{path_text(run)})"}
+
+      attempts when attempts <= max ->
+        {:pass, "#{name} took #{attempts} attempt(s)"}
+
+      attempts ->
+        {:fail, "#{name} took #{attempts} attempts, more than the #{max} this case allows"}
+    end
   end
 
   defp check("structural", "no_error", _config, run) do
@@ -383,5 +442,51 @@ defmodule Atelier.Tests.Assertion do
     Jason.decode(text)
   rescue
     _ -> :error
+  end
+
+  # The nodes of the version this run was started from, or none when the run is
+  # not a composition run at all.
+  defp composition_nodes(run) do
+    with %{"composition_version_id" => id} when is_binary(id) <- run.execution || %{},
+         version when not is_nil(version) <- Atelier.Compositions.version(id) do
+      Atelier.Compositions.Topology.nodes(version.topology)
+    else
+      _ -> []
+    end
+  end
+
+  # What a person calls each node, keyed by the id everything else records.
+  defp labels_by_id(run),
+    do: Map.new(composition_nodes(run), &{&1["id"], &1["label"] || &1["id"]})
+
+  # The path, in the order the engine completed it. A node that ran more than
+  # once appears once, at the point it finally completed, because a repair is
+  # an attempt at a step of the path and not another step.
+  defp completed_labels(run) do
+    labels = labels_by_id(run)
+    completed = (run.execution || %{})["completed"] || %{}
+
+    (run.execution || %{})["log"]
+    |> List.wrap()
+    |> Enum.filter(&(&1["iteration"] == Map.get(completed, &1["node"])))
+    |> Enum.map(&Map.get(labels, &1["node"], &1["node"]))
+  end
+
+  defp path_text(run) do
+    case completed_labels(run) do
+      [] -> "nothing"
+      path -> Enum.join(path, " → ")
+    end
+  end
+
+  # How many times a node was tried. The iteration it completed on is the
+  # count, because the engine numbers attempts from one.
+  defp attempts_at(run, name) do
+    labels = labels_by_id(run)
+    completed = (run.execution || %{})["completed"] || %{}
+
+    Enum.find_value(completed, fn {id, iteration} ->
+      Map.get(labels, id, id) == name && iteration
+    end)
   end
 end

@@ -42,7 +42,7 @@ defmodule HelloAgentWeb.StoryDriverLiveTest do
 
     done = render_async(view)
     assert done =~ "The cat found a hat and napped in it."
-    assert done =~ "/atelier/chains/story/traces/"
+    assert done =~ "/atelier/traces"
   end
 
   test "ignores an empty topic", %{conn: conn} do

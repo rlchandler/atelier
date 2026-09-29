@@ -1,45 +1,45 @@
 defmodule HelloAgent.StoryDriver do
   @moduledoc """
-  The `story` chain, driven by `Atelier.Chains.Driver`.
+  The `story` composition, driven by `Atelier.Engine.Driver`.
 
   This is `HelloAgent.Story` with the loop taken out. That module advances the
-  chain itself and hands each outcome back to its caller; this one implements
-  the driver's callbacks and lets `drive/2` do the advancing, the parking at
-  the gate, and the approving. What is left is only the decisions a host has
-  to make: which chain run a request is, whether somebody approved it, and
-  what to write on the request when the chain parks, finishes, or fails.
+  composition itself and hands each outcome back to its caller; this one
+  implements the driver's callbacks and lets `drive/2` do the advancing, the
+  parking at the gate, and the approving. What is left is only the decisions a
+  host has to make: which run a request is, whether somebody approved it, and
+  what to write on the request when the composition parks, finishes, or fails.
 
-  `drive/2` runs until the chain stops. Called on a new request it opens the
-  run and advances to the gate; called again after `HelloAgent.Stories.approve/2`
-  it sees the approval, approves the run, and advances to the end. Same
-  function both times — which is what lets a job queue call it on every
-  attempt without knowing where the chain got to.
+  `drive/2` runs until the composition stops. Called on a new request it opens
+  the run and advances to the gate; called again after
+  `HelloAgent.Stories.approve/2` it sees the approval, approves the node, and
+  advances to the end. Same function both times — which is what lets a job
+  queue call it on every attempt without knowing where the run got to.
   """
 
-  use Atelier.Chains.Driver
+  use Atelier.Engine.Driver
 
   alias HelloAgent.Stories
 
-  @chain_key "story"
+  @composition_key "story"
 
-  @doc "The key the chain is adopted under. The same chain `HelloAgent.Story` drives."
-  def chain_key, do: @chain_key
+  @doc "The key the composition is adopted under. The same one `HelloAgent.Story` drives."
+  def composition_key, do: @composition_key
 
-  # The chain run this request is executing as: the one it already has, or a
-  # new one, opened the same way HelloAgent.Story opens it.
+  # The run this request is executing as: the one it already has, or a new one,
+  # opened the same way HelloAgent.Story opens it.
   @impl true
-  def chain_run(%{run_id: run_id}) when is_binary(run_id) do
+  def composition_run(%{run_id: run_id}) when is_binary(run_id) do
     case Atelier.run(run_id) do
       nil -> {:error, :no_such_run}
       run -> {:ok, run}
     end
   end
 
-  def chain_run(%{id: id, topic: topic}) do
-    with {:ok, chain} <- chain(),
+  def composition_run(%{id: id, topic: topic}) do
+    with {:ok, version} <- version(),
          {:ok, run} <-
-           Atelier.start_chain(
-             chain,
+           Atelier.start_composition(
+             version,
              %{"messages" => [%{"role" => "user", "content" => topic}]},
              mode: :integration,
              trusted: true,
@@ -50,36 +50,39 @@ defmodule HelloAgent.StoryDriver do
     end
   end
 
-  # A step may have taken a while; read the request as it is now, not as it
-  # was when the drive started.
+  # A node may have taken a while; read the request as it is now, not as it was
+  # when the drive started.
   @impl true
   def reload(%{id: id}), do: Stories.get(id)
 
+  # Per node, because a gate holds its own node. This composition has one gate,
+  # so the request records one approval; a host with several would key them by
+  # `node["id"]`.
   @impl true
-  def approved?(%{host: %{approved_by: approved_by}}), do: is_binary(approved_by)
+  def approved?(%{approved_by: approved_by}, _run, _node), do: is_binary(approved_by)
 
   @impl true
-  def approver(%{host: %{approved_by: approved_by}}), do: %{id: approved_by}
+  def approver(%{approved_by: approved_by}, _run, _node), do: %{id: approved_by}
 
   @impl true
-  def on_gate(%{host: %{id: id}}, _step), do: Stories.update(id, status: :awaiting_approval)
+  def on_gate(%{id: id}, _run, _node), do: Stories.update(id, status: :awaiting_approval)
 
   @impl true
-  def on_done(%{host: %{id: id}}), do: Stories.update(id, status: :done)
+  def on_done(%{id: id}, _run), do: Stories.update(id, status: :done)
 
   # Nothing outside will call again, so a failure is final. A job queue would
-  # return {:retry, reason} while it had attempts left.
+  # answer :retry while it had attempts left.
   @impl true
-  def on_failed(%{host: %{id: id}}, step, reason) do
-    message = "#{step["name"] || "chain"}: #{inspect(reason)}"
+  def on_failed(%{id: id}, _run, node, reason) do
+    message = "#{node["label"] || "composition"}: #{inspect(reason)}"
     Stories.update(id, status: :failed, error: message)
-    {:stop, message}
+    :stop
   end
 
-  defp chain do
-    case Atelier.chain(@chain_key) do
-      nil -> {:error, :no_such_chain}
-      chain -> {:ok, chain}
+  defp version do
+    case Atelier.composition_version(@composition_key) do
+      nil -> {:error, :no_such_composition}
+      version -> {:ok, version}
     end
   end
 end

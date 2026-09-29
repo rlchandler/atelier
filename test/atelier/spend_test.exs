@@ -4,12 +4,12 @@ defmodule Atelier.SpendTest do
   builder run and assistant turn asks before calling a provider.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   import Atelier.Test
 
   alias Atelier.Config
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()

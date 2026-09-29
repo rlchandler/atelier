@@ -4,8 +4,8 @@ defmodule Atelier.TracesStoreTest do
   the delegation tree, export, retention, and the Collector's write path.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
   alias Atelier.Test, as: T
 
@@ -121,8 +121,10 @@ defmodule Atelier.TracesStoreTest do
       Atelier.Correlation.Ambient.put(oban_job_id: 42)
       on_exit(&Atelier.Correlation.Ambient.clear/0)
 
-      assert [{Atelier.Middleware.Observability, opts}] =
-               Atelier.observability_middleware(agent_id: "a", kind: "k")
+      # Which module records is the adapter's — see `Atelier.Sagents.CaptureEntryTest`.
+      # What this package guarantees is that it asks, and that what it hands over
+      # carries the process's ambient correlation.
+      assert [{_module, opts}] = Atelier.observability_middleware(agent_id: "a", kind: "k")
 
       assert opts[:oban_job_id] == 42
       assert opts[:kind] == "k"

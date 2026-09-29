@@ -6,7 +6,7 @@ defmodule Atelier.PublishTest do
   on production prompt behaviour. Everything here is that check, put back.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   @author Atelier.actor("ryan",
             name: "Ryan",
@@ -29,10 +29,10 @@ defmodule Atelier.PublishTest do
   end
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     Atelier.Test.install_stub_runtime()
 
-    agent = Atelier.agent(Atelier.Seed.conversation_key())
+    agent = Atelier.agent(Atelier.Test.Seed.conversation_key())
     live = Atelier.published_definition(agent.key)
     {:ok, draft} = Atelier.open_draft(agent, @author)
 
@@ -345,6 +345,22 @@ defmodule Atelier.PublishTest do
       assert activation.percentage == 0
       assert Atelier.activated_version(agent.id, %{"conversation_id" => "any"}) == nil
     end
+
+    @tag :unwired
+    test "publishing to nobody routes nobody", %{agent: agent, cr: cr} do
+      # The test above proves the activation table records a 0% publish and
+      # that `activated_version/2` reads it. Neither is the serving path:
+      # `Resolver` reads `agents.active_version_id` and never consults
+      # `Activations`, so the version a 0% publish froze is what every caller
+      # gets. The mechanism the other test watches is not wired to anything.
+      before = Atelier.definition(agent.key)
+
+      {:ok, cr} = Atelier.approve(cr, @reviewer)
+      {:ok, _} = Atelier.publish(cr, @author, percentage: 0)
+      Atelier.invalidate_all()
+
+      assert Atelier.definition(agent.key) == before
+    end
   end
 
   describe "taking effect everywhere" do
@@ -437,7 +453,7 @@ defmodule Atelier.PublishTest do
   end
 
   describe "blast radius" do
-    test "names the chains a change would reach", %{agent: agent, live: live} do
+    test "names the compositions a change would reach", %{agent: agent, live: live} do
       step_key = "infra_build:generate-infrastructure-list"
       step_agent = Atelier.agent(step_key)
       step_definition = Atelier.published_definition(step_key)
@@ -450,9 +466,9 @@ defmodule Atelier.PublishTest do
       step_agent = Atelier.agent(step_key)
       {:ok, cr} = Atelier.propose(step_agent, @author, %{title: "Tweak step one"})
 
-      assert %{chains: ["infra_build"]} = Atelier.blast_radius(cr)
+      assert %{compositions: ["infra_build"]} = Atelier.blast_radius(cr)
 
-      # The conversation agent is in no chain, so its radius is empty of them.
+      # The conversation agent is in no composition, so its radius is empty of them.
       _ = {agent, live}
     end
   end
@@ -702,7 +718,7 @@ defmodule Atelier.PublishTest do
       # adds the capture middleware to every agent it builds. Nothing a
       # definition omits can take the trace away, so nothing about it is
       # refused at the gate.
-      agent = Atelier.agent(Atelier.Seed.conversation_key())
+      agent = Atelier.agent(Atelier.Test.Seed.conversation_key())
       live = Atelier.published_definition(agent.key)
 
       cr = propose_with_middleware(agent, live, [%{"name" => "Summarization"}])

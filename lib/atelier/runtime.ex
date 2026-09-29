@@ -114,7 +114,75 @@ defmodule Atelier.Runtime do
   """
   @callback build(Definition.t(), opts :: keyword()) :: {:ok, term()} | {:error, term()}
 
-  @optional_callbacks build: 2
+  @doc """
+  The middleware this framework ships, for the catalog.
+
+  **Optional.** Middleware is a framework's own idea — one framework's stack of
+  wrappers around a turn is another's graph node, and some have no equivalent at
+  all — so the list of what exists belongs to the adapter rather than to this
+  library. `Atelier.Middleware.Modules` merges what this returns with whatever
+  the host registered under `config :atelier, middleware:`.
+
+  Each entry is `{name, module, description, mutates_state?, options}`, where
+  `name` is what a definition says and a person reads: `"Summarization"`, not
+  the module's full name. An adapter whose framework has no middleware
+  concept does not implement this.
+  """
+  @callback middleware_catalog() :: [
+              {String.t(), module(), String.t(), boolean(), [map()]}
+            ]
+
+  @doc """
+  The framework's chat-model struct for a model spec.
+
+  **Optional.** A model spec — provider, model, temperature — is neutral; what
+  a provider becomes is not, and the module a framework wants is a framework's
+  own. A host reaching for this is usually calling the model directly, outside
+  anything the builder is involved in.
+  """
+  @callback chat_model(spec :: map(), opts :: keyword()) :: {:ok, term()} | {:error, term()}
+
+  @doc """
+  A captured request, back as the framework's own messages and tool definitions.
+
+  **Optional.** What a trace stores is neutral JSON, and turning it back into
+  something a framework can run is the adapter's knowledge. `Atelier.Test`
+  offers this to a host writing an assertion against a recorded request.
+  """
+  @callback rebuild_request(request :: map()) :: term()
+
+  @doc """
+  The capture middleware entry this adapter records traces through, or nil.
+
+  **Optional.** Capture is one observation point inside a framework's own turn
+  loop, so where it hooks in is the adapter's business. `Atelier.Observability`
+  asks for it when capture is on, and records nothing when an adapter has no
+  answer — which is the honest outcome for an adapter with nowhere to hook.
+  """
+  @callback capture_middleware(opts :: keyword()) :: {module(), keyword()} | nil
+
+  @optional_callbacks build: 2,
+                      middleware_catalog: 0,
+                      chat_model: 2,
+                      rebuild_request: 1,
+                      capture_middleware: 1
+
+  @doc """
+  Call an optional callback on the configured runtime, or answer `default`.
+
+  The control plane names no adapter. Every place it needs one to do something
+  framework-shaped goes through here, so a host running another framework — or
+  none — gets a defined answer instead of a call into a module that is not
+  there.
+  """
+  @spec optional(atom(), [term()], term()) :: term()
+  def optional(callback, args, default) do
+    runtime = Atelier.Config.runtime()
+
+    if runtime && Atelier.Config.exports?(runtime, callback, length(args)),
+      do: apply(runtime, callback, args),
+      else: default
+  end
 
   @doc "Every mode the library understands."
   @spec modes() :: [mode()]
@@ -133,7 +201,7 @@ defmodule Atelier.Runtime do
   Build the agent for a definition, or for an agent key, when the runtime can.
 
   Handed a key, it resolves the definition first — the live version, or with
-  `chain:` the version that chain pins — and builds from that. Handed a
+  `composition:` the version that composition pins — and builds from that. Handed a
   definition, it builds exactly that one, which is what the builder does with
   a draft or a candidate nothing has published. Everything else in `opts` goes
   to the runtime; `:context` fills the prompt's declared variables.
@@ -146,7 +214,7 @@ defmodule Atelier.Runtime do
   def build(definition_or_key, opts \\ [])
 
   def build(agent_key, opts) when is_binary(agent_key) do
-    {resolve_opts, build_opts} = Keyword.split(opts, [:chain, :fallback])
+    {resolve_opts, build_opts} = Keyword.split(opts, [:composition, :fallback])
     build(Atelier.Resolver.resolve(agent_key, resolve_opts), build_opts)
   end
 

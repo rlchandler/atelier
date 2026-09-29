@@ -1,12 +1,13 @@
 defmodule Atelier.Middleware.Modules do
   @moduledoc """
-  The middleware registry: what the framework ships, plus what the host adds.
+  The middleware registry: what the runtime ships, plus what the host adds.
 
-  The shipped `Atelier.Middleware.Registry`. Sagents' own middleware is
-  registered under its last segment — `Summarization` rather than
-  `Sagents.Middleware.Summarization` — because that is what a definition
-  says and what a person reads. The library's capture middleware is here as
-  `Observability`. A host adds its own:
+  The shipped `Atelier.Middleware.Registry`. It holds no list of its own —
+  middleware is a framework's idea, so the configured runtime declares what it
+  has through `c:Atelier.Runtime.middleware_catalog/0` and this merges that
+  with the host's own. A name is its last segment, `Summarization` rather than
+  `Sagents.Middleware.Summarization`, because that is what a definition says
+  and what a person reads. A host adds its own:
 
       config :atelier,
         middleware: [
@@ -32,42 +33,6 @@ defmodule Atelier.Middleware.Modules do
 
   @behaviour Atelier.Middleware.Registry
 
-  @observability {"Observability", Atelier.Middleware.Observability,
-                  "Records every model request, response and tool call as a trace. " <>
-                    "Added to every agent the runtime builds, whether or not it is named here.",
-                  false, []}
-
-  # name, module, description, mutates_state, options
-  @sagents [
-    {"ConversationTitle", Sagents.Middleware.ConversationTitle,
-     "Names the conversation from its first message. Spawns a second model call to do it, " <>
-       "so it costs money beyond the turn itself.", true, []},
-    {"Summarization", Sagents.Middleware.Summarization,
-     "Rewrites the message history when it grows too long to send.", true, []},
-    {"TodoList", Sagents.Middleware.TodoList,
-     "Gives the agent a working task list, and a tool to manage it.", true, []},
-    {"HumanInTheLoop", Sagents.Middleware.HumanInTheLoop,
-     "Pauses before a named tool runs, so somebody can approve, edit or reject it.", false,
-     [
-       %{
-         "name" => "interrupt_on",
-         "type" => "map",
-         "required" => true,
-         "description" => "Which tools to pause on, and which decisions are allowed."
-       }
-     ]},
-    {"SubAgent", Sagents.Middleware.SubAgent,
-     "Gives the agent a `task` tool that runs another agent.", true, []},
-    {"FileSystem", Sagents.Middleware.FileSystem,
-     "A virtual filesystem, with tools to read and write it.", true, []},
-    {"AskUserQuestion", Sagents.Middleware.AskUserQuestion,
-     "Lets the agent ask the person a structured question mid-turn.", false, []},
-    {"PatchToolCalls", Sagents.Middleware.PatchToolCalls,
-     "Repairs malformed tool calls before they are executed.", false, []},
-    {"DebugLog", Sagents.Middleware.DebugLog,
-     "Logs each step of the agent loop, for development.", false, []}
-  ]
-
   @impl Atelier.Middleware.Registry
   def implemented?(name), do: implementation(name) != nil
 
@@ -85,15 +50,23 @@ defmodule Atelier.Middleware.Modules do
   @doc "Every registered middleware, by name: module, description, options, mutates_state."
   @spec entries() :: %{String.t() => map()}
   def entries do
-    shipped =
-      for {name, module, description, mutates, options} <- [@observability | @sagents],
+    Map.merge(runtime_entries(), host_entries())
+  end
+
+  # A host entry under a shipped name wins, which is how one is replaced.
+  defp runtime_entries do
+    runtime = Atelier.Config.runtime()
+
+    if runtime && Atelier.Config.exports?(runtime, :middleware_catalog, 0) do
+      for {name, module, description, mutates, options} <- runtime.middleware_catalog(),
           Code.ensure_loaded?(module),
           into: %{},
           do:
             {name,
              %{module: module, description: description, mutates_state: mutates, options: options}}
-
-    Map.merge(shipped, host_entries())
+    else
+      %{}
+    end
   end
 
   @doc """

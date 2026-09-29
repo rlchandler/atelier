@@ -9,15 +9,14 @@ defmodule Atelier.ResolverTest do
   quietly running something nobody published.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Definition
-  alias Atelier.Seed, as: Definitions
+  alias Atelier.Test.Seed, as: Definitions
 
-  @bundle Path.expand("../support/seed/bundle.json", __DIR__)
+  @bundle Atelier.Test.Seed.bundle_path()
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 
@@ -79,44 +78,6 @@ defmodule Atelier.ResolverTest do
       # every later comparison — an approval, a conflict check — rests on.
       assert Atelier.published_version(key).content_hash ==
                Atelier.content_hash(Atelier.published_definition(key))
-    end
-  end
-
-  describe "building a model from a definition" do
-    test "the library builds one from the provider table, asking this app nothing" do
-      # The job the deleted `AtelierAdapters.LLM` used to do. The definition
-      # says grok; `config :atelier, providers:` says that means ChatOpenAI at
-      # x.ai; no application code is involved.
-      {:ok, model} =
-        Atelier.Runtime.Sagents.chat_model_for(
-          Atelier.published_definition("infra_build:run-plan"),
-          []
-        )
-
-      assert model.__struct__ == LangChain.ChatModels.ChatOpenAI
-      assert model.model == "grok-4.3"
-      assert model.endpoint == "https://api.x.ai/v1/chat/completions"
-    end
-
-    test "an output schema on the definition becomes structured output" do
-      # This used to need the caller to pass `json_schema` through model_opts,
-      # so a step that worked in the builder could come back as prose in
-      # production. The definition already said it; now the model does too.
-      definition = Atelier.published_definition("onboarding:user_base_analysis")
-      assert definition.output_schema["name"] == "onboarding_step"
-
-      {:ok, model} = Atelier.Runtime.Sagents.chat_model_for(definition, [])
-
-      assert model.json_response
-      assert model.json_schema == definition.output_schema
-    end
-
-    test "a provider this node has no entry for is an error, not a crash" do
-      definition = Atelier.published_definition(Definitions.conversation_key())
-      unreachable = %{definition | model: %{"provider" => "cohere", "model" => "command"}}
-
-      assert {:error, {:no_provider, "cohere"}} =
-               Atelier.Runtime.Sagents.chat_model_for(unreachable, [])
     end
   end
 

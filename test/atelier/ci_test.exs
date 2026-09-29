@@ -5,9 +5,9 @@ defmodule Atelier.CITest do
   content does.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Atelier.invalidate_all()

@@ -154,14 +154,14 @@ defmodule Atelier.Assistant do
     case result do
       {:ok, execution} ->
         text =
-          Atelier.Web.Testing.Messages.text_of(get_in(execution, [:final_message, "content"]))
+          Atelier.Transcript.text_of(get_in(execution, [:final_message, "content"]))
 
         broadcast(session.id, {:message, text, execution[:token_usage] || %{}})
         broadcast(session.id, {:done})
 
       {:interrupt, execution, _} ->
         text =
-          Atelier.Web.Testing.Messages.text_of(get_in(execution, [:final_message, "content"]))
+          Atelier.Transcript.text_of(get_in(execution, [:final_message, "content"]))
 
         broadcast(session.id, {:message, text, execution[:token_usage] || %{}})
         broadcast(session.id, {:done})
@@ -196,7 +196,7 @@ defmodule Atelier.Assistant do
   defp delta_text(%{content: content}) when is_binary(content), do: content
 
   defp delta_text(%{content: parts}) when is_list(parts),
-    do: Atelier.Web.Testing.Messages.text_of(parts)
+    do: Atelier.Transcript.text_of(parts)
 
   defp delta_text(_), do: ""
 

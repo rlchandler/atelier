@@ -34,14 +34,22 @@ defmodule Atelier.Schema.Run do
   # `gated` is a chain run parked at its approval step.
   @statuses ~w(pending running completed error interrupted gated)
 
-  @target_kinds ~w(draft version working contract chain_version captured)
+  @target_kinds ~w(draft version working contract chain_version composition_version captured)
 
   schema "atelier_runs" do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
     field(:tool_name, :string)
-    field(:chain_id, :binary_id)
-    field(:step_position, :integer)
+    field(:composition_id, :binary_id)
+
+    # Where this run sits in a composition's graph. `node_id` is the node in
+    # the version's topology, `iteration` counts visits to it (a loop reaches
+    # one node more than once), and `predecessor_run_ids` names every run this
+    # one waited for — which `parent_run_id` cannot, because a join node has
+    # more than one.
+    field(:node_id, :string)
+    field(:iteration, :integer)
+    field(:predecessor_run_ids, {:array, :binary_id}, default: [])
 
     field(:version_id, :binary_id)
     field(:target_kind, :string)
@@ -74,8 +82,10 @@ defmodule Atelier.Schema.Run do
     :subject,
     :agent_id,
     :tool_name,
-    :chain_id,
-    :step_position,
+    :composition_id,
+    :node_id,
+    :iteration,
+    :predecessor_run_ids,
     :version_id,
     :target_kind,
     :target_ref,
@@ -106,13 +116,17 @@ defmodule Atelier.Schema.Run do
     |> validate_subject()
     |> unique_constraint([:agent_id, :seq])
     |> unique_constraint([:tool_name, :seq])
-    |> unique_constraint([:chain_id, :seq])
+    |> unique_constraint([:composition_id, :seq])
+    |> unique_constraint([:composition_id, :seq])
+    # The engine's claim: one row per node per visit, so two callers racing for
+    # a node resolve into one winner and one `:taken`.
+    |> unique_constraint([:parent_run_id, :node_id, :iteration])
   end
 
   defp validate_subject(changeset) do
     case get_field(changeset, :subject) do
       "tool" -> validate_required(changeset, [:tool_name])
-      "chain" -> validate_required(changeset, [:chain_id])
+      "composition" -> validate_required(changeset, [:composition_id])
       _ -> validate_required(changeset, [:agent_id])
     end
   end

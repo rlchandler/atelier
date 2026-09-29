@@ -326,8 +326,8 @@ defmodule Atelier.Tests.Runner do
   # A chain case runs the whole chain, approving its gate as it goes: the suite
   # is the person who would have approved, and a suite that parked at a gate
   # would never report.
-  defp run_sample(%Subject{kind: :chain}, version, fixture, run_opts) do
-    Atelier.Chains.Runner.run(version, fixture, Keyword.put(run_opts, :approve, true))
+  defp run_sample(%Subject{kind: :composition}, version, fixture, run_opts) do
+    Atelier.Engine.run(version, fixture, Keyword.put(run_opts, :approve, true))
   end
 
   defp run_sample(subject, definition, fixture, run_opts),

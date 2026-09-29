@@ -177,7 +177,10 @@ defmodule Atelier.Test do
 
       tool ->
         # What the model would see: the tool's text, not the function's tuple.
-        case tool.function.(args, Keyword.get(opts, :tool_context, %{})) do
+        # A tool reaches a run either as an `Atelier.Tools.Spec`, which names
+        # no framework, or already converted into the adapter's own function
+        # type — so call whichever this is.
+        case invoke_tool(tool, args, Keyword.get(opts, :tool_context, %{})) do
           {:ok, text} -> text
           {:error, text} -> "error: #{inspect(text)}"
           other -> other
@@ -185,13 +188,21 @@ defmodule Atelier.Test do
     end
   end
 
+  defp invoke_tool(%Atelier.Tools.Spec{run: run}, args, context), do: run.(args, context)
+  defp invoke_tool(%{function: fun}, args, context), do: fun.(args, context)
+
   @doc """
-  The LangChain messages and tool definitions a captured request rebuilds
-  into, exactly as a replay would send them. The tools carry stub functions
-  that are never reached.
+  The messages and tool definitions a captured request rebuilds into, exactly
+  as a replay would send them, in the configured runtime's own shapes. The
+  tools carry stub functions that are never reached.
+
+  `{[], []}` when the configured adapter cannot rebuild one — a trace is
+  neutral JSON, and turning it back into something runnable is the adapter's
+  knowledge rather than this library's.
   """
   @spec rebuild_request(map()) :: {[struct()], [struct()]}
-  def rebuild_request(request), do: Atelier.Runtime.Sagents.rebuild(request)
+  def rebuild_request(request),
+    do: Atelier.Runtime.optional(:rebuild_request, [request], {[], []})
 
   @doc "Write every buffered trace event now."
   @spec flush_traces() :: :ok
@@ -210,7 +221,19 @@ defmodule Atelier.Test do
     previous = Application.get_env(:atelier, :runtime)
     Application.put_env(:atelier, :runtime, module)
 
+    # The stub stands in for a runtime; it does not stand in for a *framework*.
+    # Building an agent and listing a framework's middleware are delegated to
+    # whatever was configured before the swap, so a test that installs the stub
+    # still builds real agents and still publishes definitions that name real
+    # middleware. With nothing configured — a host that runs no framework — the
+    # stub answers those two honestly instead of naming an adapter this package
+    # does not depend on.
+    Application.put_env(:atelier, :__stub_runtime_base__, previous)
+    Application.put_env(:atelier, :runtime, module)
+
     ExUnit.Callbacks.on_exit(fn ->
+      Application.delete_env(:atelier, :__stub_runtime_base__)
+
       if previous do
         Application.put_env(:atelier, :runtime, previous)
       else

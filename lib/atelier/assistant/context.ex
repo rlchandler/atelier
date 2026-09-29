@@ -80,7 +80,7 @@ defmodule Atelier.Assistant.Context do
   def messages(messages) do
     Enum.map_join(messages, "\n", fn m ->
       role = m["role"] || "user"
-      text = Atelier.Web.Testing.Messages.text_of(m["content"])
+      text = Atelier.Transcript.text_of(m["content"])
 
       calls =
         m["tool_calls"]
@@ -90,7 +90,7 @@ defmodule Atelier.Assistant.Context do
       results =
         m["tool_results"]
         |> List.wrap()
-        |> Enum.map(&"← #{&1["name"]}: #{Atelier.Web.Testing.Messages.text_of(&1["content"])}")
+        |> Enum.map(&"← #{&1["name"]}: #{Atelier.Transcript.text_of(&1["content"])}")
 
       Enum.join(["#{role}: #{text}" | calls ++ results], "\n")
     end)

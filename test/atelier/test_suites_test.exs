@@ -4,9 +4,9 @@ defmodule Atelier.TestSuitesTest do
   and let a flapping case take itself out of the blocking path.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Atelier.invalidate_all()

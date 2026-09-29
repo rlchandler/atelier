@@ -54,10 +54,15 @@ defmodule Atelier.Schema.Trace do
     field(:delegation_call_id, :string)
 
     # A chain step's trace: the run it belongs to, and which step it was.
-    field(:chain_run_id, :binary_id)
-    field(:step_run_id, :binary_id)
-    field(:step_position, :integer)
-    field(:step_name, :string)
+
+    # As on `Atelier.Schema.Run`. `node_label` is copied rather than joined, so
+    # a trace stays readable after the node is relabelled or its composition
+    # version is gone.
+    field(:composition_run_id, :binary_id)
+    field(:node_run_id, :binary_id)
+    field(:node_id, :string)
+    field(:iteration, :integer)
+    field(:node_label, :string)
 
     for %{name: name, field_type: type} <- @correlation do
       field(name, type)
@@ -89,10 +94,12 @@ defmodule Atelier.Schema.Trace do
               :delegated,
               :parent_trace_id,
               :delegation_call_id,
-              :chain_run_id,
-              :step_run_id,
-              :step_position,
-              :step_name
+              :composition_run_id,
+              :node_run_id,
+              :node_id,
+              :iteration,
+              :node_label,
+              :node_label
             ] ++ Enum.map(@correlation, & &1.name)
 
   @doc false

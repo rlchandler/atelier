@@ -1,13 +1,13 @@
 defmodule Atelier.Schema.ChangeRequest do
   @moduledoc """
-  A proposal to move an agent, or a chain, from its live version to a candidate.
+  A proposal to move an agent, or a composition, from its live version to a candidate.
 
   The in-app pull request, and the only route to production. `status` is a
   summary of the event trail rather than the trail itself — the events are what
   actually happened, and this is the convenience index over them.
 
   `subject` says which kind of thing is proposed: an agent's request names
-  the agent and two of its versions; a chain's names the chain and two chain
+  the agent and two of its versions; a composition's names it and two of its
   versions. Everything else about a request — who opened it, who approved
   what hash, what blocks it — is the same for both, which is the point of
   one table.
@@ -28,7 +28,7 @@ defmodule Atelier.Schema.ChangeRequest do
   schema "atelier_change_requests" do
     field(:subject, :string, default: "agent")
     field(:agent_id, :binary_id)
-    field(:chain_id, :binary_id)
+    field(:composition_id, :binary_id)
     field(:title, :string)
     field(:description, :string)
 
@@ -54,7 +54,7 @@ defmodule Atelier.Schema.ChangeRequest do
   @castable [
     :subject,
     :agent_id,
-    :chain_id,
+    :composition_id,
     :title,
     :description,
     :candidate_version_id,
@@ -76,26 +76,28 @@ defmodule Atelier.Schema.ChangeRequest do
     |> cast(attrs, @castable)
     |> validate_required([:subject, :title, :candidate_version_id, :author_id, :status])
     |> validate_inclusion(:status, @statuses)
-    |> validate_inclusion(:subject, ~w(agent chain))
+    |> validate_inclusion(:subject, ~w(agent composition))
     |> validate_owner()
   end
 
   defp validate_owner(changeset) do
     case get_field(changeset, :subject) do
-      "chain" -> validate_required(changeset, [:chain_id])
+      "composition" -> validate_required(changeset, [:composition_id])
       _ -> validate_required(changeset, [:agent_id])
     end
   end
 
   @doc "What this request is about, as a subject."
   @spec subject(t()) :: Atelier.Subject.t()
-  def subject(%__MODULE__{subject: "chain", chain_id: id}), do: Atelier.Subject.chain(id)
+  def subject(%__MODULE__{subject: "composition", composition_id: id}),
+    do: Atelier.Subject.composition(id)
+
   def subject(%__MODULE__{agent_id: id}), do: Atelier.Subject.agent(id)
 
-  @doc "Whether this request proposes a chain."
-  @spec chain?(t()) :: boolean()
-  def chain?(%__MODULE__{subject: "chain"}), do: true
-  def chain?(_change_request), do: false
+  @doc "Whether this request proposes a composition."
+  @spec composition?(t()) :: boolean()
+  def composition?(%__MODULE__{subject: "composition"}), do: true
+  def composition?(_change_request), do: false
 
   @doc "Whether this request is still in play."
   @spec open?(t()) :: boolean()

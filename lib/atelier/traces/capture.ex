@@ -1,11 +1,18 @@
 defmodule Atelier.Traces.Capture do
   @moduledoc """
-  How a trace is recorded, for a host that is not on Sagents.
+  How a trace is recorded: the seam every adapter captures through.
 
-  The shipped middleware (`Atelier.Middleware.Observability`) captures a
-  Sagents agent by calling exactly these three functions; a host on another
-  framework calls them from wherever it sees model requests and tool calls,
-  and gets storage, redaction, the timeline, and the screens for nothing.
+  An adapter calls these from wherever it sees model requests and tool calls,
+  and gets storage, redaction, ordering, the timeline and the screens for
+  nothing. The shipped Sagents middleware
+  (`Atelier.Runtime.Sagents.Observability`) is one caller and has no privileges the
+  others lack.
+
+  What an event's payload must contain is `Atelier.Traces.Payload`. This module
+  is how it arrives; that one is what it has to look like.
+
+  `start/2`, `emit/3` and `finish/2` are the ordinary path; `fail/3` closes a
+  trace that ended badly.
 
       trace_id = Atelier.Traces.Capture.start(agent_id: "conv-1", kind: "chat", conversation_id: id)
       Atelier.Traces.Capture.emit(trace_id, "llm_interaction", %{"request" => ..., "response" => ...})
@@ -80,10 +87,10 @@ defmodule Atelier.Traces.Capture do
       "delegated" => meta[:delegated] == true,
       "parent_trace_id" => meta[:parent_trace_id],
       "delegation_call_id" => meta[:delegation_call_id],
-      "chain_run_id" => stringify_id(meta[:chain_run_id]),
-      "step_run_id" => stringify_id(meta[:step_run_id]),
-      "step_position" => meta[:step_position],
-      "step_name" => meta[:step_name],
+      "composition_run_id" => stringify_id(meta[:composition_run_id]),
+      "node_run_id" => stringify_id(meta[:node_run_id]),
+      "iteration" => meta[:iteration],
+      "node_label" => meta[:node_label],
       "model" => meta[:model],
       "provider" => meta[:provider]
     })

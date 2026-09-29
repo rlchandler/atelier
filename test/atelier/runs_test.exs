@@ -7,9 +7,9 @@ defmodule Atelier.RunsTest do
   not execute tools, and it does not touch application state.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @ryan Atelier.actor("ryan", permissions: [:view, :draft])
   @sam Atelier.actor("sam", permissions: [:view, :draft])
@@ -197,22 +197,18 @@ defmodule Atelier.RunsTest do
       assert Enum.all?(Map.values(tool), &(not is_function(&1)))
     end
 
-    test "a captured request rebuilds into tools with unreachable stub functions" do
-      request = %{
-        "provider" => "grok",
-        "model" => "grok-3",
-        "messages" => [%{"role" => "user", "content" => "hi"}],
-        "tools" => [
-          %{"name" => "run_opentofu", "description" => "applies", "parameters_schema" => %{}}
-        ]
-      }
+    # What a captured request rebuilds *into* is the adapter's shape, so that
+    # assertion lives with the adapter — see `Atelier.Sagents.RebuildTest`.
+    # What belongs here is that this package refuses to guess: with no adapter
+    # that can rebuild one, the answer is empty rather than invented.
+    test "rebuilding a captured request is the adapter's, and says so when there is none" do
+      request = %{"provider" => "grok", "model" => "grok-3", "messages" => []}
 
-      {messages, tools} = Atelier.Test.rebuild_request(request)
+      previous = Application.get_env(:atelier, :runtime)
+      Application.delete_env(:atelier, :runtime)
+      on_exit(fn -> Application.put_env(:atelier, :runtime, previous) end)
 
-      assert [%LangChain.Message{role: :user}] = messages
-      assert [%LangChain.Function{name: "run_opentofu"} = tool] = tools
-      assert is_function(tool.function, 2)
-      assert {:ok, ""} = tool.function.(%{}, %{})
+      assert Atelier.Test.rebuild_request(request) == {[], []}
     end
   end
 

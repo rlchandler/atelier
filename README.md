@@ -29,11 +29,48 @@ rather than code. From there:
 
 ## Install
 
+Five packages, and you take the ones you use:
+
 ```elixir
 def deps do
-  [{:atelier, "~> 0.1"}]
+  [
+    # The control plane: definitions, versions, review, publish, the engine.
+    # No Phoenix and no agent framework — it brings `atelier_spec` with it.
+    {:atelier, "~> 0.1"},
+
+    # The builder's screens, mounted into your own router.
+    {:atelier_web, "~> 0.1"},
+
+    # A runtime adapter. One per agent framework — take the one you run.
+    {:atelier_sagents, "~> 0.1"},
+    {:atelier_langchain, "~> 0.1"}
+  ]
 end
 ```
+
+A host that only stores and reviews definitions takes the first. One that runs
+them takes an adapter: `atelier_sagents` for a [Sagents](https://hex.pm/packages/sagents)
+agent, `atelier_langchain` to run a [LangChain](https://hex.pm/packages/langchain)
+chain directly. One that wants people editing prompts in a browser takes the
+builder. `atelier_spec` is what an adapter depends on and what a definition *is*:
+values, patterns, the wire format, and the ports — no database.
+
+Five packages and five repositories, one each:
+[atelier](https://github.com/rlchandler/atelier),
+[atelier_spec](https://github.com/rlchandler/atelier_spec),
+[atelier_web](https://github.com/rlchandler/atelier_web),
+[atelier_sagents](https://github.com/rlchandler/atelier_sagents),
+[atelier_langchain](https://github.com/rlchandler/atelier_langchain). Until the
+first release they are not on Hex, so take them from git — the version
+requirements above are what the deps become once they are published:
+
+```elixir
+{:atelier, github: "rlchandler/atelier"}
+```
+
+Which adapter you run is `config :atelier, runtime:`, and the library never names
+one. Writing a third is `Atelier.Runtime` plus
+`Atelier.Test.RuntimeConformance`, the suite both shipped adapters pass.
 
 Five steps, and then you are done. Each is one line except the config block.
 
@@ -78,7 +115,7 @@ gives you a migration to run rather than a diff to reconstruct.
 defmodule MyApp.Repo.Migrations.AddAtelier do
   use Ecto.Migration
 
-  def up, do: Atelier.migrate(to: 24)
+  def up, do: Atelier.migrate(to: 1)
   def down, do: Atelier.migrate(down_to: 0)
 end
 ```
@@ -116,8 +153,8 @@ implemented" message — one of the most useful things you get.
 | `Atelier.Tools.Registry` | tools discovered some way other than a list of modules |
 | `Atelier.Middleware.Registry` | middleware discovered some way other than `config :atelier, middleware:` |
 | `Atelier.Context.Registry` | *optional* — which context variables each agent's call site supplies, so publishing refuses a prompt that asks for one it cannot get |
-| `Atelier.Chains.Host` | *optional* — what you add *inside* a chain step: context, agent options, checks, step events |
-| `Atelier.Chains.Driver` | *optional* — the loop *between* steps: `use` it and implement the decisions, not the loop |
+| `Atelier.Engine.Host` | *optional* — what you add *inside* a composition's node: context, agent options, checks, node events |
+| `Atelier.Engine.Driver` | *optional* — the loop *between* nodes: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
 
 The smallest working host is in `examples/hello_agent`: one agent, one tool,
@@ -145,8 +182,8 @@ stores it:
 
 ```elixir
 # bring agents in from a migration, so they can be edited without a deploy —
-# the one supported way into a fresh database. Chains go in the same way, with
-# Atelier.Migration.import_chains/2.
+# the one supported way into a fresh database. Compositions travel in the same
+# bundle, and arrive with it.
 Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
 
 # build the agent your runtime would run, and get it back instead of running
@@ -219,16 +256,16 @@ were frozen, not every case the database now holds.
 
 ### Fixtures, test cases, runs
 
-One vocabulary, for an agent, a tool, or a chain — the `Atelier.Subject`:
+One vocabulary, for an agent, a tool, or a composition — the `Atelier.Subject`:
 
 - a **fixture** is a saved input: messages and context for an agent or a
-  chain, arguments for a tool
+  composition, arguments for a tool
 - a **test case** is a fixture plus what has to be true of the answer, as
   assertions, and records how much of the agent it runs (`replay`, `stubbed`,
   `integration`)
 - a **run** is what happened when a fixture or a case was run against a
   target — a draft, a version, the unsaved working copy, a tool's contract, a
-  chain version
+  composition version
 
 ```elixir
 subject = Atelier.Subject.agent(agent)
@@ -246,18 +283,19 @@ subject = Atelier.Subject.agent(agent)
 {:ok, test_run} = Atelier.run_suite(subject, definition)
 {:ok, partial} = Atelier.run_suite(subject, definition, case_ids: [id])
 
-# a chain, through the runner production drives; a host adds context and checks
-# via Atelier.Chains.Host, and drives it in production with Atelier.Chains.Driver
-{:ok, chain_run} = Atelier.run_chain(chain, fixture, mode: :stubbed, approve: true)
+# a composition, through the engine production drives; a host adds context and
+# checks via Atelier.Engine.Host, and drives it with Atelier.Engine.Driver
+{:ok, run} = Atelier.run_composition(version, input, mode: :stubbed)
 ```
 
 The same three screens serve every subject in the UI, and a run dialog opens
-from the draft editor, an agent's page, a version, a tool, or a chain without
-leaving it.
+from the draft editor, an agent's page, a version, a tool, or a composition
+without leaving it.
 
-Chains have more to them than one line can carry — hand-offs, gates,
-verification and repair, and the review path an arrangement takes to
-production. [docs/chains.md](docs/chains.md) is the whole of it.
+Compositions have more to them than one line can carry — patterns, shared
+state, gates, verification and repair, and the review path an arrangement takes
+to production. [docs/compositions.md](docs/compositions.md) is the whole of
+it.
 
 ## Traces
 
@@ -393,12 +431,12 @@ Each links to its own page: `Mix.Tasks.Atelier.Snapshot`,
 ```
 mix atelier.snapshot --out FILE     freeze this database as one bundle
 mix atelier.snapshot --agent KEY    one agent, with the contracts it names
-mix atelier.snapshot --chain KEY    one chain, with the agents its steps pin
+mix atelier.snapshot --composition K one composition, with the agents its nodes pin
 mix atelier.import FILE             read a bundle in; --on-conflict skip|draft
                                     skip leaves a duplicate alone; draft opens
                                     one for it, or updates the one already open
-mix atelier.test [--live]           every agent, tool, and chain suite
-mix atelier.test --agent KEY        one subject; also --tool NAME, --chain KEY
+mix atelier.test [--live]           every agent, tool, and composition suite
+mix atelier.test --agent KEY        one subject; also --tool NAME, --composition KEY
 mix atelier.pull --from NAME        bring definitions from another environment
 mix atelier.push --to NAME          send one there, where it lands as a draft
 ```

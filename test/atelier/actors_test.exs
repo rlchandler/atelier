@@ -8,7 +8,7 @@ defmodule Atelier.ActorsTest do
   and useless.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   @ryan Atelier.actor("d5ed229e-a61c-4fa8-80f9-261062691e2a",
           name: "ryan@example.com",
@@ -16,7 +16,7 @@ defmodule Atelier.ActorsTest do
         )
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 

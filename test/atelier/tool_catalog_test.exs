@@ -10,9 +10,9 @@ defmodule Atelier.ToolCatalogTest do
   in front of someone who did not write it.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()

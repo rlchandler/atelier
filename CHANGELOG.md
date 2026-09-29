@@ -8,6 +8,23 @@ on it.
 
 ### Since the last note
 
+- **Five repositories, one per package.** The umbrella is gone. An umbrella
+  child that depends on a sibling cannot be published — Hex drops the sibling
+  under "Dependencies excluded from the package" and builds a tarball that fails
+  at the consumer's first compile — so a library meant for release could not
+  stay one. `atelier_spec`, `atelier`, `atelier_web`, `atelier_langchain` and
+  `atelier_sagents` are now separate repositories with their own configs, locks,
+  doc sets and boundary tests; each package's history came across intact.
+- **The test kit ships.** `Atelier.Test.Seed`, `Atelier.Test.DataCase`,
+  `Atelier.Test.Tree`, `Atelier.Test.FrameworkStub`, the stub tools and
+  `Atelier.Test.Boundary` moved from `test/support` into `lib/atelier/test/`
+  and are part of the package, so an adapter in another repository tests
+  against this library's seed rather than a copy of it. The seed bundle ships
+  with them, at `Atelier.Test.Seed.bundle_path/0`.
+- **Sibling versions are one variable.** `ATELIER_DEPS=hex` for the version
+  requirement Hex publishes, `ATELIER_DEPS=path` for a checkout beside this
+  one, git otherwise.
+
 - **The library's tests live here.** A repo, an endpoint and a seed under
   `test/support` stand in for a host, and the 557 tests that used to prove
   the library from inside its first host run in `mix precommit` in this

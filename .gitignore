@@ -4,6 +4,6 @@
 /doc/
 erl_crash.dump
 *.ez
-atelier-*.tar
+*.tar
 /tmp/
 /config/*_local.exs

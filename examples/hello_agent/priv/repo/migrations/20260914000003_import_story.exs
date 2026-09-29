@@ -1,18 +1,18 @@
 defmodule HelloAgent.Repo.Migrations.ImportStory do
   @moduledoc """
-  A two-step chain and the agents it runs, imported once.
+  A two-node composition and the agents it runs, imported once.
 
-  Agents first, then the chain: a step pins an agent version, and there is
-  nothing to pin to otherwise. The second step is gated, so a run parks after
-  the outline until somebody approves it — which is what the story page shows.
+  Agents first, then the composition: creating a version pins each node to the
+  agent version live at that moment, and there is nothing to pin to otherwise.
+  The second node is gated, so a run parks after the outline until somebody
+  approves it — which is what the story page shows.
   """
 
   use Ecto.Migration
 
   alias Atelier.Migration
-  alias Atelier.Migration.ChainBuilder
 
-  @chain_key "story"
+  @composition_key "story"
   @agent_keys ["story:outline", "story:draft"]
 
   def up do
@@ -41,20 +41,25 @@ defmodule HelloAgent.Repo.Migrations.ImportStory do
       }
     ])
 
-    story =
-      ChainBuilder.new()
-      |> ChainBuilder.key(@chain_key)
-      |> ChainBuilder.name("Story")
-      |> ChainBuilder.description("A topic in, an outline, then — once approved — a story.")
-      |> ChainBuilder.add_step(name: "Outline", agent_key: "story:outline")
-      |> ChainBuilder.add_step(name: "Write", agent_key: "story:draft", gate: :approval)
-      |> ChainBuilder.build()
-
-    Migration.import_chains([story])
+    # Authored as a chain — a list of steps — and normalised by the chain
+    # pattern into the nodes and edges the engine runs. The author never names
+    # a node id or an edge; a chain is a line and the order implies it.
+    Migration.import_compositions([
+      %{
+        key: @composition_key,
+        name: "Story",
+        description: "A topic in, an outline, then — once approved — a story.",
+        pattern: "chain",
+        authored: [
+          %{"label" => "Outline", "agent_key" => "story:outline"},
+          %{"label" => "Write", "agent_key" => "story:draft", "gate" => "approval"}
+        ]
+      }
+    ])
   end
 
   def down do
-    Migration.remove_chains([@chain_key])
+    Migration.remove_compositions([@composition_key])
     Migration.remove_definitions(@agent_keys)
   end
 end
