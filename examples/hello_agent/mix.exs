@@ -28,9 +28,13 @@ defmodule HelloAgent.MixProject do
   # them, so this list does not name them.
   defp deps do
     [
-      {:atelier, path: "../../apps/atelier"},
-      {:atelier_web, path: "../../apps/atelier_web"},
-      {:atelier_sagents, path: "../../apps/atelier_sagents"},
+      # A path to the checkout this example lives in, and git for the other two,
+      # which are their own repositories now. Somebody copying this example into
+      # their own app replaces all three with the version requirements the
+      # README lists.
+      {:atelier, path: "../..", override: true},
+      {:atelier_web, github: "rlchandler/atelier_web"},
+      {:atelier_sagents, github: "rlchandler/atelier_sagents"},
       {:ecto_sql, "~> 3.10"},
       {:postgrex, ">= 0.0.0"},
       {:phoenix_pubsub, "~> 2.1"},

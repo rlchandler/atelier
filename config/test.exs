@@ -1,10 +1,13 @@
 import Config
 
-# The library's own suite, against a database and a bare endpoint — what a
-# host has, so the tests here are the tests a host would otherwise carry.
+# What a host configures, for the host this suite pretends to be.
 #
-# Postgres credentials the way libpq reads them: PGUSER and PGPASSWORD,
-# falling back to the local user, or a gitignored config/test_local.exs.
+# Repeated in each repository rather than shared, because it *is* each
+# repository's statement of the host it stands in for — and a config file cannot
+# read one out of a dependency before that dependency has been compiled.
+#
+# Postgres credentials the way libpq reads them: PGUSER and PGPASSWORD, falling
+# back to the local user, or a gitignored config/test_local.exs.
 config :atelier, Atelier.TestRepo,
   username: System.get_env("PGUSER") || System.get_env("USER") || "postgres",
   password: System.get_env("PGPASSWORD", ""),
@@ -17,23 +20,9 @@ config :atelier, Atelier.TestRepo,
 
 config :atelier, ecto_repos: [Atelier.TestRepo]
 
-config :atelier, Atelier.TestEndpoint,
-  url: [host: "localhost"],
-  adapter: Bandit.PhoenixAdapter,
-  http: [ip: {127, 0, 0, 1}, port: 4003],
-  secret_key_base: "atelier-test-only-secret-key-base-that-is-at-least-64-bytes-long-ok",
-  render_errors: [formats: [html: Atelier.TestErrorHTML], layout: false],
-  pubsub_server: Atelier.TestPubSub,
-  live_view: [signing_salt: "atelier-test"],
-  server: false
-
-# What a host configures, for the host the suite pretends to be.
 config :atelier,
   repo: Atelier.TestRepo,
   pubsub: Atelier.TestPubSub,
-  endpoint: Atelier.TestEndpoint,
-  live_socket_js: "/assets/js/app.js",
-  runtime: Atelier.Runtime.Sagents,
   providers: [
     grok: [
       module: LangChain.ChatModels.ChatOpenAI,
@@ -82,7 +71,6 @@ config :atelier,
     ]
   ]
 
-config :phoenix, :plug_init_mode, :runtime
 config :logger, level: :warning
 
 if File.exists?(Path.expand("test_local.exs", __DIR__)), do: import_config("test_local.exs")

@@ -334,15 +334,52 @@ Mechanical once 1 and 2 are done, and it failed loudly where they were not.
 | 3.1 ✅ | `atelier_spec` out of the bottom | **Done.** 21 modules, one dependency (`jason`), no Ecto and no framework |
 | 3.2 ✅ | `atelier_web` off the side | **Done.** 54 modules; `atelier` has no Phoenix |
 | 3.3 ✅ | `atelier_sagents` off the other side | **Done.** Sagents and LangChain are its dependencies, not the control plane's |
-| 3.4 ~ | `atelier_test` for the helper kit | **Amended.** The kit stays in `atelier` — see below |
+| 3.4 ~ | `atelier_test` for the helper kit | **Amended twice.** No fifth package — the kit ships from `atelier`, which is what later made the repository split possible |
 | 3.5 ✅ | `Atelier.Ports`, a cross-package boundary test, generated API prose | **Done.** 12 ports, checked against the compiler in both directions |
 
-**It is an umbrella, not four sibling directories.** Each package's suite has to
-live with its package, and a flat layout would need `atelier` to depend back on
-`atelier_web` in its test environment — which Mix refuses as a dependency cycle
-whatever the environment, as a two-file experiment confirmed before any code
-moved. So: a root project, four apps, one `_build`, one lockfile, and `mix test`
-at the root runs all four suites.
+**It was an umbrella, and that was wrong — see the amendment below.** The
+reasoning at the time: each package's suite has to live with its package, and a
+flat layout would need `atelier` to depend back on `atelier_web` in its test
+environment, which Mix refuses as a dependency cycle whatever the environment (a
+two-file experiment confirmed it before any code moved). So: a root project,
+four apps, one `_build`, one lockfile, and `mix test` at the root running all
+four suites. What that argument missed is that the cycle was a *test-support*
+cycle, and test support can ship.
+
+**Amendment, after phase 5: five repositories, not an umbrella.** An umbrella
+child that depends on a sibling cannot be published. `mix hex.build` does not
+refuse it — it drops the sibling under *"Dependencies excluded from the package
+(only Hex packages can be dependencies)"* and builds a tarball that fails at the
+consumer's first compile. Verified three ways before anything moved.
+
+That is fatal for a library meant for release, and no amount of later work makes
+an umbrella publishable: the only fix is the split itself. Doing it after a
+release would mean breaking every consumer's dep line; doing it now costs a day.
+
+So: `atelier_spec`, `atelier`, `atelier_web`, `atelier_langchain`,
+`atelier_sagents`, one repository each, history preserved through
+`git subtree split`.
+
+The cycle the umbrella existed to dodge is gone because the kit that caused it
+now ships. `lib/atelier/test/` — the seed, the cases, the stub runtime, the stub
+tools, the conformance suite, and `Atelier.Test.Boundary` — is part of the
+`atelier` package, so the four other repositories get it as an ordinary
+dependency. Each keeps a `test/support/` of only what is truly local: a repo and
+its migration, and in `atelier_web` an endpoint and a router.
+
+What each repository gained: its own `config/config.exs` and `config/test.exs`
+(the host it pretends to be — repeated rather than shared, because a config file
+cannot read one out of a dependency before that dependency is compiled), its own
+`mix.lock`, its own README, its own doc set, and its own boundary test.
+`config/doc_groups.exs` is gone with the single doc set it fed; each `mix.exs`
+now holds its own groups, and the two repositories with a list to disagree with
+check theirs against it.
+
+Sibling versions are one variable, `ATELIER_DEPS`: `hex` for the version
+requirement Hex publishes, `path` for the checkout beside this one, and git
+otherwise, which is what works before the first release. `ATELIER_DEPS=hex mix
+hex.build` is the check that the split did what it was for — the sibling appears
+under *Dependencies* instead of under *excluded*.
 
 **Item 3.4 was amended.** `atelier_test` would be the same cycle:
 `Atelier.Test` is the library's own suite's first consumer, and a package
@@ -378,7 +415,8 @@ imports a definition, resolves it, and runs it through a runtime of its own.
 no `langchain` — only `phoenix_pubsub`, which is a package rather than a web
 framework.
 
-803 tests across the four suites, no failures.
+803 tests across the four suites, no failures. 895 across the five repositories
+after the amendment.
 
 ---
 

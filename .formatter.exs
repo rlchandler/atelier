@@ -1,5 +1,4 @@
 [
-  inputs: ["{mix,.formatter}.exs"],
-  line_length: 98,
-  subdirectories: ["apps/*"]
+  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"],
+  line_length: 98
 ]

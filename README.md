@@ -55,6 +55,19 @@ chain directly. One that wants people editing prompts in a browser takes the
 builder. `atelier_spec` is what an adapter depends on and what a definition *is*:
 values, patterns, the wire format, and the ports — no database.
 
+Five packages and five repositories, one each:
+[atelier](https://github.com/rlchandler/atelier),
+[atelier_spec](https://github.com/rlchandler/atelier_spec),
+[atelier_web](https://github.com/rlchandler/atelier_web),
+[atelier_sagents](https://github.com/rlchandler/atelier_sagents),
+[atelier_langchain](https://github.com/rlchandler/atelier_langchain). Until the
+first release they are not on Hex, so take them from git — the version
+requirements above are what the deps become once they are published:
+
+```elixir
+{:atelier, github: "rlchandler/atelier"}
+```
+
 Which adapter you run is `config :atelier, runtime:`, and the library never names
 one. Writing a third is `Atelier.Runtime` plus
 `Atelier.Test.RuntimeConformance`, the suite both shipped adapters pass.
