@@ -1,67 +1,85 @@
 defmodule Atelier.API do
+  @facades [Atelier, Atelier.Test, Atelier.Test.Suite]
+
+  # A macro has to be imported where it expands, so the module a host writes
+  # `use` against is public by construction.
+  @macros [Atelier.Router, Atelier.Test.Suite]
+
+  # Structs a host holds, matches on, or builds. Public because a pattern match
+  # names its module.
+  @values [Atelier.Definition, Atelier.Actor, Atelier.Subject, Atelier.Providers]
+
+  # Named in config, called directly, or referenced from a migration file.
+  @named [
+    Atelier.Ports,
+    Atelier.Traces.Capture,
+    Atelier.Runtime.Sagents,
+    Atelier.Runtime.Sagents.Observability,
+    Atelier.Correlation.Ambient,
+    Atelier.Migration,
+    Atelier.API
+  ]
+
+  @public Enum.uniq(@facades ++ @macros ++ Atelier.Ports.modules() ++ @values ++ @named)
+
   @moduledoc """
   The public surface of this library, as data.
 
   One list, read by three things that would otherwise drift apart: the ExDoc
   config that decides what `mix docs` publishes, the boundary test that fails
-  the build when a host names something else, and this moduledoc. An API
-  documented as one thing and enforced as another is worse than an undocumented
-  one, because it is believed.
+  the build when a host names something else, and the summary below — which is
+  generated from the list rather than written beside it, because the version
+  that was written beside it had drifted to saying "six behaviours" above a list
+  of eight.
 
   Adding a name here is a deliberate edit with a reviewer attached. That is the
   point — when a host needs something not on this list, the right answer is
   almost always a new function on `Atelier`, and making the alternative
   slightly annoying is what keeps that true.
 
-  ## What is on it, and why each one has to be
+  ## What is on it
 
-  `Atelier` and `Atelier.Test` are the two facades.
+  #{Atelier.API.Summary.counts(@facades, @macros, @values, @named, @public)}
 
-  Six behaviours, because `@behaviour` names a module and hiding it behind an
-  alias would hide the compiler's "function required by behaviour X is not
-  implemented" message — one of the most useful things a host gets:
-  `Atelier.Runtime`, `Atelier.Tools.Registry`,
-  `Atelier.Middleware.Registry`, `Atelier.Context.Registry`,
-  `Atelier.Engine.Host` — what a host adds around a composition run,
-  `Atelier.Engine.Driver` — the loop between its nodes,
-  `Atelier.Patterns.Pattern` — a shape of composition — and
-  `Atelier.Correlation.Links`, where a correlation value leads.
+  ### The facades
 
-  One behaviour a host implements to put the assistant on a screen of its
-  own: `Atelier.Assistant.Surface` — what the assistant reads there and what
-  it may do.
+  `Atelier` is what a host calls. `Atelier.Test` and `Atelier.Test.Suite` are
+  what its suite calls, and the boundary test fails a build where application
+  code names either: they can force a publish, fabricate a run, and swap the
+  configured runtime.
 
-  Two modules a host calls from where it sees things happen:
-  `Atelier.Correlation.Ambient`, for correlation the process carries, and
-  `Atelier.Traces.Capture`, for a host that captures traces on a framework
-  the library has no middleware for. And `Atelier.Runtime.Sagents.Observability`,
-  the shipped capture middleware a host's registry names.
+  ### The ports
 
-  Three structs, because a pattern match names its module and Elixir has no
-  mechanism to change that: `Atelier.Definition`, `Atelier.Actor`, and
-  `Atelier.Subject` — what a fixture, a case, or a run is about — and
-  `Atelier.Providers`, which reads the provider table a host configures.
+  Every behaviour a host or an adapter implements, declared in
+  `Atelier.Ports` — which is checked against the compiler rather than described,
+  so a behaviour cannot be added without appearing there.
 
-  Two macro modules, because a macro has to be imported where it expands:
-  `Atelier.Router` and `Atelier.Test.Suite`.
+  #{Atelier.API.Summary.ports()}
 
-  One runtime adapter a host names in config and may call directly:
-  `Atelier.Runtime.Sagents`.
+  A `@behaviour` names a module, and hiding one behind an alias would hide the
+  compiler's "function required by behaviour X is not implemented" message,
+  which is one of the most useful things a host gets.
 
-  And `Atelier.Migration`, which a host's
-  migration files reference through
-  `Atelier.migrate/1` but whose moduledoc is where the version history
-  lives.
+  ### The values
 
-  Everything else — 90-odd modules — is internal. Internal here means *a host
-  should not name it*, not *nobody may read it*: every moduledoc stays, and
-  `mix docs.internal` publishes all of them.
+  #{Atelier.API.Summary.values(@values)}
+
+  A pattern match names its module and Elixir has no mechanism to change that,
+  so a struct a host matches on is public whether anybody planned it or not.
+
+  ### The rest
+
+  #{Atelier.API.Summary.rest(@macros, @named)}
+
+  Everything else is internal. Internal here means *a host should not name it*,
+  not *nobody may read it*: every moduledoc stays, and `mix docs.internal`
+  publishes all of them.
 
   ## Records you receive without naming
 
   A handful of schemas are internal by that rule and still have to be readable:
-  `published_version/1` returns one, a composition driver is handed one, a trace is
-  one. A host never writes `Atelier.Schema.Version` in its own code, and it
+  `published_version/1` returns one, a composition driver is handed one, a trace
+  is one. A host never writes `Atelier.Schema.Version` in its own code, and it
   holds the struct constantly — so `documented_modules/0` publishes them while
   `public_modules/0`, which is what the boundary test enforces, does not.
 
@@ -69,37 +87,25 @@ defmodule Atelier.API do
   `Atelier.Schema.Version.t()` as a return type nobody could click.
   """
 
-  @public [
-    Atelier,
-    Atelier.Test,
-    Atelier.Test.Suite,
-    Atelier.Runtime,
-    Atelier.Runtime.Sagents,
-    Atelier.Tool,
-    Atelier.Tools.Registry,
-    Atelier.Middleware.Registry,
-    Atelier.Context.Registry,
-    Atelier.Correlation.Links,
-    Atelier.Correlation.Ambient,
-    Atelier.Files,
-    Atelier.Traces.Capture,
-    Atelier.Runtime.Sagents.Observability,
-    Atelier.Assistant.Surface,
-    Atelier.Engine.Host,
-    Atelier.Engine.Driver,
-    Atelier.Patterns.Pattern,
-    Atelier.Definition,
-    Atelier.Actor,
-    Atelier.Subject,
-    Atelier.Providers,
-    Atelier.Router,
-    Atelier.Migration,
-    Atelier.API
-  ]
-
   @doc "Every module a host application may name."
   @spec public_modules() :: [module()]
   def public_modules, do: @public
+
+  @doc "The facades: what a host calls, and what its suite calls."
+  @spec facades() :: [module()]
+  def facades, do: @facades
+
+  @doc "Modules whose macros a host writes `use` against."
+  @spec macro_modules() :: [module()]
+  def macro_modules, do: @macros
+
+  @doc "Structs a host holds, matches on, or builds."
+  @spec value_modules() :: [module()]
+  def value_modules, do: @values
+
+  @doc "Modules a host names in config, calls directly, or references from a migration."
+  @spec named_modules() :: [module()]
+  def named_modules, do: @named
 
   # Structs a host is handed by a public function or callback. Readable, and
   # still not nameable: they are Ecto schemas, they change with the schema

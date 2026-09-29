@@ -20,6 +20,11 @@ defmodule Mix.Tasks.Docs.Internal do
 
   Output lands in `doc/internal`, so it does not overwrite the published set.
 
+  One doc set covers all four packages, so this runs `mix docs` from the
+  umbrella root rather than from whichever package it was invoked in — a build
+  from inside one package would document a quarter of the library and look like
+  it had succeeded.
+
   This ships rather than being a local convenience: a consumer debugging the
   library can build and read its internals instead of cloning it.
 
@@ -36,11 +41,22 @@ defmodule Mix.Tasks.Docs.Internal do
     # variable while its own config is still being built.
     {_output, status} =
       System.cmd("mix", ["docs" | args],
+        cd: umbrella_root(),
         env: [{"ATELIER_INTERNAL_DOCS", "1"}],
         into: IO.stream(:stdio, :line),
         stderr_to_stdout: true
       )
 
     if status != 0, do: Mix.raise("mix docs failed with exit status #{status}")
+  end
+
+  # `Mix.Project.config[:build_path]` points at the umbrella's `_build` from
+  # inside an app, which is the one path that knows where the root is without
+  # this task having to count directories.
+  defp umbrella_root do
+    case Mix.Project.umbrella?() do
+      true -> File.cwd!()
+      false -> Mix.Project.config() |> Keyword.fetch!(:build_path) |> Path.dirname()
+    end
   end
 end

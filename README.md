@@ -29,11 +29,28 @@ rather than code. From there:
 
 ## Install
 
+Four packages, and you take the ones you use:
+
 ```elixir
 def deps do
-  [{:atelier, "~> 0.1"}]
+  [
+    # The control plane: definitions, versions, review, publish, the engine.
+    # No Phoenix and no agent framework — it brings `atelier_spec` with it.
+    {:atelier, "~> 0.1"},
+
+    # The builder's screens, mounted into your own router.
+    {:atelier_web, "~> 0.1"},
+
+    # The runtime adapter. One per agent framework; this is the shipped one.
+    {:atelier_sagents, "~> 0.1"}
+  ]
 end
 ```
+
+A host that only stores and reviews definitions takes the first. One that runs
+them takes an adapter. One that wants people editing prompts in a browser takes
+the builder. `atelier_spec` is what an adapter depends on and what a definition
+*is*: values, patterns, the wire format, and the ports — no database.
 
 Five steps, and then you are done. Each is one line except the config block.
 

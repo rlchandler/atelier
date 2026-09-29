@@ -52,8 +52,14 @@ defmodule Atelier.Umbrella.MixProject do
   end
 
   # One doc set for the whole product, because a host reads it as one library.
-  # The filter and the groups live in `Atelier.API`, which is the single list
-  # that also drives the boundary test.
+  #
+  # The filter is a closure, so it can ask `Atelier.API` once the apps are
+  # loaded. The groups cannot be: ExDoc matches a module against an atom, a
+  # string or a regex, and its function form is handed the module's metadata
+  # without the module — so a group cannot be decided by asking anything. They
+  # are written out here, and `Atelier.BoundaryTest` reads this config back and
+  # fails the build if the two disagree about what is published or which group a
+  # port belongs in.
   defp docs do
     [
       main: "readme",
@@ -67,9 +73,12 @@ defmodule Atelier.Umbrella.MixProject do
     ]
   end
 
-  defp internal_docs?, do: System.get_env("ATELIER_INTERNAL_DOCS") == "1"
-
+  # The groups are a literal, read from one file that the boundary test reads
+  # too — see `config/doc_groups.exs` for why neither can ask the other.
   defp groups_for_modules do
-    if Code.ensure_loaded?(Atelier.API), do: Atelier.API.doc_groups(), else: []
+    {groups, _bindings} = Code.eval_file("config/doc_groups.exs", __DIR__)
+    groups
   end
+
+  defp internal_docs?, do: System.get_env("ATELIER_INTERNAL_DOCS") == "1"
 end

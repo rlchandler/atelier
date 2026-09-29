@@ -325,23 +325,60 @@ first.
 the screens rebuilt, and the path a run took is something a case can assert.
 800 tests, no failures, and the example host runs on the engine both ways.
 
-## Phase 3 — Split the packages (~5 work items, sessions)
+## Phase 3 — Split the packages ✅
 
-Mechanical once 1 and 2 are done, and it fails loudly if they were not.
+Mechanical once 1 and 2 are done, and it failed loudly where they were not.
 
-1. `atelier_spec` out of the bottom: `Definition`, `Composition`, the `Pattern`
-   behaviour, `Actor`, `Subject`, `Assertion`, diffs, canonical hashing.
-2. `atelier_web` off the side.
-3. `atelier_sagents` off the other side.
-4. `atelier_test` for the helper kit and stub runtimes.
-5. `Atelier.Ports` becomes a real namespace; the boundary test becomes a
-   cross-package check; the prose in `Atelier.API` that miscounts its own
-   behaviours is replaced by something generated from the module list.
+| # | Item | Done when |
+|---|---|---|
+| 3.1 ✅ | `atelier_spec` out of the bottom | **Done.** 21 modules, one dependency (`jason`), no Ecto and no framework |
+| 3.2 ✅ | `atelier_web` off the side | **Done.** 54 modules; `atelier` has no Phoenix |
+| 3.3 ✅ | `atelier_sagents` off the other side | **Done.** Sagents and LangChain are its dependencies, not the control plane's |
+| 3.4 ~ | `atelier_test` for the helper kit | **Amended.** The kit stays in `atelier` — see below |
+| 3.5 ✅ | `Atelier.Ports`, a cross-package boundary test, generated API prose | **Done.** 12 ports, checked against the compiler in both directions |
 
-**One repository, four `mix.exs` files.** Revisit only if a third party starts
-writing adapters. **Done when** a scratch app depends on `atelier` alone,
-resolves a definition and runs it with a stub runtime, with no Phoenix in
-`mix.lock`.
+**It is an umbrella, not four sibling directories.** Each package's suite has to
+live with its package, and a flat layout would need `atelier` to depend back on
+`atelier_web` in its test environment — which Mix refuses as a dependency cycle
+whatever the environment, as a two-file experiment confirmed before any code
+moved. So: a root project, four apps, one `_build`, one lockfile, and `mix test`
+at the root runs all four suites.
+
+**Item 3.4 was amended.** `atelier_test` would be the same cycle:
+`Atelier.Test` is the library's own suite's first consumer, and a package
+holding it would have to depend on `atelier` while `atelier`'s suite depends on
+it. It ships from `atelier` either way, so what the fifth package would have
+bought is a `mix.exs`. The boundary test still keeps it out of deployed code,
+which is the guarantee that mattered.
+
+**What the split found.** Four leaks the compiler could not see before, because
+everything was one package:
+
+  * the facade and `Atelier.Test` called the Sagents adapter directly — both go
+    through the runtime now, which gained `chat_model/2`, `rebuild_request/1`
+    and `capture_middleware/1` as optional callbacks;
+  * `Atelier.Observability` named the capture middleware's module, which is a
+    framework's decision about its own turn loop;
+  * `Atelier.Environments` used `Plug.Crypto`, which had arrived with Phoenix by
+    accident and is now a declared dependency of its own;
+  * `Atelier.assistant_surfaces/0` listed modules from the builder.
+
+And twenty-two tests in the wrong package, every one of them a framework test
+wearing the control plane's name. Three files split in half, each half naming
+the other, because both halves are real: the control plane guarantees that it
+*asks* the adapter, the adapter guarantees what comes back.
+
+`Atelier.TestRuntime` is the honest consequence: a suite that cannot depend on a
+framework cannot configure one, so it configures a stand-in that reports the
+middleware catalog the publish gate needs and refuses to run anything.
+
+**Done when** — checked, not assumed: a scratch app depending on `atelier` alone
+imports a definition, resolves it, and runs it through a runtime of its own.
+`mix.lock` has no `phoenix`, no `phoenix_live_view`, no `plug`, no `sagents` and
+no `langchain` — only `phoenix_pubsub`, which is a package rather than a web
+framework.
+
+803 tests across the four suites, no failures.
 
 ---
 
