@@ -111,19 +111,96 @@ A pattern decides which shapes are legal and what the author writes. The engine
 does not know which pattern it is running; it sees nodes and edges.
 
 ```elixir
-Atelier.patterns()   #=> ["chain"]
+Atelier.patterns()   #=> ["chain", "graph", "parallel_judge", "router"]
 ```
 
-`chain` is the first one. Its authored form is the list of steps above, and its
-rule is that the topology is a line: at most one edge into a node, at most one
-out, exactly one beginning. A shape that breaks it is refused when the version
-is created rather than discovered by a run.
+| Pattern | The shape | Authored as |
+|---|---|---|
+| `chain` | agents in a line | a list of steps |
+| `router` | one agent decides, the run takes one road | a decision node and its branches |
+| `parallel_judge` | several answer at once, one picks | workers and a judge, optionally a brief |
+| `graph` | anything the engine can run | nodes and edges |
+
+Reach for `graph` last. A router written as a graph runs exactly the same and
+tells a reviewer nothing about what it is; written as a router, the shape is
+named and its own rules are checked.
+
+Each pattern refuses what the universal topology rules cannot express:
+
+- a **chain** is a line — at most one edge into a node, at most one out;
+- a **router**'s decision writes exactly one key, has at most one default
+  branch, and no branch reads another branch's output. That last one is the
+  rule worth having: reading something a node writes is legal everywhere else,
+  and here it means depending on a road that will not have been taken;
+- a **parallel-and-judge** has at least two workers and a judge that reads
+  *every* one of them. Reading less than you are given is fine everywhere else,
+  and here it means a draft nobody judged;
+- a **graph** has somewhere to start, no node connected to nothing, and no node
+  that has edges in and still cannot be reached from where the run begins.
+
+A shape that breaks a rule is refused when the version is created, not
+discovered by a run.
+
+### Routing
+
+An edge may carry a condition, and that is how a router branches:
+
+```elixir
+%{
+  "decide" => %{"agent_key" => "support:classify", "writes" => "route"},
+  "branches" => [
+    %{"when" => %{"equals" => "refund"}, "agent_key" => "support:refund"},
+    %{"when" => %{"equals" => "bug"}, "agent_key" => "support:bug"},
+    %{"otherwise" => true, "agent_key" => "support:general"}
+  ]
+}
+```
+
+Five forms and no expression language:
+
+| Condition | Taken when |
+|---|---|
+| nothing | always |
+| `%{"key" => k, "equals" => v}` | the value at `k` is `v` |
+| `%{"key" => k, "in" => [..]}` | the value at `k` is any of them |
+| `%{"key" => k, "matches" => re}` | the value at `k` matches |
+| `%{"key" => k, "present" => true}` | something was written at `k` |
+| `%{"otherwise" => true}` | no other branch out of that node was taken |
+
+A condition is stored, versioned, reviewed, and run by a worker nobody is
+watching. An expression language would make "what does this route on?" a
+question you have to execute something to answer. `equals` and `in` compare
+trimmed and case-insensitively, because the value came from a model.
+
+### Branches nobody took are skipped, not pending
+
+A node whose every incoming edge went unmatched is recorded as **skipped**, with
+a reason, and everything downstream of it inherits that. This is what makes a
+router's run finish rather than waiting forever on the road not taken.
+
+```elixir
+Atelier.Engine.skipped(run)
+#=> %{"n_4f2a91" => "no branch into it was taken",
+#     "n_88b3c2" => "a node before it was skipped"}
+```
+
+It is also what `node_not_run` asserts — see [Asserting the
+path](#asserting-the-path).
+
+### Writing one
 
 A pattern implements `Atelier.Patterns.Pattern` — a name, a description,
-`normalise/1` from the authored form to a topology, `validate/1` over the
-result, and optionally `diff/2` so a review reads in the pattern's own
-vocabulary and `events/0` so a driver can be told about a handoff or a
-critique.
+`normalise/1` from the authored form to a topology, and `validate/1` over the
+result. Optionally `diff/2` so a review reads in the pattern's own vocabulary,
+`events/0` so a driver can be told about a handoff or a critique, and
+`authored/1`, `edit/3` and `settings/0` so the builder can edit it.
+
+```elixir
+config :atelier, patterns: [MyApp.Patterns.Swarm]
+```
+
+A host entry under a shipped name replaces it, which is how a host changes what
+`chain` means for its own compositions without forking the library.
 
 ## A node, key by key
 
@@ -457,6 +534,12 @@ structural kinds are about the path:
 | `node_before` | `first`, `then` | one node finished before another |
 | `path_was` | `nodes` | the exact route, in order |
 | `node_attempts_at_most` | `name`, `max` | it did not repair more than this |
+
+`node_not_run` is the one a router is for: a branch that was skipped never ran,
+and asserting that the escalation branch stayed shut is half of what a routing
+test is about. A fan-out wants `node_before` rather than `path_was`, because two
+branches that run at once have no order between them and pinning one would be
+asserting a scheduling accident.
 
 ```elixir
 assertions: [

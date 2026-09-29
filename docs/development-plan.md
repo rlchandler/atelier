@@ -441,24 +441,58 @@ token usage has nowhere to go).
 
 ---
 
-## Phase 5 — Four patterns (~4 work items plus editors)
+## Phase 5 — Four patterns ✅
 
-Additive, on a stable engine and a frozen schema.
+Additive, on a stable engine and a frozen schema — and it was, apart from the one
+thing the plan's own table said the router would prove.
 
-| Order | Pattern | Proves |
+| Order | Pattern | Proved |
 |---|---|---|
-| 1 | Graph | the engine's native form; mostly an editor |
-| 2 | Router | conditional out-edges |
-| 3 | Parallel + judge | fan-out and join, in a real pattern |
-| 4 | Chain | already done in phase 2, re-expressed as a preset if useful |
-
-Reflection, supervisor, plan-and-execute, hierarchical, swarm and
-supervisor-with-specialists are **post-release** and need no schema change. That
-is the point of the ordering: once the engine holds, patterns are additive work
-that cannot break an existing host.
+| 1 ✅ | Graph | the engine's native form, and two rules of its own |
+| 2 ✅ | Router | conditional out-edges, and that the engine had to learn to skip |
+| 3 ✅ | Parallel + judge | fan-out and join, in a real pattern |
+| 4 ✅ | Chain | done in phase 2, unchanged |
 
 **Done when** each pattern has a round-trip test — author, publish, run, trace,
-diff — and at least one path assertion.
+diff — and at least one path assertion. Each has all six.
+
+**The router needed engine work, and that was the finding.** `"when"` on an edge
+had been in the topology's documentation since phase 2 and nothing evaluated it.
+Evaluating it is half the job; the other half is that a branch nobody took has to
+*settle*. Without that a router's run waits forever on the road not taken — and
+given how `finish/1` read, reported completed with half its nodes in no state at
+all. `ready/1` now asks whether every node before this one settled *and* whether
+an edge into it was taken; an unmatched node is recorded as skipped, with a
+reason, and its successors inherit that.
+
+`Atelier.Compositions.Condition` is the vocabulary: five forms and no expression
+language, because a condition is reviewed by a person and run by a worker nobody
+is watching.
+
+**What each pattern refuses is the part that earned its keep.** The universal
+topology rules cannot express "a branch may not read another branch" or "a judge
+reads every worker" — both are legal everywhere else, and both mean a broken
+arrangement here.
+
+**Three defects, found by the patterns:**
+
+  * a node's own `prompt` was dropped when it ran first, which is exactly where a
+    router's classifier lives;
+  * a `brief` was silently dropped from every parallel-and-judge, because a map
+    with one also matches the clause without one;
+  * the stub runtime recorded no traces, so the trace leg of a round-trip could
+    not be tested without a framework. It records now, in the real format.
+
+**The editor gained edges.** Four operations could not express one, so a graph
+was not editable. `:connect` and `:disconnect` are part of the pattern contract,
+and the draft screen has an Edges panel that says what feeds what and on what.
+
+Reflection, supervisor, plan-and-execute, hierarchical, swarm and
+supervisor-with-specialists remain post-release and still need no schema change.
+That was the point of the ordering, and it held: three patterns landed as
+additions to a package, with no migration and nothing a host would have to change.
+
+876 tests across the five suites, no failures.
 
 ---
 

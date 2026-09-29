@@ -131,6 +131,10 @@ version. A chain is the arrangement that is a line.
 | `Atelier.Patterns.Pattern` **public** | The behaviour a pattern implements: normalise, validate, diff, events. |
 | `Atelier.Patterns.Chain` | The first pattern: agents in a line, and the editor operations that change one. |
 | `Atelier.Patterns.Chain.Steps` | Editing a chain's step list, as pure functions. Easiest module in the stack to read. |
+| `Atelier.Patterns.Graph` | Nodes and edges written out, and the editing every other pattern borrows. |
+| `Atelier.Patterns.Router` | One agent decides; the run takes one branch and skips the rest. |
+| `Atelier.Patterns.ParallelJudge` | Several answer at once; one judge reads them all. |
+| `Atelier.Compositions.Condition` | Whether an edge is taken. Five forms, no expression language. |
 | `Atelier.Engine` | Runs a composition: ready set, claim, execute, merge. One engine for every pattern. |
 | `Atelier.Engine.Node` | Runs **one node**: resolve, build the input, execute, verify. |
 | `Atelier.Engine.State` | The run's shared map, and the reads/writes rules about who may change it. |
