@@ -14,7 +14,13 @@
 # and how you test the result.
   [
     {"Start here", [Atelier]},
-    {"Installing it", [Atelier.Migration, Atelier.Router, Atelier.Runtime.Sagents]},
+    {"Installing it",
+   [
+     Atelier.Migration,
+     Atelier.Router,
+     Atelier.Runtime.Sagents,
+     Atelier.Runtime.LangChain
+   ]},
     {"What you write", [Atelier.Tool]},
     {"Ports you may implement",
      [
@@ -51,7 +57,7 @@
        Mix.Tasks.Atelier.Push,
        Mix.Tasks.Atelier.Pull
      ]},
-    {"Testing", [Atelier.Test, Atelier.Test.Suite]},
+    {"Testing", [Atelier.Test, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]},
     {"Observability and introspection",
      [
        Atelier.Correlation.Ambient,

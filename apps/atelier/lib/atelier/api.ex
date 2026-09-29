@@ -1,9 +1,9 @@
 defmodule Atelier.API do
-  @facades [Atelier, Atelier.Test, Atelier.Test.Suite]
+  @facades [Atelier, Atelier.Test, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]
 
   # A macro has to be imported where it expands, so the module a host writes
   # `use` against is public by construction.
-  @macros [Atelier.Router, Atelier.Test.Suite]
+  @macros [Atelier.Router, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]
 
   # Structs a host holds, matches on, or builds. Public because a pattern match
   # names its module.
@@ -15,6 +15,7 @@ defmodule Atelier.API do
     Atelier.Traces.Capture,
     Atelier.Runtime.Sagents,
     Atelier.Runtime.Sagents.Observability,
+    Atelier.Runtime.LangChain,
     Atelier.Correlation.Ambient,
     Atelier.Migration,
     Atelier.API
@@ -167,5 +168,6 @@ defmodule Atelier.API do
   helper that can force a publish has no business in application code.
   """
   @spec test_only_modules() :: [module()]
-  def test_only_modules, do: [Atelier.Test, Atelier.Test.Suite]
+  def test_only_modules,
+    do: [Atelier.Test, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]
 end

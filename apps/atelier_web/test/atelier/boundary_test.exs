@@ -1,7 +1,7 @@
 defmodule Atelier.BoundaryTest do
   @moduledoc """
-  The boundaries between the four packages, and between the library and its
-  hosts — checked in the places the compiler cannot.
+  The boundaries between the packages, and between the library and its hosts —
+  checked in the places the compiler cannot.
 
   Since the split, most of this *is* compiled: `atelier` naming a module from
   `atelier_web` fails to build, because the dependency runs the other way. That
@@ -95,14 +95,18 @@ defmodule Atelier.BoundaryTest do
           {referenced(Ecto.Query), "Ecto — the specification is values, not rows"},
           {referenced(Phoenix.Component), "Phoenix — the specification has no screens"},
           {referenced(Sagents.Agent), "Sagents — the specification names no framework"},
+          {referenced(LangChain.Message), "LangChain — the specification names no framework"},
           {~r/alias\s+Atelier\.Web\b/, "the builder"},
           {referenced(Atelier.Runtime.Sagents), "the shipped adapter"}
         ],
         "atelier" => [
           {~r/(?:alias|import|use)\s+Atelier\.Web\.(?!Assistant\b)/, "the builder's screens"},
           {referenced(Atelier.Runtime.Sagents),
-           "the shipped adapter — ask the runtime through Atelier.Runtime.optional/3"},
-          {referenced(Atelier.Runtime.Sagents.Observability), "the shipped capture middleware"},
+           "an adapter — ask the runtime through Atelier.Runtime.optional/3"},
+          {referenced(Atelier.Runtime.Sagents.Observability), "an adapter's capture middleware"},
+          {referenced(Atelier.Runtime.LangChain),
+           "an adapter — ask the runtime through Atelier.Runtime.optional/3"},
+          {referenced(LangChain.Message), "LangChain — the control plane reads no framework"},
           {referenced(Phoenix.Component), "Phoenix — the screens are atelier_web"}
         ]
       }
@@ -199,8 +203,10 @@ defmodule Atelier.BoundaryTest do
   describe "the checks themselves" do
     test "they are looking at real files" do
       # A boundary test that silently matches nothing passes forever.
-      assert length(@apps) == 4,
-             "expected four packages, found #{inspect(Enum.map(@apps, &app_name/1))}"
+      # A count rather than a list, so adding an adapter is one edit here and not
+      # a rewrite of the rules above.
+      assert length(@apps) == 5,
+             "expected five packages, found #{inspect(Enum.map(@apps, &app_name/1))}"
 
       for app <- @apps do
         assert sources(app) != [], "no source files found in #{app_name(app)}"

@@ -1,63 +1,42 @@
-defmodule Atelier.Runtime.Sagents.Serializer do
+defmodule Atelier.Runtime.LangChain.Serializer do
   @moduledoc """
   Converts between LangChain structs and the neutral shapes this library
   stores — and back again, which is what makes replay possible.
 
-  This is the Sagents adapter's half of `Atelier.Traces.Payload`. That module
-  says what a stored event must look like; this one is how *this* framework's
-  structs become it. Nothing downstream of capture reads LangChain, which is
-  what lets a second adapter exist.
+  This is LangChain's half of `Atelier.Traces.Payload`. That module says what a
+  stored event must look like; this one is how this framework's structs become
+  it.
 
-  Messages round-trip through `Sagents.Persistence.StateSerializer` rather than a
-  parallel implementation, so a message we store is exactly a message Sagents can
-  restore. Tools, model params, and responses have no Sagents equivalent and are
-  handled here.
+  Messages are `Atelier.Runtime.LangChain.Messages`; tools, model params and
+  responses are here. Every adapter built on LangChain shares this, including
+  `atelier_sagents` — Sagents is a layer on LangChain, so its messages *are*
+  LangChain messages, and two copies of this that had to agree would not.
 
   The round trip is a hard contract: an unedited `llm_interaction` must rebuild
   into a request identical to the one that was sent. If it does not, every
   comparison built on a replay is meaningless.
 
-  Compiled only when Sagents and LangChain are present, like
-  `Atelier.Runtime.Sagents`.
+  Its own package, because the trace format's neutrality has to mean something:
+  nothing downstream of capture reads LangChain, and this is the only place that
+  turns one into the other.
 
   Internal. The public API is `Atelier`.
   """
 
+  alias Atelier.Runtime.LangChain.Messages
   alias LangChain.Function
-  alias Sagents.Persistence.StateSerializer
-  alias Sagents.State
 
   @doc "Serialize a list of `%LangChain.Message{}` to JSON-safe maps."
   @spec serialize_messages([struct()]) :: [map()]
-  def serialize_messages(messages) when is_list(messages) do
-    %State{agent_id: "serialize", messages: messages}
-    |> StateSerializer.serialize_state()
-    |> Map.get("messages", [])
-  end
-
-  def serialize_messages(_), do: []
+  defdelegate serialize_messages(messages), to: Messages, as: :serialize
 
   @doc "Rebuild `%LangChain.Message{}` structs from serialized maps."
   @spec deserialize_messages([map()]) :: [struct()]
-  def deserialize_messages(messages) when is_list(messages) do
-    case StateSerializer.deserialize_state("replay", %{"messages" => messages}) do
-      {:ok, %State{messages: restored}} -> restored
-      _ -> []
-    end
-  end
-
-  def deserialize_messages(_), do: []
+  defdelegate deserialize_messages(messages), to: Messages, as: :deserialize
 
   @doc "Serialize one message (a model response) to a JSON-safe map."
   @spec serialize_message(struct() | nil) :: map() | nil
-  def serialize_message(nil), do: nil
-
-  def serialize_message(message) do
-    case serialize_messages([message]) do
-      [serialized] -> serialized
-      _ -> nil
-    end
-  end
+  defdelegate serialize_message(message), to: Messages, as: :serialize_one
 
   # ---------------------------------------------------------------------------
   # Tools
@@ -198,13 +177,18 @@ defmodule Atelier.Runtime.Sagents.Serializer do
   The plain text of a message, a content part, or a list of either.
 
   The one implementation of "what was said" in this adapter.
-  `Atelier.Runtime.Sagents.text_of/1` delegates here, because a run's answer
+  An adapter's `text_of/1` delegates here, because a run's answer
   and the trace of that same run disagreeing about what the model said is a
   bug that is very hard to see and very easy to create.
 
   A reasoning model's thinking is not its answer, so thinking parts read as
   nothing. Parts are joined by line: two text parts are two things the model
   said, not one word split in half.
+
+  A tool that answers with structured data reads as that data, encoded. It used
+  to read as nothing, which meant the transcript — the screen somebody debugging
+  a run actually looks at — showed an empty result for every tool in the seeded
+  catalog, because all of them answer with a map.
   """
   @spec text_of(term()) :: String.t()
   def text_of(nil), do: ""
@@ -214,6 +198,18 @@ defmodule Atelier.Runtime.Sagents.Serializer do
 
   def text_of(parts) when is_list(parts),
     do: parts |> Enum.map(&text_of/1) |> Enum.reject(&(&1 == "")) |> Enum.join("\n")
+
+  def text_of(%_struct{}), do: ""
+
+  def text_of(term) when is_map(term) or is_list(term) do
+    case Jason.encode(term) do
+      {:ok, json} -> json
+      {:error, _reason} -> inspect(term)
+    end
+  end
+
+  def text_of(term) when is_number(term) or is_boolean(term) or is_atom(term),
+    do: to_string(term)
 
   def text_of(_), do: ""
 
