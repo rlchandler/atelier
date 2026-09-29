@@ -163,6 +163,12 @@ Without `repair`, a failed verification fails the run.
 **`prompt`** is an instruction appended to what the node is handed, for a node
 whose agent is general and whose job here is specific.
 
+A node with nothing upstream is handed the run's own messages, because it is the
+start of the run. A node with something upstream is handed that as text, under
+the keys it was written to. In a chain the pattern derives this from the
+position: the first step reads `messages`, the rest read everything written so
+far, and `handoff: "last_message"` narrows one to the step immediately before.
+
 An edge is `%{"from" => id, "to" => id, "when" => nil}`, where `when` is a
 condition a routing pattern evaluates and `nil` means always.
 

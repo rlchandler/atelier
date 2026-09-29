@@ -284,6 +284,44 @@ defmodule Atelier.EngineTest do
     end
   end
 
+  describe "the hand-off" do
+    test "a chain's second node reads what the first answered, not the run's question" do
+      # The bug the example host caught and this suite did not: a chain step
+      # reads `"accumulate"`, which is the whole state — and the run's original
+      # messages are in there. Preferring them meant every chain after the first
+      # step asked the model the original question again. The run completed, the
+      # trace looked ordinary, and there was no hand-off in it.
+      {:ok, composition, version} =
+        Compositions.create(
+          "handoff",
+          "chain",
+          [
+            %{"label" => "Outline", "agent_key" => agent_key()},
+            %{"label" => "Write", "agent_key" => agent_key()}
+          ],
+          status: "published",
+          supplied: ["messages"]
+        )
+
+      {:ok, _} = Compositions.activate(composition, version)
+
+      {:ok, run} =
+        Engine.run(version, %{
+          "messages" => [%{"role" => "user", "content" => "otters, please"}]
+        })
+
+      [outline, write] = Engine.node_runs(run)
+
+      # The first node is the start of the run, so it gets the request itself.
+      assert outline.request["messages"] |> List.last() |> Map.get("content") =~ "otters, please"
+
+      # The second is handed what the first wrote, under the key it wrote it to.
+      asked = write.request["messages"] |> List.last() |> Map.get("content")
+      assert asked =~ "step_1"
+      refute asked =~ "otters, please"
+    end
+  end
+
   describe "the driver" do
     defmodule Driver do
       use Atelier.Engine.Driver

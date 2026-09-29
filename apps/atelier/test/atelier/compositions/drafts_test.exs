@@ -90,8 +90,10 @@ defmodule Atelier.Compositions.DraftsTest do
       assert Enum.map(nodes, & &1["id"]) == Enum.reverse(ids)
       assert Enum.map(nodes, & &1["label"]) == ["Draft", "Outline"]
 
-      # And the hand-off followed the order rather than the node.
-      assert [%{"reads" => []}, %{"reads" => "accumulate"}] = nodes
+      # And the hand-off followed the order rather than the node: whichever step
+      # is first reads the run's own messages, and the one after it reads what
+      # has been written.
+      assert [%{"reads" => ["messages"]}, %{"reads" => "accumulate"}] = nodes
     end
 
     test "settings from a form land on the node they name" do

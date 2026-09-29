@@ -20,16 +20,20 @@ defmodule HelloAgent.MixProject do
     ]
   end
 
-  # Atelier, a database to keep the agents in, the framework that runs them,
-  # and enough of Phoenix to put the builder's screens on a port.
+  # Atelier as a host takes it: the control plane, the adapter that runs agents,
+  # and the builder's screens. Three packages rather than one, because a host
+  # that wanted only the first would take only the first.
+  #
+  # `atelier_spec`, `sagents` and `langchain` arrive with the packages that need
+  # them, so this list does not name them.
   defp deps do
     [
-      {:atelier, path: "../.."},
+      {:atelier, path: "../../apps/atelier"},
+      {:atelier_web, path: "../../apps/atelier_web"},
+      {:atelier_sagents, path: "../../apps/atelier_sagents"},
       {:ecto_sql, "~> 3.10"},
       {:postgrex, ">= 0.0.0"},
       {:phoenix_pubsub, "~> 2.1"},
-      {:sagents, "~> 0.7.0"},
-      {:langchain, "~> 0.4"},
       # The web layer. The builder's screens are LiveViews mounted in this
       # app's router, served by this app's endpoint, driven by this app's
       # LiveView client bundle — which is what esbuild is here to build.

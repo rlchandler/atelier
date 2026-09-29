@@ -169,12 +169,14 @@ defmodule Atelier.Patterns.Chain do
     end
   end
 
-  # What a step is handed. The default is everything written so far, which is
-  # what a chain step has always been given; `last_message` narrows it to the
-  # step immediately before. Derived from the position rather than authored,
-  # because in a line the position *is* the hand-off — a step moved up has to
-  # read what is now before it, not what used to be.
-  defp reads(_step, 0), do: []
+  # What a step is handed. The first step reads the run's own messages, which is
+  # what a chain is started with; the rest read everything written so far, and
+  # `last_message` narrows that to the step immediately before.
+  #
+  # Derived from the position rather than authored, because in a line the
+  # position *is* the hand-off — a step moved up has to read what is now before
+  # it, not what used to be.
+  defp reads(_step, 0), do: ["messages"]
   defp reads(%{"handoff" => "last_message"}, index), do: [output_key(index - 1)]
   defp reads(_step, _index), do: "accumulate"
 

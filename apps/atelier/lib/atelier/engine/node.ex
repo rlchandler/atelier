@@ -79,16 +79,28 @@ defmodule Atelier.Engine.Node do
     end
   end
 
-  # What the node is asked. A node that reads nothing is handed the run's
-  # original messages; a node that reads something is handed it as text, which
-  # is the hand-off a chain step has always had.
+  # What the node is asked.
+  #
+  # A node with nothing upstream is handed the run's own messages — it is the
+  # start of the run, and that is the request. A node with something upstream is
+  # handed it as text, which is the hand-off a chain step has always had.
+  #
+  # The order matters and was once the other way round: a node that reads
+  # `"accumulate"` is handed the *whole* state, and the run's original messages
+  # are in there. Preferring them meant the second step of every chain asked the
+  # model the original question again instead of reading what the first step
+  # answered — a run that completed, looked fine, and had no hand-off in it.
   defp messages(node, inputs) do
-    case Map.get(inputs, "messages") do
-      messages when is_list(messages) and messages != [] ->
-        messages
+    case Map.drop(inputs, ["messages"]) do
+      upstream when upstream == %{} -> own_messages(inputs)
+      _upstream -> [%{"role" => "user", "content" => rendered(node, inputs)}]
+    end
+  end
 
-      _ ->
-        [%{"role" => "user", "content" => rendered(node, inputs)}]
+  defp own_messages(inputs) do
+    case Map.get(inputs, "messages") do
+      messages when is_list(messages) and messages != [] -> messages
+      _ -> [%{"role" => "user", "content" => rendered(%{}, inputs)}]
     end
   end
 
@@ -96,6 +108,7 @@ defmodule Atelier.Engine.Node do
     body =
       inputs
       |> Map.drop(["messages"])
+      |> Enum.sort()
       |> Enum.map_join("\n\n", fn {key, value} -> "# #{key}\n#{to_text(value)}" end)
 
     case node["prompt"] do
