@@ -52,6 +52,7 @@ defmodule Atelier.Engine do
 
   import Ecto.Query
 
+  alias Atelier.Compositions.Condition
   alias Atelier.Compositions.Topology
   alias Atelier.Config
   alias Atelier.Engine.State
@@ -79,6 +80,7 @@ defmodule Atelier.Engine do
       "pattern" => version.pattern,
       "state" => State.new(input),
       "completed" => %{},
+      "skipped" => %{},
       "iterations" => %{},
       "approved" => [],
       "log" => [],
@@ -109,27 +111,46 @@ defmodule Atelier.Engine do
   @doc """
   The nodes that could run right now.
 
-  A node is ready when every node with an edge into it has completed, it has
-  not completed itself, nothing holds its claim, and its gate — if it has one —
-  has been approved. Zero, one, or several: a chain's ready set is never more
-  than one, which is why hand-written chain loops read the same as they did.
+  A node is ready when every node with an edge into it has **settled** —
+  completed or been skipped — at least one edge into it was taken, it has not
+  settled itself, nothing holds its claim, and its gate has been approved if it
+  has one. Zero, one, or several: a chain's ready set is never more than one,
+  which is why hand-written chain loops read the same as they did.
+
+  "At least one edge taken" is what makes routing work. An edge carries a
+  condition, the condition is read against the run's shared state, and a node
+  every edge into which was *not* taken is skipped rather than left waiting.
   """
   @spec ready(Run.t()) :: [map()]
   def ready(%Run{} = run) do
     topology = topology(run)
-    completed = run.execution["completed"] || %{}
-    approved = run.execution["approved"] || []
+    execution = run.execution || %{}
+    completed = execution["completed"] || %{}
+    skipped = execution["skipped"] || %{}
+    approved = execution["approved"] || []
+    state = execution["state"] || %{}
     claimed = claimed_node_ids(run)
 
     Enum.filter(Topology.nodes(topology), fn node ->
       id = node["id"]
 
-      not Map.has_key?(completed, id) and
+      not settled?(id, completed, skipped) and
         id not in claimed and
-        Enum.all?(Topology.predecessors(topology, id), &Map.has_key?(completed, &1)) and
+        predecessors_settled?(topology, id, completed, skipped) and
+        entered?(topology, id, completed, state) and
         gate_open?(node, approved)
     end)
   end
+
+  @doc """
+  The nodes this run will never reach, with why.
+
+  A skip is a result, not an absence: "the escalation branch did not run" is
+  something a person reading a trace should be told, and something a case can
+  assert. Keyed by node id, valued by the reason.
+  """
+  @spec skipped(Run.t()) :: %{String.t() => String.t()}
+  def skipped(%Run{} = run), do: (run.execution || %{})["skipped"] || %{}
 
   @doc "Run every node that is ready, at once. See the moduledoc on concurrency."
   @spec advance(Run.t(), keyword()) :: outcome()
@@ -323,6 +344,11 @@ defmodule Atelier.Engine do
         {:ok, run} = save(run, %{execution: execution})
         {:ok, _} = save(claim_run, %{status: "completed"})
 
+        # A completion can settle a branch: the node that just ran decided which
+        # way the run goes, and the roads not taken are answered now rather than
+        # waited on.
+        run = skip_unreachable(run)
+
         case ready(run) do
           [] -> finish(run)
           _ -> {:advanced, run}
@@ -347,28 +373,108 @@ defmodule Atelier.Engine do
 
   defp finish(run) do
     topology = topology(run)
-    completed = run.execution["completed"] || %{}
+    execution = run.execution || %{}
+    completed = execution["completed"] || %{}
+    skipped = execution["skipped"] || %{}
+    state = execution["state"] || %{}
 
     gated =
       Enum.find(Topology.nodes(topology), fn node ->
-        not Map.has_key?(completed, node["id"]) and
-          not gate_open?(node, run.execution["approved"] || []) and
-          Enum.all?(Topology.predecessors(topology, node["id"]), &Map.has_key?(completed, &1))
+        id = node["id"]
+
+        not settled?(id, completed, skipped) and
+          not gate_open?(node, execution["approved"] || []) and
+          predecessors_settled?(topology, id, completed, skipped) and
+          entered?(topology, id, completed, state)
       end)
 
-    cond do
-      gated ->
-        {:ok, run} = save(run, %{status: "gated"})
-        {:gated, run, gated}
-
-      map_size(completed) == length(Topology.nodes(topology)) ->
-        {:ok, run} = save(run, %{status: "completed"})
-        {:done, run}
-
-      true ->
-        {:ok, run} = save(run, %{status: "completed"})
-        {:done, run}
+    if gated do
+      {:ok, run} = save(run, %{status: "gated"})
+      {:gated, run, gated}
+    else
+      {:ok, run} = save(run, %{status: "completed"})
+      {:done, run}
     end
+  end
+
+  ## Readiness ----------------------------------------------------------------
+
+  defp settled?(id, completed, skipped),
+    do: Map.has_key?(completed, id) or Map.has_key?(skipped, id)
+
+  defp predecessors_settled?(topology, id, completed, skipped) do
+    topology
+    |> Topology.predecessors(id)
+    |> Enum.all?(&settled?(&1, completed, skipped))
+  end
+
+  # An entry node is entered by definition: there is no edge for anything to
+  # have taken. Everything else needs one edge into it that was taken, which for
+  # a topology with no conditions on it is every edge.
+  defp entered?(topology, id, completed, state) do
+    case Topology.edges_into(topology, id) do
+      [] -> true
+      edges -> Enum.any?(edges, &taken?(topology, &1, completed, state))
+    end
+  end
+
+  # An edge is taken when the node it comes from completed and its condition
+  # held — and, for an `otherwise` edge, when no sibling out of that node did.
+  defp taken?(topology, edge, completed, state) do
+    Map.has_key?(completed, edge["from"]) and
+      edge in Condition.taken(Topology.edges_out_of(topology, edge["from"]), state)
+  end
+
+  # Every node that can no longer be reached, to a fixed point: a branch nobody
+  # took settles, and so does everything downstream of it. Without this a router
+  # would leave the road not taken pending forever, and the run would report
+  # completed with half its nodes in no state at all.
+  defp skip_unreachable(run) do
+    topology = topology(run)
+    execution = run.execution || %{}
+    completed = execution["completed"] || %{}
+    state = execution["state"] || %{}
+
+    case newly_skipped(topology, completed, execution["skipped"] || %{}, state) do
+      skipped when skipped == %{} ->
+        run
+
+      skipped ->
+        {:ok, run} = save(run, %{execution: Map.put(execution, "skipped", skipped)})
+        run
+    end
+  end
+
+  defp newly_skipped(topology, completed, skipped, state) do
+    Enum.reduce(Topology.nodes(topology), skipped, fn node, acc ->
+      id = node["id"]
+
+      cond do
+        Map.has_key?(completed, id) or Map.has_key?(acc, id) ->
+          acc
+
+        not predecessors_settled?(topology, id, completed, acc) ->
+          acc
+
+        entered?(topology, id, completed, state) ->
+          acc
+
+        true ->
+          Map.put(acc, id, skip_reason(topology, id, acc))
+      end
+    end)
+    |> then(fn acc ->
+      # One pass settles a node whose predecessors were already settled; a
+      # branch several nodes long needs one pass per node, so repeat until
+      # nothing changes.
+      if acc == skipped, do: acc, else: newly_skipped(topology, completed, acc, state)
+    end)
+  end
+
+  defp skip_reason(topology, id, skipped) do
+    if Enum.any?(Topology.predecessors(topology, id), &Map.has_key?(skipped, &1)),
+      do: "a node before it was skipped",
+      else: "no branch into it was taken"
   end
 
   ## Helpers -------------------------------------------------------------------

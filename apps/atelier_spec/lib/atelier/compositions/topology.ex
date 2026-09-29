@@ -31,7 +31,10 @@ defmodule Atelier.Compositions.Topology do
 
       %{"from" => "n_4f2a91", "to" => "n_88b3c2", "when" => nil}
 
-  `when` is a condition the router evaluates; `nil` means always.
+  `when` is an `Atelier.Compositions.Condition`; `nil` means always. An edge that
+  is not taken is not a node left waiting — the engine marks what it leads to as
+  **skipped**, and a skipped node's own successors inherit that, so a branch
+  nobody took settles the whole branch rather than stalling the run.
 
   ## What is checked, and when
 
@@ -42,7 +45,9 @@ defmodule Atelier.Compositions.Topology do
     * no two nodes that can be ready at the same time declare the same write
       key — they would race, and which won would depend on scheduling;
     * every node's `reads` are written by something upstream, or supplied as
-      the run's input.
+      the run's input;
+    * every edge's condition is one `Atelier.Compositions.Condition` can
+      evaluate.
 
   "Can be ready at the same time" means neither node reaches the other through
   the edges. Nodes in a line may reuse a write key freely, because they never
@@ -50,6 +55,8 @@ defmodule Atelier.Compositions.Topology do
 
   Internal. The public API is `Atelier`.
   """
+
+  alias Atelier.Compositions.Condition
 
   @doc "A new node id. Short enough to read in a trace, long enough not to collide."
   @spec node_id() :: String.t()
@@ -73,6 +80,14 @@ defmodule Atelier.Compositions.Topology do
   @spec predecessors(map(), String.t()) :: [String.t()]
   def predecessors(topology, id),
     do: for(e <- edges(topology), e["to"] == id, do: e["from"])
+
+  @doc "The edges into `id`."
+  @spec edges_into(map(), String.t()) :: [map()]
+  def edges_into(topology, id), do: Enum.filter(edges(topology), &(&1["to"] == id))
+
+  @doc "The edges out of `id`."
+  @spec edges_out_of(map(), String.t()) :: [map()]
+  def edges_out_of(topology, id), do: Enum.filter(edges(topology), &(&1["from"] == id))
 
   @doc "The ids of the nodes `id` has an edge to."
   @spec successors(map(), String.t()) :: [String.t()]
@@ -123,7 +138,20 @@ defmodule Atelier.Compositions.Topology do
   @spec problems(map(), [String.t()]) :: [String.t()]
   def problems(topology, supplied \\ []) do
     node_ids(topology) ++
-      dangling_edges(topology) ++ write_conflicts(topology) ++ unfed_reads(topology, supplied)
+      dangling_edges(topology) ++
+      edge_conditions(topology) ++
+      write_conflicts(topology) ++ unfed_reads(topology, supplied)
+  end
+
+  # A condition nobody can evaluate is a branch that silently never runs, and
+  # the run it never runs in reports completed. Caught when the version is
+  # created, like every other rule here.
+  defp edge_conditions(topology) do
+    for edge <- edges(topology),
+        not Condition.valid?(edge["when"]),
+        do:
+          "the edge from #{inspect(edge["from"])} to #{inspect(edge["to"])} has a " <>
+            "condition this build cannot evaluate: #{inspect(edge["when"])}"
   end
 
   # An id is what a run row, a trace, a claim and an assertion all refer to.

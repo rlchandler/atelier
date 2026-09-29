@@ -19,6 +19,7 @@ defmodule Atelier.Web.Compositions.View do
   import Atelier.Web.Layouts, only: [modal: 1]
 
   alias Atelier.Compositions
+  alias Atelier.Compositions.Condition
   alias Atelier.Compositions.Topology
   alias Atelier.Definitions
   alias Atelier.Engine.Host
@@ -140,6 +141,102 @@ defmodule Atelier.Web.Compositions.View do
                 ✕
               </button>
             </span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    """
+  end
+
+  @doc """
+  Each edge, with the labels at both ends and what it routes on.
+
+  By label rather than by id: a person reading an arrangement is reading names,
+  and the ids are in the node table one panel up for when they are needed.
+  """
+  @spec edges(CompositionVersion.t() | nil) :: [map()]
+  def edges(nil), do: []
+
+  def edges(%CompositionVersion{} = version) do
+    labels =
+      version.topology
+      |> Topology.nodes()
+      |> Map.new(&{&1["id"], &1["label"] || &1["id"]})
+
+    for edge <- Topology.edges(version.topology) do
+      %{
+        "from" => edge["from"],
+        "to" => edge["to"],
+        "from_label" => Map.get(labels, edge["from"], edge["from"]),
+        "to_label" => Map.get(labels, edge["to"], edge["to"]),
+        "when" => edge["when"],
+        "condition" => describe_condition(edge["when"])
+      }
+    end
+  end
+
+  defp describe_condition(nil), do: "always"
+  defp describe_condition(%{"otherwise" => true}), do: "otherwise"
+
+  defp describe_condition(%{"key" => key} = condition) do
+    case Condition.form(condition) do
+      "equals" ->
+        "when #{key} is #{inspect(condition["equals"])}"
+
+      "in" ->
+        "when #{key} is one of #{Enum.join(condition["in"], ", ")}"
+
+      "matches" ->
+        "when #{key} matches /#{condition["matches"]}/"
+
+      "present" ->
+        if condition["present"], do: "when #{key} was written", else: "when #{key} was not"
+
+      _other ->
+        "always"
+    end
+  end
+
+  defp describe_condition(_condition), do: "always"
+
+  @doc "The edges, and the control that removes one."
+  attr(:edges, :list, required: true)
+  attr(:editable, :boolean, default: false)
+
+  def edges_table(assigns) do
+    ~H"""
+    <p :if={@edges == []} class="ab-empty">
+      No edges. One node runs, and nothing follows it.
+    </p>
+
+    <table :if={@edges != []}>
+      <thead>
+        <tr>
+          <th>From</th>
+          <th>To</th>
+          <th>Taken</th>
+          <th :if={@editable}></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr :for={edge <- @edges}>
+          <td>{edge["from_label"]}</td>
+          <td>{edge["to_label"]}</td>
+          <td>
+            <span class={"ab-pill #{if edge["when"], do: "warn", else: "mute"}"}>
+              {edge["condition"]}
+            </span>
+          </td>
+          <td :if={@editable}>
+            <button
+              phx-click="disconnect"
+              phx-value-from={edge["from"]}
+              phx-value-to={edge["to"]}
+              class="ab-danger"
+              title="Remove this edge"
+            >
+              ✕
+            </button>
           </td>
         </tr>
       </tbody>

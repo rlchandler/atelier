@@ -52,6 +52,7 @@ defmodule Atelier.Web.CompositionDraftLive do
        rt: nil,
        editing: nil,
        adding?: false,
+       connecting?: false,
        proposing?: false
      )
      |> load()
@@ -76,6 +77,7 @@ defmodule Atelier.Web.CompositionDraftLive do
       draft: draft,
       authored: (draft && Compositions.authored(draft)) || [],
       draft_nodes: View.annotate(draft),
+      draft_edges: View.edges(draft),
       agents: Definitions.list_agents(),
       open_request: composition && open_request(subject),
       cases: (subject && Tests.list(subject)) || [],
@@ -186,6 +188,23 @@ defmodule Atelier.Web.CompositionDraftLive do
     socket
     |> edit(:settings, Map.put(params, "position", index(position)), "Node saved to the draft.")
     |> then(fn {:noreply, socket} -> {:noreply, assign(socket, editing: nil)} end)
+  end
+
+  def handle_event("toggle_edges", _params, socket),
+    do: {:noreply, assign(socket, connecting?: not socket.assigns.connecting?, flash_note: nil)}
+
+  def handle_event("connect", %{"from" => from, "to" => to} = params, socket) do
+    if from == "" or to == "" do
+      {:noreply, assign(socket, flash_note: "Pick both ends of the edge.")}
+    else
+      socket
+      |> edit(:connect, params, "Connected them in the draft.")
+      |> then(fn {:noreply, socket} -> {:noreply, assign(socket, connecting?: false)} end)
+    end
+  end
+
+  def handle_event("disconnect", %{"from" => from, "to" => to}, socket) do
+    edit(socket, :disconnect, %{"from" => from, "to" => to}, "Removed the edge from the draft.")
   end
 
   def handle_event("toggle_propose", _params, socket),
@@ -377,6 +396,43 @@ defmodule Atelier.Web.CompositionDraftLive do
             <input name="label" placeholder="Node label (optional)" style="width:16rem" />
             <button type="submit" class="ab-primary">Add node</button>
             <button type="button" phx-click="toggle_add">Cancel</button>
+          </form>
+        </div>
+      </div>
+
+      <div :if={@draft && @draft_nodes != []} class="ab-card ab-scroll">
+        <h2>Edges</h2>
+        <p class="ab-desc" style="padding-left:0">
+          Which node feeds which, and on what. An edge with a condition is a branch:
+          the run takes it when the condition holds, and skips what it leads to when
+          nothing does. A chain's edges are its order and are managed for you.
+        </p>
+
+        <View.edges_table edges={@draft_edges} editable={@may_draft?} />
+
+        <div :if={@may_draft?} style="margin-top:.8rem">
+          <button :if={not @connecting?} phx-click="toggle_edges">Connect two nodes…</button>
+          <form :if={@connecting?} phx-submit="connect" class="ab-row">
+            <select name="from" required>
+              <option value="">from</option>
+              <option :for={node <- @draft_nodes} value={node["id"]}>{node["label"]}</option>
+            </select>
+            <select name="to" required>
+              <option value="">to</option>
+              <option :for={node <- @draft_nodes} value={node["id"]}>{node["label"]}</option>
+            </select>
+            <select name="condition">
+              <option value="">always</option>
+              <option value="equals">when it equals</option>
+              <option value="in">when it is one of</option>
+              <option value="matches">when it matches</option>
+              <option value="present">when it was written</option>
+              <option value="otherwise">otherwise</option>
+            </select>
+            <input name="condition_key" placeholder="state key" style="width:9rem" />
+            <input name="condition_value" placeholder="value" style="width:9rem" />
+            <button type="submit" class="ab-primary">Connect</button>
+            <button type="button" phx-click="toggle_edges">Cancel</button>
           </form>
         </div>
       </div>

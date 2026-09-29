@@ -18,6 +18,7 @@ defmodule Atelier.Test.StubRuntime do
   @behaviour Atelier.Runtime
 
   alias Atelier.Request
+  alias Atelier.Traces.Capture
 
   @impl Atelier.Runtime
   def capabilities, do: %{modes: Atelier.Runtime.modes(), interrupts: false}
@@ -63,11 +64,64 @@ defmodule Atelier.Test.StubRuntime do
       send(owner(), {:replay_request, request})
 
       case Keyword.get(stub_opts(), :result, :ok) do
-        :ok -> answer(definition, input, request, mode, opts)
-        {:error, reason} -> {:error, reason}
+        :ok ->
+          definition
+          |> answer(input, request, mode, opts)
+          |> record(definition, request, opts)
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end
   end
+
+  # A stub stands in for a runtime, and a runtime records. With capture on, a
+  # stubbed run writes the same events a real one would — a trace started, the
+  # request paired with what came back, and a final state — so a test can assert
+  # on a composition's traces without a provider, a framework, or a bill.
+  #
+  # Nothing here is a fake of a *trace*: `Atelier.Traces.Capture` is the real
+  # one, and the events go through `Atelier.Traces.Payload`'s shapes exactly as
+  # an adapter's would.
+  defp record({:ok, execution}, definition, request, opts) do
+    if Atelier.Observability.capture?(opts) do
+      trace_id = Ecto.UUID.generate()
+      answer = execution.final_message || %{}
+
+      meta =
+        opts
+        |> Keyword.take([:agent_id, :kind | Atelier.Correlation.names()])
+        |> Map.new()
+        |> Map.merge(%{
+          trace_id: trace_id,
+          agent_key: definition.agent_key,
+          agent_id: Keyword.get(opts, :agent_id) || "stub",
+          kind: to_string(Keyword.get(opts, :kind, "stub")),
+          composition_run_id: Keyword.get(opts, :composition_run_id),
+          node_run_id: Keyword.get(opts, :node_run_id),
+          iteration: Keyword.get(opts, :iteration),
+          node_label: Keyword.get(opts, :node_label)
+        })
+
+      messages = request["messages"] || []
+
+      Capture.emit(trace_id, "trace_started", %{
+        "trace" => Capture.trace_meta(meta),
+        "state" => %{"messages" => messages}
+      })
+
+      Capture.emit(trace_id, "llm_interaction", %{"request" => request, "response" => answer})
+
+      Capture.emit(trace_id, "state_after", %{
+        "messages" => messages ++ [Map.put(answer, "role", "assistant")],
+        "final?" => true
+      })
+    end
+
+    {:ok, execution}
+  end
+
+  defp record(other, _definition, _request, _opts), do: other
 
   # `content:` is a string, or a function of the definition and the input — so
   # a chain's steps can each answer differently, and a stubbed step can say

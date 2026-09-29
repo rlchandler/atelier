@@ -12,8 +12,13 @@ defmodule Atelier.Patterns do
   """
 
   alias Atelier.Patterns.Chain
+  alias Atelier.Patterns.Graph
+  alias Atelier.Patterns.ParallelJudge
+  alias Atelier.Patterns.Router
 
-  @shipped [Chain]
+  # Ordered as a person meets them: the shape most compositions are, then the
+  # two that name a decision, then the one that allows anything.
+  @shipped [Chain, Router, ParallelJudge, Graph]
 
   @doc "Every known pattern module."
   @spec all() :: [module()]

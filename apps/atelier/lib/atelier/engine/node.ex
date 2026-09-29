@@ -92,17 +92,26 @@ defmodule Atelier.Engine.Node do
   # answered — a run that completed, looked fine, and had no hand-off in it.
   defp messages(node, inputs) do
     case Map.drop(inputs, ["messages"]) do
-      upstream when upstream == %{} -> own_messages(inputs)
+      upstream when upstream == %{} -> own_messages(node, inputs)
       _upstream -> [%{"role" => "user", "content" => rendered(node, inputs)}]
     end
   end
 
-  defp own_messages(inputs) do
+  # The run's own messages, plus this node's instruction if it has one. The
+  # instruction used to be dropped here: `rendered/2` appends it, and an entry
+  # node never reaches `rendered/2` — so the one place a per-node prompt matters
+  # most, a router's classifier, was the one place it did nothing.
+  defp own_messages(node, inputs) do
     case Map.get(inputs, "messages") do
-      messages when is_list(messages) and messages != [] -> messages
-      _ -> [%{"role" => "user", "content" => rendered(%{}, inputs)}]
+      messages when is_list(messages) and messages != [] -> messages ++ instruction(node)
+      _ -> [%{"role" => "user", "content" => rendered(node, inputs)}]
     end
   end
+
+  defp instruction(%{"prompt" => prompt}) when is_binary(prompt) and prompt != "",
+    do: [%{"role" => "user", "content" => prompt}]
+
+  defp instruction(_node), do: []
 
   defp rendered(node, inputs) do
     body =
