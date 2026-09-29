@@ -169,7 +169,9 @@ defmodule Atelier.ChangeRequests do
   end
 
   defp do_open(owner, record, actor, attrs) do
-    result =
+    # One transaction: a request with no "opened" event has no author and no
+    # timestamp in its own history, and the history is what the audit reads.
+    repo().transaction(fn ->
       %ChangeRequest{}
       |> ChangeRequest.changeset(
         Map.merge(owner, %{
@@ -184,11 +186,15 @@ defmodule Atelier.ChangeRequests do
         })
       )
       |> repo().insert()
+      |> case do
+        {:ok, change_request} ->
+          record(change_request, actor, "opened", nil)
+          change_request
 
-    with {:ok, change_request} <- result do
-      record(change_request, actor, "opened", nil)
-      {:ok, change_request}
-    end
+        {:error, reason} ->
+          repo().rollback(reason)
+      end
+    end)
   end
 
   @doc """
@@ -228,8 +234,19 @@ defmodule Atelier.ChangeRequests do
 
   defp do_approve(change_request, actor, comment) do
     hash = candidate_hash(change_request)
-    record(change_request, actor, "approve", comment, hash)
-    transition(change_request, "approved")
+
+    # One transaction: the event carries the hash the approval applies to, and
+    # `approvals/1` reads the events rather than the status. A status without its
+    # event is a request that reads approved and is not, and the publish gate
+    # would refuse it with no way to see why.
+    repo().transaction(fn ->
+      record(change_request, actor, "approve", comment, hash)
+
+      case transition(change_request, "approved") do
+        {:ok, change_request} -> change_request
+        {:error, reason} -> repo().rollback(reason)
+      end
+    end)
   end
 
   @doc """

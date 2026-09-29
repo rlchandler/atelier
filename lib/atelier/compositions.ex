@@ -297,8 +297,17 @@ defmodule Atelier.Compositions do
 
       true ->
         id = composition.draft_version_id
-        repo().delete_all(from(v in CompositionVersion, where: v.id == ^id))
-        save(composition, %{draft_version_id: nil})
+
+        # One transaction: a deleted version with the pointer still naming it is
+        # a composition no screen can load.
+        repo().transaction(fn ->
+          repo().delete_all(from(v in CompositionVersion, where: v.id == ^id))
+
+          case save(composition, %{draft_version_id: nil}) do
+            {:ok, composition} -> composition
+            {:error, reason} -> repo().rollback(reason)
+          end
+        end)
     end
   end
 

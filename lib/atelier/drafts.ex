@@ -171,11 +171,20 @@ defmodule Atelier.Drafts do
         {:ok, agent}
 
       draft ->
-        repo().delete!(draft)
+        # One transaction, because the two halves are one fact. Deleting the row
+        # and then failing to clear the pointer leaves the agent naming a version
+        # that is gone, and every screen that loads the draft breaks on it.
+        repo().transaction(fn ->
+          repo().delete!(draft)
 
-        agent
-        |> Agent.changeset(%{draft_version_id: nil, draft_held_by: nil, draft_held_at: nil})
-        |> repo().update()
+          agent
+          |> Agent.changeset(%{draft_version_id: nil, draft_held_by: nil, draft_held_at: nil})
+          |> repo().update()
+          |> case do
+            {:ok, agent} -> agent
+            {:error, reason} -> repo().rollback(reason)
+          end
+        end)
     end
   end
 

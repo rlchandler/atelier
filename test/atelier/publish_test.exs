@@ -450,6 +450,28 @@ defmodule Atelier.PublishTest do
 
       assert {:error, {:not_published, "draft"}} = Atelier.rollback(agent, never, @author)
     end
+
+    test "a publish that fails part way through leaves no version marked published",
+         %{agent: agent, cr: cr} do
+      # A publish is five writes: the candidate becomes published, an activation
+      # is recorded, the agent points at it, the act is audited, the request is
+      # closed. They used to be five statements, so a failure after the first
+      # left a version marked `published` that nothing routed to and no
+      # activation stood behind — a state no screen expects and no rollback
+      # undoes.
+      #
+      # An out-of-range percentage fails the activation, which is the second
+      # write, with the first already applied.
+      {:ok, cr} = Atelier.approve(cr, @reviewer)
+      candidate_id = cr.candidate_version_id
+      live_before = Atelier.agent(agent.key).active_version_id
+
+      assert_raise MatchError, fn -> Atelier.publish(cr, @author, percentage: 150) end
+
+      assert Atelier.TestRepo.get(Atelier.Schema.Version, candidate_id).status == "draft"
+      assert Atelier.agent(agent.key).active_version_id == live_before
+      assert Atelier.change_request(cr.id).status == "approved"
+    end
   end
 
   describe "blast radius" do

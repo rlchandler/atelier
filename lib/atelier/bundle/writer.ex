@@ -51,12 +51,19 @@ defmodule Atelier.Bundle.Writer do
   @spec write(module(), map(), keyword()) :: {:ok, result()} | {:error, term()}
   def write(repo, bundle, opts \\ []) do
     with {:ok, bundle} <- Bundle.decode(bundle) do
-      result =
+      # One transaction over every section. An import is one act from the
+      # caller's side — `mix atelier.import`, a transfer landing, a migration
+      # seeding — and a bundle that wrote its agents and then failed on its test
+      # cases leaves a database no retry can reconcile, because the retry finds
+      # the agents already there and skips them.
+      #
+      # A migration is already in a transaction; Postgres makes this a savepoint
+      # inside it, which is what we want either way.
+      repo.transaction(fn ->
         Enum.reduce(Bundle.present_sections(bundle), empty(), fn section, acc ->
           merge(acc, write_section(repo, section, Bundle.section(bundle, section), opts))
         end)
-
-      {:ok, result}
+      end)
     end
   end
 

@@ -99,10 +99,16 @@ defmodule Atelier.Publish do
       true ->
         Logger.warning("[atelier] rollback of #{agent.key} to v#{version.version} by #{actor.id}")
 
-        activate_and_invalidate(agent, version, actor,
-          reason: Keyword.get(opts, :reason, "rollback"),
-          percentage: Keyword.get(opts, :percentage, 100)
-        )
+        transaction(fn ->
+          agent
+          |> activate(version, actor,
+            reason: Keyword.get(opts, :reason, "rollback"),
+            percentage: Keyword.get(opts, :percentage, 100)
+          )
+          |> commit_or_rollback()
+          |> then(&{&1, [agent.key]})
+        end)
+        |> invalidate_after()
     end
   end
 
@@ -115,34 +121,37 @@ defmodule Atelier.Publish do
     with %Composition{} = composition <- ChangeRequests.composition(change_request),
          %CompositionVersion{} = candidate <-
            repo().get(CompositionVersion, change_request.candidate_version_id) do
-      published =
-        candidate
-        |> CompositionVersion.changeset(%{
+      published_keys = fn published ->
+        published.topology |> Atelier.Compositions.Topology.nodes() |> Enum.map(& &1["agent_key"])
+      end
+
+      transaction(fn ->
+        published =
+          candidate
+          |> CompositionVersion.changeset(%{
+            status: "published",
+            published_at: DateTime.utc_now(),
+            published_by: actor.id
+          })
+          |> repo().update!()
+
+        {:ok, _composition} =
+          composition
+          |> Composition.changeset(%{active_version_id: published.id, draft_version_id: nil})
+          |> repo().update()
+
+        ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
+
+        change_request
+        |> ChangeRequest.changeset(%{
           status: "published",
           published_at: DateTime.utc_now(),
           published_by: actor.id
         })
-        |> repo().update!()
-
-      {:ok, _composition} =
-        composition
-        |> Composition.changeset(%{active_version_id: published.id, draft_version_id: nil})
-        |> repo().update()
-
-      Enum.each(
-        Atelier.Compositions.Topology.nodes(published.topology),
-        &Resolver.invalidate(&1["agent_key"])
-      )
-
-      ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
-
-      change_request
-      |> ChangeRequest.changeset(%{
-        status: "published",
-        published_at: DateTime.utc_now(),
-        published_by: actor.id
-      })
-      |> repo().update()
+        |> commit_or_rollback()
+        |> then(&{&1, published_keys.(published)})
+      end)
+      |> invalidate_after()
     else
       _ -> {:error, :not_found}
     end
@@ -151,39 +160,43 @@ defmodule Atelier.Publish do
   defp do_publish(change_request, actor, opts) do
     with %Agent{} = agent <- ChangeRequests.agent(change_request),
          %Version{} = candidate <- repo().get(Version, change_request.candidate_version_id) do
-      published =
-        candidate
-        |> Version.changeset(%{
+      transaction(fn ->
+        published =
+          candidate
+          |> Version.changeset(%{
+            status: "published",
+            published_at: DateTime.utc_now(),
+            published_by: actor.id,
+            approved_by: approver(change_request)
+          })
+          |> repo().update!()
+
+        {:ok, _agent} =
+          activate(agent, published, actor,
+            reason: "published #{change_request.title}",
+            percentage: Keyword.get(opts, :percentage, 100)
+          )
+
+        ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
+
+        change_request
+        |> ChangeRequest.changeset(%{
           status: "published",
           published_at: DateTime.utc_now(),
-          published_by: actor.id,
-          approved_by: approver(change_request)
+          published_by: actor.id
         })
-        |> repo().update!()
-
-      {:ok, _agent} =
-        activate_and_invalidate(agent, published, actor,
-          reason: "published #{change_request.title}",
-          percentage: Keyword.get(opts, :percentage, 100)
-        )
-
-      ChangeRequests.record(change_request, actor, "publish", nil, published.content_hash)
-
-      change_request
-      |> ChangeRequest.changeset(%{
-        status: "published",
-        published_at: DateTime.utc_now(),
-        published_by: actor.id
-      })
-      |> repo().update()
+        |> commit_or_rollback()
+        |> then(&{&1, [agent.key]})
+      end)
+      |> invalidate_after()
     else
       _ -> {:error, :not_found}
     end
   end
 
-  # Order matters: activate, then invalidate. Invalidating first would race a
-  # node into re-reading the version that is on its way out.
-  defp activate_and_invalidate(agent, version, actor, opts) do
+  # The writes only. Invalidation is the caller's, after the commit — see
+  # `invalidate_after/1`.
+  defp activate(agent, version, actor, opts) do
     {:ok, _activation} =
       Activations.activate(agent.id, version.id,
         percentage: Keyword.get(opts, :percentage, 100),
@@ -191,20 +204,42 @@ defmodule Atelier.Publish do
         reason: Keyword.get(opts, :reason)
       )
 
-    result =
-      agent
-      |> Agent.changeset(%{
-        active_version_id: version.id,
-        draft_version_id: nil,
-        draft_held_by: nil,
-        draft_held_at: nil
-      })
-      |> repo().update()
-
-    Resolver.invalidate(agent.key)
-
-    result
+    agent
+    |> Agent.changeset(%{
+      active_version_id: version.id,
+      draft_version_id: nil,
+      draft_held_by: nil,
+      draft_held_at: nil
+    })
+    |> repo().update()
   end
+
+  # A publish is four or five writes — the version, the activation, the agent's
+  # pointer, the audit event, the request itself — and it used to be four or five
+  # statements. A failure in the middle left a version marked published that
+  # nothing routed to, or a live version whose request still read "approved".
+  # Either is a state no screen expects and no rollback undoes.
+  defp transaction(fun), do: repo().transaction(fun)
+
+  # A changeset result, inside a transaction, as a value or a rollback. Keeps the
+  # `{:error, changeset}` the callers' specs promise rather than raising.
+  defp commit_or_rollback(%Ecto.Changeset{} = changeset),
+    do: changeset |> repo().update() |> commit_or_rollback()
+
+  defp commit_or_rollback({:ok, record}), do: record
+  defp commit_or_rollback({:error, reason}), do: repo().rollback(reason)
+
+  # Cache invalidation is a PubSub broadcast, so it has to happen after the
+  # commit and not at all if there was none: a node that acted on an
+  # invalidation for a publish that rolled back would re-read the same row and
+  # cache it again, which is harmless, but ordering the other way round is not —
+  # it would race a node into re-reading the version on its way out.
+  defp invalidate_after({:ok, {record, keys}}) do
+    Enum.each(keys, &Resolver.invalidate/1)
+    {:ok, record}
+  end
+
+  defp invalidate_after({:error, reason}), do: {:error, reason}
 
   defp approver(change_request) do
     case ChangeRequests.approvals(change_request) do

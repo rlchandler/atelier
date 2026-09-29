@@ -234,17 +234,25 @@ defmodule Atelier.Definitions do
         {:error, :published}
 
       true ->
-        if agent.draft_version_id,
-          do: repo().delete_all(from(v in Version, where: v.id == ^agent.draft_version_id))
+        # One transaction: the draft going with it is part of archiving, not a
+        # separate step that may or may not have happened.
+        repo().transaction(fn ->
+          if agent.draft_version_id,
+            do: repo().delete_all(from(v in Version, where: v.id == ^agent.draft_version_id))
 
-        agent
-        |> Agent.changeset(%{
-          archived_at: DateTime.utc_now(),
-          draft_version_id: nil,
-          draft_held_by: nil,
-          draft_held_at: nil
-        })
-        |> repo().update()
+          agent
+          |> Agent.changeset(%{
+            archived_at: DateTime.utc_now(),
+            draft_version_id: nil,
+            draft_held_by: nil,
+            draft_held_at: nil
+          })
+          |> repo().update()
+          |> case do
+            {:ok, agent} -> agent
+            {:error, reason} -> repo().rollback(reason)
+          end
+        end)
     end
   end
 

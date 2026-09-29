@@ -39,6 +39,43 @@ defmodule Atelier.ImportTest do
       :ok
     end
 
+    test "a bundle that fails part way through writes nothing at all" do
+      # An import is one act from the caller's side, and it was several
+      # statements: a bundle that wrote its agents and then failed left a
+      # database no retry could reconcile, because the retry finds those agents
+      # already there and skips them.
+      #
+      # The second entry's key is longer than the column, so its insert raises
+      # while the first one's has already landed. A duplicate key would not do
+      # it: the writer looks for an existing agent first and skips, which is
+      # what makes a re-import safe.
+      entry = fn key ->
+        %{
+          "definition" => %{
+            "format_version" => 1,
+            "agent_key" => key,
+            "name" => key,
+            "system_prompt" => "hello",
+            "model" => %{"provider" => "grok", "model" => "grok-4.3"}
+          }
+        }
+      end
+
+      too_long = String.duplicate("x", 300)
+
+      bundle =
+        Jason.encode!(%{
+          "kind" => "atelier_bundle",
+          "format_version" => 1,
+          "agents" => [entry.("first_agent"), entry.(too_long)]
+        })
+
+      assert_raise Postgrex.Error, fn -> Atelier.Migration.import_bundle(bundle) end
+
+      assert Atelier.agent("first_agent") == nil
+      assert Atelier.agent(too_long) == nil
+    end
+
     test "the frozen bundle fills it" do
       result = Atelier.Migration.import_bundle(@bundle)
 
