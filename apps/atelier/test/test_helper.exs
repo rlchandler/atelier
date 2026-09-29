@@ -1,16 +1,16 @@
 # The control plane depends on no agent framework, so its suite cannot use the
 # one the umbrella's config names — that adapter is `atelier_sagents`, and it is
-# not a dependency here. `Atelier.TestRuntime` stands in for whatever framework
+# not a dependency here. `Atelier.Test.FrameworkStub` stands in for whatever framework
 # a host would have: it reports the middleware catalog the publish gate needs,
 # says where capture would hook in, and refuses to run anything.
 #
 # Set here rather than in a config file so this package's `mix.exs` can keep
 # pointing at the umbrella's config, which is what a published package needs.
-Application.put_env(:atelier, :runtime, Atelier.TestRuntime)
+Application.put_env(:atelier, :runtime, Atelier.Test.FrameworkStub)
 
 # What a host's supervision tree would hold: the repo, the pubsub, and Atelier
 # itself. No endpoint — the screens are `atelier_web`, and its suite adds one.
-:ok = Atelier.TestTree.start()
+:ok = Atelier.Test.Tree.start()
 
 Ecto.Adapters.SQL.Sandbox.mode(Atelier.TestRepo, :manual)
 

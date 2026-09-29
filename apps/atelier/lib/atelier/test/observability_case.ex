@@ -1,4 +1,4 @@
-defmodule Atelier.ObservabilityCase do
+defmodule Atelier.Test.ObservabilityCase do
   @moduledoc """
   For a test that needs capture on. It defaults off, as it does in a host's
   production, and whatever a test switches on is reset afterwards.
@@ -8,7 +8,7 @@ defmodule Atelier.ObservabilityCase do
 
   using do
     quote do
-      import Atelier.ObservabilityCase
+      import Atelier.Test.ObservabilityCase
     end
   end
 

@@ -11,11 +11,11 @@ defmodule Atelier.Web.ScreensTest do
   """
 
   use Atelier.ConnCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.ObservabilityCase
 
   import Phoenix.LiveViewTest
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @author Atelier.actor("ryan", permissions: [:view, :draft])
 
@@ -691,7 +691,7 @@ defmodule Atelier.Web.ScreensTest do
     test "one tool's page shows what backs it", %{conn: conn} do
       {:ok, _live, html} = live(conn, "/atelier/agents/tools/run_infracost")
 
-      assert html =~ "Atelier.TestTools.RunInfracost"
+      assert html =~ "Atelier.Test.Tools.RunInfracost"
       assert html =~ "Takes"
       assert html =~ "Returns"
     end

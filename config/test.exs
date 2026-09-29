@@ -47,14 +47,14 @@ config :atelier,
     ollama: [module: LangChain.ChatModels.ChatOllamaAI]
   ],
   tools: [
-    Atelier.TestTools.CodeScan,
-    Atelier.TestTools.WriteTerraformFile,
-    Atelier.TestTools.RunInfracost,
-    Atelier.TestTools.RunOpentofu
+    Atelier.Test.Tools.CodeScan,
+    Atelier.Test.Tools.WriteTerraformFile,
+    Atelier.Test.Tools.RunInfracost,
+    Atelier.Test.Tools.RunOpentofu
   ],
   middleware: [
     OnboardingStructured: [
-      module: Atelier.TestMiddleware.OnboardingStructured,
+      module: Atelier.Test.Middleware.OnboardingStructured,
       description: "Reads the model's structured output and records the extracted field.",
       mutates_state: false,
       options: [

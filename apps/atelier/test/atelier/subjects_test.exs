@@ -5,9 +5,9 @@ defmodule Atelier.SubjectsTest do
   partial run that can never stand as publish evidence.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
   alias Atelier.Subject
 
   @author Atelier.actor("ryan", name: "Ryan", permissions: [:view, :draft, :approve, :publish])

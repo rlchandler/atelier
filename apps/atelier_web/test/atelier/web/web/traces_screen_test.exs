@@ -7,11 +7,11 @@ defmodule Atelier.TracesScreenTest do
   """
 
   use Atelier.ConnCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.ObservabilityCase
 
   import Phoenix.LiveViewTest
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   # Where a correlation value leads, in the host the suite pretends to be.
   defmodule Links do

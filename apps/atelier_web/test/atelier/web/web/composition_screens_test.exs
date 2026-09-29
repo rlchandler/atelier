@@ -14,7 +14,7 @@ defmodule Atelier.Web.CompositionScreensTest do
   import Phoenix.LiveViewTest
 
   alias Atelier.Compositions
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :execute])
   @viewer Atelier.actor("sam", permissions: [:view])

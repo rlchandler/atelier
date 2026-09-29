@@ -14,7 +14,7 @@ defmodule Atelier.Web.PatternScreensTest do
 
   alias Atelier.Compositions
   alias Atelier.Compositions.Topology
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :execute, :publish])
 

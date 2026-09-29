@@ -1,4 +1,4 @@
-defmodule Atelier.TestTools.RunOpentofu do
+defmodule Atelier.Test.Tools.RunOpentofu do
   @moduledoc "A stand-in for the `run_opentofu` contract: declares what the contract asks, does nothing."
 
   @behaviour Atelier.Tool

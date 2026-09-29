@@ -5,10 +5,10 @@ defmodule Atelier.CapturedRunsTest do
   reads as a sample of that baseline rather than as a change.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @ryan Atelier.actor("ryan", permissions: [:view, :draft])
 

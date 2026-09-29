@@ -11,7 +11,7 @@ defmodule Atelier.Web.SupportTest do
 
   import Phoenix.LiveViewTest
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()

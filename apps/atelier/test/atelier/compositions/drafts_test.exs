@@ -5,11 +5,11 @@ defmodule Atelier.Compositions.DraftsTest do
   the arrangement.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Compositions
   alias Atelier.Patterns.Chain.Steps
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :execute, :publish])
   @viewer Atelier.actor("sam", permissions: [:view])

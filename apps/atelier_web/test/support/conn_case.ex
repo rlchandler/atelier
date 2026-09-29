@@ -14,12 +14,12 @@ defmodule Atelier.ConnCase do
       import Plug.Conn
       import Phoenix.ConnTest
       import Atelier.ConnCase
-      import Atelier.DataCase, only: [errors_on: 1]
+      import Atelier.Test.DataCase, only: [errors_on: 1]
     end
   end
 
   setup tags do
-    Atelier.DataCase.setup_sandbox(tags)
+    Atelier.Test.DataCase.setup_sandbox(tags)
     Atelier.invalidate_all()
     on_exit(&Atelier.invalidate_all/0)
     {:ok, conn: Phoenix.ConnTest.build_conn()}

@@ -10,14 +10,14 @@ defmodule Atelier.Runs.GraphRecordTest do
   be wrong against.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Schema.Run
   alias Atelier.Schema.Trace
 
   setup do
-    Atelier.Seed.seed()
-    %{agent: Atelier.agent(Atelier.Seed.conversation_key())}
+    Atelier.Test.Seed.seed()
+    %{agent: Atelier.agent(Atelier.Test.Seed.conversation_key())}
   end
 
   # The subject is beside the point here — `composition` arrives in item 2.4.

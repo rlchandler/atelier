@@ -1,4 +1,4 @@
-defmodule Atelier.Seed do
+defmodule Atelier.Test.Seed do
   @moduledoc """
   The agents, tools, middleware contracts, cases and composition the suite runs
   against: a frozen bundle plus one composition, imported the way a host's
@@ -12,14 +12,17 @@ defmodule Atelier.Seed do
 
   alias Atelier.Migration
 
-  @bundle Path.expand("seed/bundle.json", __DIR__)
+  # `priv`, not a path relative to this file: the kit ships, and a shipped
+  # module is read out of the built application rather than out of a checkout.
+  @spec bundle_path() :: String.t()
+  def bundle_path, do: Application.app_dir(:atelier, "priv/seed/bundle.json")
 
   @doc "The agent the conversation tests use."
   def conversation_key, do: "conversation"
 
   @doc "Every agent key the bundle carries."
   def agent_keys do
-    @bundle
+    bundle_path()
     |> File.read!()
     |> Jason.decode!()
     |> Map.fetch!("agents")
@@ -63,9 +66,9 @@ defmodule Atelier.Seed do
   """
   @spec seed() :: :ok
   def seed do
-    Migration.import_bundle(@bundle)
+    Migration.import_bundle(bundle_path())
     seed_composition()
-    Migration.import_bundle(@bundle)
+    Migration.import_bundle(bundle_path())
     Atelier.invalidate_all()
     :ok
   end

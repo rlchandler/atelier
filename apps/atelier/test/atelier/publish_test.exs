@@ -6,7 +6,7 @@ defmodule Atelier.PublishTest do
   on production prompt behaviour. Everything here is that check, put back.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   @author Atelier.actor("ryan",
             name: "Ryan",
@@ -29,10 +29,10 @@ defmodule Atelier.PublishTest do
   end
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     Atelier.Test.install_stub_runtime()
 
-    agent = Atelier.agent(Atelier.Seed.conversation_key())
+    agent = Atelier.agent(Atelier.Test.Seed.conversation_key())
     live = Atelier.published_definition(agent.key)
     {:ok, draft} = Atelier.open_draft(agent, @author)
 
@@ -718,7 +718,7 @@ defmodule Atelier.PublishTest do
       # adds the capture middleware to every agent it builds. Nothing a
       # definition omits can take the trace away, so nothing about it is
       # refused at the gate.
-      agent = Atelier.agent(Atelier.Seed.conversation_key())
+      agent = Atelier.agent(Atelier.Test.Seed.conversation_key())
       live = Atelier.published_definition(agent.key)
 
       cr = propose_with_middleware(agent, live, [%{"name" => "Summarization"}])

@@ -4,10 +4,10 @@ defmodule Atelier.MigrationUpdateTest do
   environment, and the change is a real version with a real changelog.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Migration
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()
@@ -49,10 +49,10 @@ end
 defmodule Atelier.MigrationRepinTest do
   @moduledoc "A migration can republish a composition against its agents' current versions."
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Migration
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()

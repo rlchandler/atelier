@@ -1,4 +1,4 @@
-defmodule Atelier.TestTools.RunInfracost do
+defmodule Atelier.Test.Tools.RunInfracost do
   @moduledoc "A stand-in for the `run_infracost` contract: declares what the contract asks, does nothing."
 
   @behaviour Atelier.Tool

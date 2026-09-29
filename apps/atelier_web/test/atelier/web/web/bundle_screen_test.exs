@@ -14,7 +14,7 @@ defmodule Atelier.Web.BundleScreenTest do
   import Phoenix.LiveViewTest
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 
@@ -31,7 +31,7 @@ defmodule Atelier.Web.BundleScreenTest do
       assert bundle["kind"] == "atelier_bundle"
 
       keys = Enum.map(bundle["agents"], & &1["definition"]["agent_key"])
-      for key <- Atelier.Seed.agent_keys(), do: assert(key in keys)
+      for key <- Atelier.Test.Seed.agent_keys(), do: assert(key in keys)
 
       # That it is well-formed JSON is the least of it. The round-trip below is
       # what says it is the artifact the rest of the system reads.
@@ -53,7 +53,7 @@ defmodule Atelier.Web.BundleScreenTest do
       {:ok, result} = Atelier.import_bundle(taken)
 
       assert result.written != []
-      assert Atelier.published_definition(Atelier.Seed.conversation_key())
+      assert Atelier.published_definition(Atelier.Test.Seed.conversation_key())
 
       gates =
         "infra_build"
@@ -70,12 +70,12 @@ defmodule Atelier.Web.BundleScreenTest do
     test "the agents index offers one per agent", %{conn: conn} do
       {:ok, _live, html} = live(conn, "/atelier/agents")
 
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
       assert html =~ ~s|href="/atelier/agents/#{URI.encode_www_form(key)}/bundle.json"|
     end
 
     test "an agent's bundle is that agent and the contracts it names", %{conn: conn} do
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
 
       conn = get(conn, "/atelier/agents/#{URI.encode_www_form(key)}/bundle.json")
 
@@ -108,7 +108,7 @@ defmodule Atelier.Web.BundleScreenTest do
     end
 
     test "the filename names what is in it, without the key's punctuation", %{conn: conn} do
-      key = Atelier.Seed.onboarding_key("user_base_analysis")
+      key = Atelier.Test.Seed.onboarding_key("user_base_analysis")
 
       conn = get(conn, "/atelier/agents/#{URI.encode_www_form(key)}/bundle.json")
 
@@ -144,7 +144,7 @@ defmodule Atelier.Web.BundleScreenTest do
       html = upload_bundle(live, Atelier.export_bundle())
 
       assert html =~ "Already here, left alone"
-      assert html =~ Atelier.Seed.conversation_key()
+      assert html =~ Atelier.Test.Seed.conversation_key()
     end
 
     test "refuses a bundle from a format this build does not know", %{conn: conn} do
@@ -168,7 +168,7 @@ defmodule Atelier.Web.BundleScreenTest do
     end
 
     test "lands a differing definition as a draft, leaving the live version alone", %{conn: conn} do
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
       live_before = Atelier.published_definition(key)
 
       incoming = Atelier.bundle([%{live_before | system_prompt: "From the backup."}])

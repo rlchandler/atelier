@@ -9,14 +9,14 @@ defmodule Atelier.ResolverTest do
   quietly running something nobody published.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed, as: Definitions
+  alias Atelier.Test.Seed, as: Definitions
 
-  @bundle Path.expand("../support/seed/bundle.json", __DIR__)
+  @bundle Atelier.Test.Seed.bundle_path()
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 

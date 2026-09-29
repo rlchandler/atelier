@@ -5,11 +5,11 @@ defmodule Atelier.AssistantScreenTest do
   """
 
   use Atelier.ConnCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.ObservabilityCase
 
   import Phoenix.LiveViewTest
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   setup do
     Seed.seed()

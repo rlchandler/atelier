@@ -1,7 +1,14 @@
-defmodule Atelier.DataCase do
+defmodule Atelier.Test.DataCase do
   @moduledoc """
   A test against the database, in a sandbox, with the resolver cache cleared
   before and after so one test's publish is not the next test's definition.
+
+  The repo is `config :atelier, repo:` — whichever one this suite configured.
+  It used to be a module named here, which was fine while there was one suite
+  and wrong the moment the packages became separate: each repository's suite
+  stands up its own repo, exactly as a host does.
+
+  Test support. A host's suite may use it; nothing in application code should.
   """
 
   use ExUnit.CaseTemplate
@@ -11,12 +18,12 @@ defmodule Atelier.DataCase do
       import Ecto
       import Ecto.Changeset
       import Ecto.Query
-      import Atelier.DataCase
+      import Atelier.Test.DataCase
     end
   end
 
   setup tags do
-    Atelier.DataCase.setup_sandbox(tags)
+    Atelier.Test.DataCase.setup_sandbox(tags)
     Atelier.invalidate_all()
     on_exit(&Atelier.invalidate_all/0)
     :ok
@@ -24,7 +31,9 @@ defmodule Atelier.DataCase do
 
   @doc "Check out a sandbox connection; shared with other processes unless the test is async."
   def setup_sandbox(tags) do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Atelier.TestRepo, shared: not tags[:async])
+    pid =
+      Ecto.Adapters.SQL.Sandbox.start_owner!(Atelier.Config.repo!(), shared: not tags[:async])
+
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end
 

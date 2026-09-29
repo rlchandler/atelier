@@ -8,7 +8,7 @@ defmodule Atelier.ContextTest do
   cases on both sides.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   import ExUnit.CaptureLog
 

@@ -1,4 +1,4 @@
-defmodule Atelier.TestTools.CodeScan do
+defmodule Atelier.Test.Tools.CodeScan do
   @moduledoc "A stand-in for the `code_scan` contract: declares what the contract asks, does nothing."
 
   @behaviour Atelier.Tool

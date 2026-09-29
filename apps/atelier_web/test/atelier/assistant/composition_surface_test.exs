@@ -8,11 +8,11 @@ defmodule Atelier.Assistant.CompositionSurfaceTest do
   in the draft, and publishing is a change request somebody else approves.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Assistant.Surfaces.Composition, as: Surface
   alias Atelier.Compositions
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @ryan Atelier.actor("ryan", permissions: [:view, :draft])
   @onlooker Atelier.actor("kim", permissions: [:view])

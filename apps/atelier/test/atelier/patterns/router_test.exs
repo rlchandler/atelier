@@ -8,14 +8,14 @@ defmodule Atelier.Patterns.RouterTest do
   the outside and be wrong in the way that matters: the run would never finish.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
   alias Atelier.Compositions
   alias Atelier.Compositions.Topology
   alias Atelier.Engine
   alias Atelier.Patterns.Router
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
   alias Atelier.Tests.Assertion
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :execute, :publish])

@@ -10,14 +10,14 @@ defmodule Atelier.Patterns.ParallelJudgeTest do
   asserting a scheduling accident.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
   alias Atelier.Compositions
   alias Atelier.Compositions.Topology
   alias Atelier.Engine
   alias Atelier.Patterns.ParallelJudge
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
   alias Atelier.Tests.Assertion
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :execute, :publish])

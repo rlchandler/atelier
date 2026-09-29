@@ -1,4 +1,4 @@
-defmodule Atelier.TestTools.WriteTerraformFile do
+defmodule Atelier.Test.Tools.WriteTerraformFile do
   @moduledoc "A stand-in for the `write_terraform_file` contract: declares what the contract asks, does nothing."
 
   @behaviour Atelier.Tool

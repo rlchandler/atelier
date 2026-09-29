@@ -7,9 +7,9 @@ defmodule Atelier.RunsTest do
   not execute tools, and it does not touch application state.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @ryan Atelier.actor("ryan", permissions: [:view, :draft])
   @sam Atelier.actor("sam", permissions: [:view, :draft])

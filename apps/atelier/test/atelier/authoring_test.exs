@@ -4,14 +4,14 @@ defmodule Atelier.AuthoringTest do
   held by its author, and the first publish goes through a change request.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   @author Atelier.actor("ryan", name: "Ryan", permissions: [:view, :draft, :approve, :publish])
   @reviewer Atelier.actor("sam", name: "Sam", permissions: [:view, :draft, :approve, :publish])
   @viewer Atelier.actor("kim", permissions: [:view])
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     # The locked middleware a new draft starts with comes from the catalog.
     Atelier.seed_middleware_contracts()
     Atelier.Test.install_stub_runtime()

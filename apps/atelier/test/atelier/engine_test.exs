@@ -8,12 +8,12 @@ defmodule Atelier.EngineTest do
   node that cannot be run twice.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Compositions
   alias Atelier.Compositions.Topology
   alias Atelier.Engine
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   defmodule Host do
     @behaviour Atelier.Engine.Host

@@ -9,9 +9,9 @@ defmodule Atelier.ImportTest do
   production is running.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
-  @bundle Path.expand("../support/seed/bundle.json", __DIR__)
+  @bundle Atelier.Test.Seed.bundle_path()
 
   @author Atelier.actor("ryan", permissions: [:view, :draft, :approve, :publish])
 
@@ -19,7 +19,7 @@ defmodule Atelier.ImportTest do
   # empty state has to be made on purpose. Removing the rows is exactly what a
   # migration's own `down` does.
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 
@@ -46,7 +46,7 @@ defmodule Atelier.ImportTest do
       assert result.drafted == []
       assert result.replaced == []
 
-      for key <- Atelier.Seed.agent_keys() do
+      for key <- Atelier.Test.Seed.agent_keys() do
         agent = Atelier.agent(key)
         assert agent, "#{key} did not arrive"
         assert agent.active_version_id
@@ -76,7 +76,7 @@ defmodule Atelier.ImportTest do
     test "an agent's cases arrive with it" do
       Atelier.Migration.import_bundle(@bundle)
 
-      key = Atelier.Seed.onboarding_key("user_base_analysis")
+      key = Atelier.Test.Seed.onboarding_key("user_base_analysis")
       assert Atelier.test_cases(Atelier.agent(key).id) != []
     end
 
@@ -89,14 +89,14 @@ defmodule Atelier.ImportTest do
       assert second.written == []
       assert second.skipped != []
       assert length(Atelier.agents()) == before
-      assert length(Atelier.versions(Atelier.Seed.conversation_key())) == 1
+      assert length(Atelier.versions(Atelier.Test.Seed.conversation_key())) == 1
     end
   end
 
   describe "an import that meets something already there" do
     setup do
       # A published edit, the way production would have one.
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
       agent = Atelier.agent(key)
       live = Atelier.published_definition(key)
 

@@ -8,10 +8,10 @@ defmodule Atelier.SnapshotTest do
   it lands, and a one-composition bundle carries a composition that can actually run.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   setup do
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 
@@ -28,7 +28,7 @@ defmodule Atelier.SnapshotTest do
 
   describe "one agent" do
     test "travels alone, with the contracts it names" do
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
 
       decoded = decode(Atelier.export_bundle(agent: key))
 
@@ -52,7 +52,7 @@ defmodule Atelier.SnapshotTest do
       # keys on `Summarization`. Reading the key out by hand matched neither, so
       # every such agent bundled with no middleware at all and could not be
       # published where it landed. This database still has rows in that shape.
-      key = Atelier.Seed.conversation_key()
+      key = Atelier.Test.Seed.conversation_key()
       agent = Atelier.agent(key)
       current = Atelier.published_definition(key)
 
@@ -71,7 +71,7 @@ defmodule Atelier.SnapshotTest do
     end
 
     test "carries its own cases and nobody else's" do
-      key = Atelier.Seed.onboarding_key("user_base_analysis")
+      key = Atelier.Test.Seed.onboarding_key("user_base_analysis")
 
       decoded = decode(Atelier.export_bundle(agent: key))
 
@@ -88,7 +88,7 @@ defmodule Atelier.SnapshotTest do
     end
 
     test "several at once" do
-      keys = [Atelier.Seed.conversation_key(), "dashboard_chat"]
+      keys = [Atelier.Test.Seed.conversation_key(), "dashboard_chat"]
 
       assert Enum.sort(agent_keys(decode(Atelier.export_bundle(agent: keys)))) == Enum.sort(keys)
     end

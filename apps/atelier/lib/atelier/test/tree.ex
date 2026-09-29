@@ -1,6 +1,10 @@
-defmodule Atelier.TestTree do
+defmodule Atelier.Test.Tree do
   @moduledoc """
   Stand up what a host's supervision tree would, once per BEAM.
+
+  The repo and the pubsub come from config, because each repository's suite
+  configures its own — the packages are separate now, and one of them naming
+  another's test repo is the coupling this whole split exists to remove.
 
   Every package's suite needs the repo, the pubsub and Atelier itself, and
   `mix test` at the umbrella root runs all four suites in **one** node — so the
@@ -14,7 +18,8 @@ defmodule Atelier.TestTree do
 
   @spec start(list()) :: :ok
   def start(extra \\ []) do
-    children = [Atelier.TestRepo, {Phoenix.PubSub, name: Atelier.TestPubSub}, Atelier] ++ extra
+    children =
+      [Atelier.Config.repo!(), {Phoenix.PubSub, name: Atelier.Config.pubsub!()}, Atelier] ++ extra
 
     case Supervisor.start_link(children, strategy: :one_for_one, name: __MODULE__) do
       {:ok, _pid} ->

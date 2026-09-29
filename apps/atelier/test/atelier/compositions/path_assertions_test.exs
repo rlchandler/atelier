@@ -8,11 +8,11 @@ defmodule Atelier.Compositions.PathAssertionsTest do
   makes it.
   """
 
-  use Atelier.DataCase, async: false
+  use Atelier.Test.DataCase, async: false
 
   alias Atelier.Compositions
   alias Atelier.Engine
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
   alias Atelier.Tests.Assertion
 
   @actor Atelier.actor("ryan", permissions: [:view, :draft, :execute])

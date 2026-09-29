@@ -80,7 +80,7 @@ defmodule Atelier.MixProject do
     [
       licenses: ["Apache-2.0"],
       links: %{"GitHub" => "https://github.com/example/atelier"},
-      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md)
+      files: ~w(lib priv mix.exs README.md LICENSE CHANGELOG.md)
     ]
   end
 end

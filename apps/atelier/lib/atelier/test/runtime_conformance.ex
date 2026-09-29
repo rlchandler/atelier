@@ -51,8 +51,8 @@ defmodule Atelier.Test.RuntimeConformance do
     model = Keyword.fetch!(opts, :model)
 
     quote do
-      use Atelier.DataCase, async: false
-      use Atelier.ObservabilityCase
+      use Atelier.Test.DataCase, async: false
+      use Atelier.Test.ObservabilityCase
 
       alias Atelier.Definition
       alias Atelier.Traces.Payload
@@ -61,7 +61,7 @@ defmodule Atelier.Test.RuntimeConformance do
       @model unquote(model)
 
       setup do
-        Atelier.Seed.seed()
+        Atelier.Test.Seed.seed()
         previous = Application.get_env(:atelier, :runtime)
         Application.put_env(:atelier, :runtime, @runtime)
         on_exit(fn -> Application.put_env(:atelier, :runtime, previous) end)
@@ -103,7 +103,7 @@ defmodule Atelier.Test.RuntimeConformance do
 
           {:ok, run} =
             Atelier.run(
-              Atelier.Subject.agent(Atelier.agent(Atelier.Seed.conversation_key())),
+              Atelier.Subject.agent(Atelier.agent(Atelier.Test.Seed.conversation_key())),
               conformance_definition(),
               conformance_input(),
               mode: :replay,

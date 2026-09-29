@@ -4,8 +4,8 @@ defmodule Atelier.TracesStoreTest do
   the delegation tree, export, retention, and the Collector's write path.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
   alias Atelier.Test, as: T
 

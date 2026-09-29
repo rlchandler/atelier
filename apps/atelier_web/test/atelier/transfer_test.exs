@@ -24,7 +24,7 @@ defmodule Atelier.TransferTest do
     Application.put_env(:atelier, :transfer_key, @key)
     Application.put_env(:atelier, :environment_label, "test-env")
 
-    Atelier.Seed.seed()
+    Atelier.Test.Seed.seed()
     :ok
   end
 

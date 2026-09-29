@@ -1,4 +1,4 @@
-defmodule Atelier.TestRuntime do
+defmodule Atelier.Test.FrameworkStub do
   @moduledoc """
   The framework this package's suite pretends its host has.
 
@@ -47,7 +47,7 @@ defmodule Atelier.TestRuntime do
 
   @impl Atelier.Runtime
   def run(_definition, _input, _opts) do
-    raise "Atelier.TestRuntime cannot run anything — install the stub runtime " <>
+    raise "Atelier.Test.FrameworkStub cannot run anything — install the stub runtime " <>
             "(Atelier.Test.install_stub_runtime/1) or move the test to atelier_sagents"
   end
 end

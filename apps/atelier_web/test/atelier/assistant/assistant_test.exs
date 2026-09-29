@@ -5,10 +5,10 @@ defmodule Atelier.AssistantTest do
   edit is refused; a trace is captured under the assistant's key.
   """
 
-  use Atelier.DataCase, async: false
-  use Atelier.ObservabilityCase
+  use Atelier.Test.DataCase, async: false
+  use Atelier.Test.ObservabilityCase
 
-  alias Atelier.Seed
+  alias Atelier.Test.Seed
 
   @surfaces Atelier.assistant_surfaces()
 

@@ -1,4 +1,4 @@
-defmodule Atelier.TestMiddleware.OnboardingStructured do
+defmodule Atelier.Test.Middleware.OnboardingStructured do
   @moduledoc """
   A stand-in for a host's `OnboardingStructured` middleware: takes the options
   the contract declares and touches nothing. What the suite checks is that a

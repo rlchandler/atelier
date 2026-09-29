@@ -6,7 +6,7 @@ Application.put_env(:atelier, :runtime, Atelier.Runtime.Sagents)
 
 # The builder's suite adds the endpoint its screens are served from. The repo,
 # the pubsub and the seed are `atelier`'s — the rows a host would have.
-:ok = Atelier.TestTree.start([Atelier.TestEndpoint])
+:ok = Atelier.Test.Tree.start([Atelier.TestEndpoint])
 
 Ecto.Adapters.SQL.Sandbox.mode(Atelier.TestRepo, :manual)
 

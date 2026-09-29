@@ -368,7 +368,7 @@ wearing the control plane's name. Three files split in half, each half naming
 the other, because both halves are real: the control plane guarantees that it
 *asks* the adapter, the adapter guarantees what comes back.
 
-`Atelier.TestRuntime` is the honest consequence: a suite that cannot depend on a
+`Atelier.Test.FrameworkStub` is the honest consequence: a suite that cannot depend on a
 framework cannot configure one, so it configures a stand-in that reports the
 middleware catalog the publish gate needs and refuses to run anything.
 
