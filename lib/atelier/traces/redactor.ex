@@ -19,16 +19,34 @@ defmodule Atelier.Traces.Redactor do
   user messages. Captured production conversations therefore inherit whatever
   retention and privacy obligations customer data carries.
 
+  Key names are matched exactly against a list and by suffix (`_api_key`,
+  `_secret`, `_token`, `_password`, `_credentials`), hyphens normalised to
+  underscores so a header spelling matches a body one. It does not match on
+  `_key` or `_id`, which would redact `idempotency_key` and `client_id` and
+  break the replay the capture exists for.
+
   Internal. The public API is `Atelier`.
   """
 
   @placeholder "__redacted__"
 
   @secret_keys ~w(
-    api_key apikey authorization auth_token access_token refresh_token bearer
-    password passwd secret token private_key session_token
-    aws_secret_access_key aws_access_key_id credentials
+    api_key apikey authorization proxy_authorization auth_token access_token
+    refresh_token bearer password passwd secret token private_key session_token
+    aws_secret_access_key aws_access_key_id credentials cookie set_cookie
   )
+
+  # Exact names are not enough, and the four that got through say why: a request
+  # header is `x-api-key`, an OAuth body carries `client_secret`, a session
+  # carries `cookie`, and a provider config carries `openai_api_key`. Every one
+  # of those is the same kind of secret under a name the list happened not to
+  # hold, so the list is the wrong shape — a suffix is what these share.
+  #
+  # Deliberately not `_key`: `idempotency_key`, `partition_key` and `cache_key`
+  # are not secrets, and redacting them would break replay, which is the thing
+  # capture exists for. Nor `_id`: `client_id` travels beside `client_secret`
+  # precisely because it is not one.
+  @secret_suffixes ~w(_api_key _apikey _secret _token _password _credentials)
 
   @doc "Recursively redact secret-keyed values in `term`. A no-op when the switch is off."
   @spec redact(term()) :: term()
@@ -60,8 +78,11 @@ defmodule Atelier.Traces.Redactor do
   defp secret_key?(key) when is_atom(key), do: secret_key?(Atom.to_string(key))
 
   defp secret_key?(key) when is_binary(key) do
+    # Header names arrive hyphenated (`x-api-key`) and body keys underscored;
+    # one spelling to compare against either.
     normalized = key |> String.downcase() |> String.replace("-", "_")
-    normalized in @secret_keys
+
+    normalized in @secret_keys or String.ends_with?(normalized, @secret_suffixes)
   end
 
   defp secret_key?(_), do: false

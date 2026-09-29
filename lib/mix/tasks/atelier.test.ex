@@ -77,7 +77,7 @@ defmodule Mix.Tasks.Atelier.Test do
   defp refresh(opts) do
     from = opts[:from] || Mix.raise("--refresh needs --from ENVIRONMENT")
     Mix.shell().info("Refreshing definitions from #{from}...")
-    Mix.Task.run("agents.pull", ["--from", from])
+    Mix.Task.run("atelier.pull", ["--from", from])
   end
 
   # One named subject, or every subject that has a case.

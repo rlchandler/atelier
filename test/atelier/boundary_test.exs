@@ -30,6 +30,24 @@ defmodule Atelier.BoundaryTest do
     end
   end
 
+  describe "the one exemption" do
+    # `Atelier.Test.Boundary.kit?/1` decides what the "application code never
+    # calls the testing API" check skips. It used to skip more than the kit, and
+    # `Atelier.Tests.ExUnit` — a deprecated shim for `Atelier.Test.Suite` — sat
+    # in the gap through every run of the check meant to catch it.
+    test "it covers the kit" do
+      assert Atelier.Test.Boundary.kit?("lib/atelier/test.ex")
+      assert Atelier.Test.Boundary.kit?("lib/atelier/test/seed.ex")
+      assert Atelier.Test.Boundary.kit?("lib/atelier/test/tools/code_scan.ex")
+    end
+
+    test "it does not cover the regression-library context" do
+      refute Atelier.Test.Boundary.kit?("lib/atelier/tests.ex")
+      refute Atelier.Test.Boundary.kit?("lib/atelier/tests/runner.ex")
+      refute Atelier.Test.Boundary.kit?("lib/atelier/tests/cassette.ex")
+    end
+  end
+
   describe "the ports" do
     test "every one is a module that really declares callbacks" do
       # The inventory in `Atelier.Ports` is prose until something checks it

@@ -20,6 +20,20 @@ defmodule Atelier.Test.Boundary do
   Test support. A host has no reason to use it.
   """
 
+  @doc """
+  Whether a source path is the testing kit itself.
+
+  The one exemption from "application code never calls the testing API", and a
+  named function rather than an inline filter because it was wrong for a while
+  and nothing could say so. It matched `"/atelier/test"` anywhere in the path,
+  which also exempted `lib/atelier/tests/` — the regression-library context,
+  ordinary application code — so the check had a hole shaped exactly like the
+  thing it exists to catch, and a deprecated shim was sitting in it. Being a
+  function, it can be asserted on directly, which `Atelier.BoundaryTest` does.
+  """
+  @spec kit?(Path.t()) :: boolean()
+  def kit?(path), do: path =~ ~r{/atelier/test(\.ex$|/)}
+
   @doc false
   defmacro __using__(opts) do
     forbidden = Keyword.get(opts, :forbidden, [])
@@ -77,7 +91,7 @@ defmodule Atelier.Test.Boundary do
 
           offenders =
             @sources
-            |> Enum.reject(&String.contains?(&1, "/atelier/test"))
+            |> Enum.reject(&Atelier.Test.Boundary.kit?/1)
             |> Enum.filter(&(File.read!(&1) =~ used))
 
           assert offenders == [],

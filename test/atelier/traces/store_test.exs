@@ -91,6 +91,107 @@ defmodule Atelier.TracesStoreTest do
       assert trace.token_usage == %{"input" => 3, "output" => 4}
       assert Enum.map(Atelier.trace_events(trace_id), & &1.seq) == [0, 1, 2, 3]
     end
+
+    test "a restarted Collector continues a live trace's seq instead of colliding" do
+      # The counters are in memory and `seq` is unique per trace in the database,
+      # so a Collector that restarts mid-trace used to start back at 0, violate
+      # the index, and fail the transaction — taking every other trace's events
+      # in that batch down with it. It asks the database now.
+      alias Atelier.Traces.Capture
+
+      trace_id = Ecto.UUID.generate()
+
+      Capture.emit(trace_id, "trace_started", %{"trace" => %{"agent_id" => "a", "kind" => "chat"}})
+
+      Capture.emit(trace_id, "llm_message", %{"role" => "user", "content" => "one"})
+      T.flush_traces()
+
+      restart_collector!()
+
+      Capture.emit(trace_id, "llm_message", %{"role" => "assistant", "content" => "two"})
+      T.flush_traces()
+
+      assert Enum.map(Atelier.trace_events(trace_id), & &1.seq) == [0, 1, 2]
+    end
+
+    test "seq keeps counting across a flush, so a pending batch is not re-numbered" do
+      alias Atelier.Traces.Capture
+
+      trace_id = Ecto.UUID.generate()
+
+      Capture.emit(trace_id, "trace_started", %{"trace" => %{"agent_id" => "a", "kind" => "chat"}})
+
+      T.flush_traces()
+      Capture.emit(trace_id, "llm_message", %{"role" => "user", "content" => "one"})
+      Capture.emit(trace_id, "llm_message", %{"role" => "assistant", "content" => "two"})
+      T.flush_traces()
+
+      assert Enum.map(Atelier.trace_events(trace_id), & &1.seq) == [0, 1, 2]
+    end
+
+    test "a second trace_started is refused even after the counter is gone" do
+      # The duplicate guard read the in-memory counters, so a restart or an
+      # eviction made it answer "no trace yet" about a trace that had one.
+      alias Atelier.Traces.Capture
+
+      trace_id = Ecto.UUID.generate()
+
+      Capture.emit(trace_id, "trace_started", %{"trace" => %{"agent_id" => "a", "kind" => "chat"}})
+
+      T.flush_traces()
+
+      restart_collector!()
+
+      Capture.emit(trace_id, "trace_started", %{"trace" => %{"agent_id" => "a", "kind" => "chat"}})
+
+      T.flush_traces()
+
+      assert Enum.map(Atelier.trace_events(trace_id), & &1.type) == ["trace_started"]
+    end
+
+    test "one unwritable event costs one event, not the batch it arrived in" do
+      # `write_batch/1` is a single transaction, so a batch used to be all or
+      # nothing: fifty events from forty healthy traces lost to one bad row.
+      alias Atelier.Traces.Collector
+
+      good = Ecto.UUID.generate()
+      other = Ecto.UUID.generate()
+
+      # A type no schema accepts is the cheapest way to make exactly one row
+      # unwritable while its neighbours are fine.
+      Collector.record(%{trace_id: good, type: "llm_message", payload: %{"content" => "a"}})
+      Collector.record(%{trace_id: other, type: "not_a_type", payload: %{}})
+      Collector.record(%{trace_id: other, type: "llm_message", payload: %{"content" => "b"}})
+      T.flush_traces()
+
+      assert Enum.map(Atelier.trace_events(good), & &1.type) == ["llm_message"]
+      assert Enum.map(Atelier.trace_events(other), & &1.type) == ["llm_message"]
+    end
+
+    # Losing the process is the only way to lose the counters, which is the
+    # state a restart leaves behind.
+    defp restart_collector! do
+      pid = Process.whereis(Atelier.Traces.Collector)
+      ref = Process.monitor(pid)
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^pid, :killed}, 1_000
+
+      wait_for_collector()
+    end
+
+    defp wait_for_collector(tries \\ 100) do
+      cond do
+        is_pid(Process.whereis(Atelier.Traces.Collector)) ->
+          :ok
+
+        tries == 0 ->
+          flunk("the Collector did not come back")
+
+        true ->
+          Process.sleep(10)
+          wait_for_collector(tries - 1)
+      end
+    end
   end
 
   describe "export and retention" do

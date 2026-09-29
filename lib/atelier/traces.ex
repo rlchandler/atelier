@@ -228,6 +228,27 @@ defmodule Atelier.Traces do
     end)
   end
 
+  @doc """
+  The next free `seq` for a trace, read from what is already stored.
+
+  The Collector keeps the counter in memory, so this is what it asks after a
+  restart or a cache eviction. Without it a restarted Collector starts a live
+  trace back at `0`, collides with the stored row on
+  `unique_index(:atelier_events, [:trace_id, :seq])`, and takes the whole batch
+  down with it.
+  """
+  @spec next_seq(String.t()) :: non_neg_integer()
+  def next_seq(trace_id) do
+    TraceEvent
+    |> where([e], e.trace_id == ^trace_id)
+    |> select([e], max(e.seq))
+    |> repo().one()
+    |> case do
+      nil -> 0
+      max -> max + 1
+    end
+  end
+
   @doc "Record that the Collector shed `count` events for a trace under load."
   @spec record_drops(String.t(), pos_integer()) :: :ok
   def record_drops(trace_id, count) do

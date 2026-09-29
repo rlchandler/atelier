@@ -190,7 +190,6 @@ This trips up everyone once. Read this table before you grep.
 | `Atelier.Tests.Cassette` | Recorded provider responses, so a suite can run free and deterministically. |
 | `Atelier.Tests.Budget` | What a suite run will cost, and what happens when that is too much. |
 | `Atelier.Tests.Quarantine` | Demotes a case that keeps flapping. |
-| `Atelier.Tests.ExUnit` | **Deprecated.** Use `Atelier.Test.Suite`. |
 | `Atelier.Test` **public** | The host-facing helper kit (33 functions). |
 | `Atelier.Test.Suite` **public** | Macro that runs a bundle's cases as ordinary ExUnit tests. |
 | `Atelier.Test.StubRuntime` | A runtime that records instead of spending. The workhorse of the library's own suite. |
