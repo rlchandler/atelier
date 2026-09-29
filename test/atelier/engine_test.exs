@@ -614,4 +614,75 @@ defmodule Atelier.EngineTest do
                Engine.node_runs(run)
     end
   end
+
+  describe "what the host is told" do
+    # `Atelier.Engine.Host.on_node/4` documented `:started`, `:completed`,
+    # `:failed`, `:gated` and `:repairing`, and the engine called none of them.
+    # Everything a host does around a node — its audit rows, its chat cards, the
+    # working directory it has to create before a node writes into it — hangs off
+    # these, so the one host running a real composition ran silently.
+    test "a node reports started and completed, with its run and its output" do
+      topology = %{
+        "nodes" => [node("n1", "Only", ["topic"], ["a"])],
+        "edges" => []
+      }
+
+      version = composition!("events", topology)
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+
+      assert_receive {:node, :started, "n1", %{run: %{status: "running", iteration: 1}}}
+      assert_receive {:node, :completed, "n1", %{run: %{status: "completed"}, output: output}}
+
+      assert is_binary(output)
+      assert run.execution["state"]["a"] == output
+    end
+
+    test "a node that writes several keys reports the map" do
+      topology = %{
+        "nodes" => [node("n1", "Only", ["topic"], ["a", "b"])],
+        "edges" => []
+      }
+
+      version = composition!("events_many", topology)
+      {:ok, _run} = Engine.run(version, %{"topic" => "otters"})
+
+      assert_receive {:node, :completed, "n1", %{output: output}}
+      assert is_map(output)
+    end
+
+    test "a failure reports the node run and the reason" do
+      topology = %{
+        "nodes" => [node("n1", "Only", ["topic"], ["a"], %{"verify" => "validates"})],
+        "edges" => []
+      }
+
+      version = composition!("events_fail", topology)
+      Process.put(:verify_failures, 1)
+
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+      assert run.status == "error"
+
+      assert_receive {:node, :failed, "n1", %{run: %{status: "error"}, reason: reason}}
+      assert reason =~ "does not validate"
+    end
+
+    test "a gate reports the node it is holding" do
+      topology = %{
+        "nodes" => [
+          node("n1", "First", ["topic"], ["a"]),
+          node("n2", "Held", ["a"], ["b"], %{"gate" => "approval"})
+        ],
+        "edges" => [%{"from" => "n1", "to" => "n2"}]
+      }
+
+      version = composition!("events_gate", topology)
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+
+      assert run.status == "gated"
+      assert_receive {:node, :gated, "n2", %{}}
+
+      # And not started, because it did not run.
+      refute_receive {:node, :started, "n2", _payload}
+    end
+  end
 end

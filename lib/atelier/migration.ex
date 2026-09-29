@@ -32,10 +32,19 @@ defmodule Atelier.Migration do
   @initial_version 1
   @current_version 1
 
+  # The twenty-four versions this library shipped before its first release were
+  # squashed into v1. A host that migrated one version per file — which is what
+  # the docs asked for — has two dozen migrations calling `to: 2` through
+  # `to: 24`, and on a fresh database every one of them used to raise, because
+  # there is no v2 to run any more. Those targets are satisfied by v1, so they
+  # are answered rather than refused. A target above this is a host asking for a
+  # schema this build does not have, which is worth an error.
+  @squashed_through 24
+
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
   def up(opts \\ []) do
-    target = Keyword.get(opts, :version, @current_version)
+    target = opts |> Keyword.get(:version, @current_version) |> clamp!()
     applied = migrated_version(opts)
 
     if applied < target do
@@ -48,7 +57,11 @@ defmodule Atelier.Migration do
   @doc "Migrate down to `:version` (defaults to removing everything)."
   @spec down(keyword()) :: :ok
   def down(opts \\ []) do
-    target = Keyword.get(opts, :version, @initial_version - 1)
+    target =
+      opts
+      |> Keyword.get(:version, @initial_version - 1)
+      |> then(&if &1 == 0, do: 0, else: clamp!(&1))
+
     applied = migrated_version(opts)
 
     if applied > target do
@@ -520,6 +533,24 @@ defmodule Atelier.Migration do
     if version >= @initial_version do
       execute("COMMENT ON TABLE #{prefix}.atelier_agent_versions IS '#{version}'", "")
     end
+  end
+
+  # A version the squash folded into v1 is already applied by v1. One that never
+  # existed is a mistake worth naming.
+  defp clamp!(version) when is_integer(version) and version >= @initial_version do
+    cond do
+      version <= @current_version -> version
+      version <= @squashed_through -> @current_version
+      true -> raise ArgumentError, unknown_version(version)
+    end
+  end
+
+  defp clamp!(version), do: raise(ArgumentError, unknown_version(version))
+
+  defp unknown_version(version) do
+    "Atelier has no schema version #{inspect(version)}. This build ships " <>
+      "v#{@current_version}, which is the squash of everything up to " <>
+      "v#{@squashed_through}."
   end
 
   defp module_for(1), do: Atelier.Migrations.V1

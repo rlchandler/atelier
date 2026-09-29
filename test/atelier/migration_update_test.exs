@@ -94,4 +94,29 @@ defmodule Atelier.MigrationRepinTest do
   end
 
   defp nodes_of(version), do: Atelier.Compositions.Topology.nodes(version.topology)
+
+  describe "a version target from before the squash" do
+    # Twenty-four versions became one, and a host that migrated one version per
+    # file — which is what the docs asked for — has two dozen migrations calling
+    # `to: 2` through `to: 24`. On a fresh database every one of them raised
+    # `FunctionClauseError` from `module_for/1`, so the squash made the library
+    # uninstallable for every existing host.
+    test "is answered by the version that folded it in" do
+      assert Atelier.Migration.up(version: 1) == :ok
+      assert Atelier.Migration.up(version: 12) == :ok
+      assert Atelier.Migration.up(version: 24) == :ok
+
+      assert Atelier.migrated_version() == Atelier.current_migration_version()
+    end
+
+    test "a version that never existed says so" do
+      assert_raise ArgumentError, ~r/has no schema version 25/, fn ->
+        Atelier.Migration.up(version: 25)
+      end
+
+      assert_raise ArgumentError, ~r/has no schema version/, fn ->
+        Atelier.Migration.up(version: 0)
+      end
+    end
+  end
 end

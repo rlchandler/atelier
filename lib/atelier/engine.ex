@@ -55,6 +55,7 @@ defmodule Atelier.Engine do
   alias Atelier.Compositions.Condition
   alias Atelier.Compositions.Topology
   alias Atelier.Config
+  alias Atelier.Engine.Host
   alias Atelier.Engine.State
   alias Atelier.Schema.Run
   alias Atelier.Subject
@@ -170,6 +171,8 @@ defmodule Atelier.Engine do
         fail(run, node, nil, Atelier.Errors.sentence(changeset))
 
       {:ok, claim_run} ->
+        Host.on_node(:started, run, node, %{run: claim_run})
+
         case execute(run, node, claim_run, opts) do
           {:ok, produced} -> apply_result(run, node, claim_run, produced)
           {:repair_from, target, reason} -> rewind(run, node, claim_run, target, reason)
@@ -260,9 +263,15 @@ defmodule Atelier.Engine do
           allow_sandbox(owner)
 
           case claim(run, node) do
-            {:ok, claim_run} -> {node, claim_run, execute(run, node, claim_run, opts)}
-            :taken -> {node, nil, :taken}
-            {:error, changeset} -> {node, nil, {:error, Atelier.Errors.sentence(changeset)}}
+            {:ok, claim_run} ->
+              Host.on_node(:started, run, node, %{run: claim_run})
+              {node, claim_run, execute(run, node, claim_run, opts)}
+
+            :taken ->
+              {node, nil, :taken}
+
+            {:error, changeset} ->
+              {node, nil, {:error, Atelier.Errors.sentence(changeset)}}
           end
         end,
         max_concurrency: max,
@@ -444,7 +453,13 @@ defmodule Atelier.Engine do
           |> Map.update("log", [], &(&1 ++ [%{"node" => id, "iteration" => iteration}]))
 
         {:ok, run} = save(run, %{execution: execution})
-        {:ok, _} = save(claim_run, %{status: "completed"})
+        {:ok, claim_run} = save(claim_run, %{status: "completed"})
+
+        Host.on_node(:completed, run, node, %{
+          run: claim_run,
+          output: output_of(node, produced),
+          produced: produced
+        })
 
         # A completion can settle a branch: the node that just ran decided which
         # way the run goes, and the roads not taken are answered now rather than
@@ -532,7 +547,7 @@ defmodule Atelier.Engine do
         if attempt > repair_max(node) do
           fail(rewound, node, nil, reason)
         else
-          Atelier.Engine.Host.on_node(:repairing, rewound, target_node, %{
+          Host.on_node(:repairing, rewound, target_node, %{
             attempt: attempt,
             reason: reason,
             asked_by: node["id"]
@@ -551,7 +566,11 @@ defmodule Atelier.Engine do
   defp repair_max(_node), do: 0
 
   defp fail(run, node, claim_run, reason) do
-    if claim_run, do: save(claim_run, %{status: "error", error: to_string_reason(reason)})
+    claim_run =
+      if claim_run do
+        {:ok, updated} = save(claim_run, %{status: "error", error: to_string_reason(reason)})
+        updated
+      end
 
     {:ok, failed} =
       save(run, %{
@@ -559,7 +578,18 @@ defmodule Atelier.Engine do
         error: "#{node["label"] || node["id"]}: #{to_string_reason(reason)}"
       })
 
+    Host.on_node(:failed, failed, node, %{run: claim_run, reason: reason})
+
     {:failed, failed, node, reason}
+  end
+
+  # What a node produced, as the thing a host would call its output: the value
+  # for a node that writes one key, the whole map for a node that writes several.
+  defp output_of(node, produced) do
+    case List.wrap(node["writes"]) do
+      [key] -> Map.get(produced, key)
+      _ -> produced
+    end
   end
 
   defp finish(run) do
@@ -581,6 +611,7 @@ defmodule Atelier.Engine do
 
     if gated do
       {:ok, run} = save(run, %{status: "gated"})
+      Host.on_node(:gated, run, gated, %{})
       {:gated, run, gated}
     else
       {:ok, run} = save(run, %{status: "completed"})
