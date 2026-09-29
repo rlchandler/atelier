@@ -1,5 +1,7 @@
 /_build/
 /deps/
+/apps/*/_build/
+/apps/*/deps/
 /cover/
 /doc/
 erl_crash.dump
