@@ -63,7 +63,12 @@ defmodule Atelier.Umbrella.MixProject do
   defp docs do
     [
       main: "readme",
-      extras: ["README.md", "docs/compositions.md", "apps/atelier/CHANGELOG.md"],
+      extras: [
+        "README.md",
+        "docs/compositions.md",
+        "docs/trace-format-review.md",
+        "apps/atelier/CHANGELOG.md"
+      ],
       output: if(internal_docs?(), do: "doc/internal", else: "doc"),
       filter_modules: fn module, _metadata ->
         internal_docs?() or

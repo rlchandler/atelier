@@ -5,15 +5,16 @@ what the library *does*; this is the map of where that lives in the source.
 
 ## Where the code is
 
-One repository, four packages, and an umbrella so `mix test` at the root runs
-all four suites:
+One repository, five packages, and an umbrella so `mix test` at the root runs
+every suite:
 
 | Package | Holds | Depends on |
 |---|---|---|
 | `apps/atelier_spec` | What a definition *is*: the values, the patterns, the wire format, the ports. Pure functions. | `jason` |
 | `apps/atelier` | The control plane and the engine: persistence, versioning, review, publish, resolver, runs, suites, traces, bundles, migrations. | `atelier_spec`, `ecto_sql`, `phoenix_pubsub` |
 | `apps/atelier_web` | The builder's screens, and the assistant's surfaces. | `atelier`, `phoenix`, `phoenix_live_view` |
-| `apps/atelier_sagents` | The Sagents runtime adapter. | `atelier`, `sagents`, `langchain` |
+| `apps/atelier_langchain` | The LangChain runtime adapter, and everything LangChain-shaped the Sagents one also needs: models, tools, messages, replay. | `atelier`, `langchain` |
+| `apps/atelier_sagents` | The Sagents runtime adapter: an agent, its middleware, its state. | `atelier`, `atelier_langchain`, `sagents` |
 
 The dependencies only point one way, and the compiler enforces it: `atelier`
 naming a module from `atelier_web` does not build. When the control plane needs
@@ -54,9 +55,10 @@ definition into that path, or to observe what happened after.
 2. `atelier_spec/lib/atelier/definition.ex` — the central value.
 3. `atelier/lib/atelier/resolver.ex` — the read path, with its three-step fallback.
 4. `atelier/lib/atelier/publish.ex` + `change_requests.ex` — the write path and its gate.
-5. `atelier_sagents/lib/atelier/runtime/sagents.ex` — how a definition becomes a running agent.
-6. `atelier_spec/lib/atelier/ports.ex` — every behaviour a host or an adapter writes.
-7. `examples/hello_agent/` — the smallest complete host, ~10 files.
+5. `atelier_langchain/lib/atelier/runtime/lang_chain.ex` — how a definition becomes a running chain.
+6. `atelier_sagents/lib/atelier/runtime/sagents.ex` — the same, for an agent framework on top of it.
+7. `atelier_spec/lib/atelier/ports.ex` — every behaviour a host or an adapter writes.
+8. `examples/hello_agent/` — the smallest complete host, ~10 files.
 
 ---
 

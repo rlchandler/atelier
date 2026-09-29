@@ -215,6 +215,11 @@ host's own production run passes `trusted: true`, which is what tells the
 library this is not a person at a screen and the tools are the ones production
 executes. A fan-out runs concurrently, capped by `max_concurrency`.
 
+Which agent framework actually runs each node is `config :atelier, runtime:` and
+nothing the composition says. The same arrangement runs under any adapter, and
+two shipped ones prove it — see `docs/trace-format-review.md` for how far that
+goes.
+
 ### Driving the loop yourself
 
 Here if you want the loop rather than the callbacks — a composition advanced

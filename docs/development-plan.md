@@ -382,19 +382,62 @@ framework.
 
 ---
 
-## Phase 4 — The LangChain-Elixir adapter (~1 week)
+## Phase 4 — The LangChain-Elixir adapter ✅
 
 Before the pattern library and before any release.
 
-It need not be complete. It needs to run one agent turn, bind tools, and produce
-a trace in the phase 1.2 format. **Done when** the same composition runs end to
-end under both adapters and produces comparable runs and traces.
+**Done when** the same composition runs end to end under both adapters and
+produces comparable runs and traces. It does: `Atelier.AdapterParityTest`, in
+`atelier_sagents` because that is the package with both, runs one two-node
+composition under each and compares the status, the path, what every node was
+handed and answered, the shared state, and the trace events.
 
-Expect this to send you back to phase 1 or 3 for a day or two. That is the phase
-doing its job. Note again the blind spot Spike B exists to cover: because this
-adapter shares LangChain's message structs, a green result here is *not* proof
-the trace format is framework-neutral. The paper check against a
-provider-direct adapter is what gives that confidence.
+`atelier_langchain` is the adapter, and it is more than the phase asked for —
+`run/3` in all three modes, `build/2`, `chat_model/2`, `rebuild_request/1`, and a
+trace in the phase 1.2 format.
+
+**It sent us back to phase 3 for half a day, which is the phase doing its job.**
+Everything LangChain-shaped left the Sagents adapter: models, tools, messages,
+replay. `atelier_sagents` depends on `atelier_langchain` now, which mirrors
+reality — Sagents is a layer on LangChain — and the Sagents adapter went from 915
+lines to 613, all of them about an agent, its middleware and its state.
+
+The single most useful finding: **the "neutral" message format was Sagents'.**
+`serialize_messages/1` called `Sagents.Persistence.StateSerializer`, so the shape
+`Atelier.Traces.Payload` describes was whatever Sagents writes into its own state
+rows. It is `Atelier.Runtime.LangChain.Messages` now, with the same shapes so
+every stored trace still reads.
+
+**Four bugs**, each found by writing the second adapter and none findable
+without it:
+
+  * `:chat_model` was ignored by replay, so a host that resolves models through
+    its own config layers got a different model in a replay than in a run;
+  * a structured tool result read as empty text, and every tool in the seeded
+    catalog answers with a map — so the transcript showed a blank result for all
+    of them;
+  * LangChain's `:while_needs_response` accepts `max_runs:` and never checks it,
+    which is unbounded spend on a model that always calls a tool.
+    `Atelier.Runtime.LangChain.Bounded` puts the framework's own cap step back;
+  * `with_fallbacks:` is opted into by the key's presence, so passing it as nil
+    routed every run through the fallback machinery.
+
+**`Atelier.Test.RuntimeConformance`** is new and was not in the plan: the suite
+every adapter passes, holding the library's half of the contract in one place
+rather than once per adapter. Both shipped adapters run it, and a third writes
+two functions to join. It takes its chat model from the adapter, because a model
+is a framework's struct.
+
+**The Spike B blind spot is covered on paper**, as the plan said it had to be:
+`docs/trace-format-review.md` reads the format against a provider-direct adapter
+— Anthropic and OpenAI over HTTP, no framework. Verdict: neutral, given three
+mappings that are an adapter's own business. It found one real defect —
+`max_tokens` was read by `captured_definition/2` and never written by any
+adapter, so a capture could not rebuild a request for a provider that requires
+one — one ambiguity now written down, and one gap left open on purpose (cache
+token usage has nowhere to go).
+
+826 tests across the five suites, no failures.
 
 ---
 

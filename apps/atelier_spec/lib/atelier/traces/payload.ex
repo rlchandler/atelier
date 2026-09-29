@@ -47,13 +47,32 @@ defmodule Atelier.Traces.Payload do
   that is not text must still be a map with a `"type"` rather than a bare
   framework struct.
 
-  A **tool call** is `%{"call_id" =>, "name" =>, "arguments" =>}`, with
-  `arguments` a map. A **request** is `%{"system" =>, "messages" =>, "tools"
-  =>, "provider" =>, "model" =>}` plus whatever model settings the adapter
-  captured. A **usage** map uses `"input"`, `"output"` and `"total"`.
+  A **tool call** is `%{"call_id" =>, "name" =>, "arguments" =>}`. `arguments`
+  is a map where the adapter has one, and the string it arrived as where it does
+  not — a streaming call carries partial JSON, and storing that is the honest
+  record of what the model had said so far. A reader that needs a map decodes it
+  and tolerates failing to.
+
+  A **request** is `%{"system" =>, "messages" =>, "tools" =>, "provider" =>,
+  "model" =>, "params" =>}`. `params` is what a replay has to send again —
+  `temperature`, `max_tokens`, `json_schema`, `stream` — and an adapter for a
+  provider that *requires* one of those has to record it or give up replay.
+
+  A **usage** map uses `"input"`, `"output"` and `"total"`.
 
   Everything is JSON-encodable, because it is stored as `jsonb` and read back
   by a process that may be running different code than the one that wrote it.
+
+  ## What an adapter is not required to produce
+
+  A state snapshot needs `"messages"` and nothing else. `"todos"` and
+  `"metadata"` appear in the ones the shipped adapters write because their
+  framework has those ideas; nothing downstream reads them out of a trace, and an
+  adapter whose framework has no equivalent leaves them out.
+
+  `docs/trace-format-review.md` is a reading of this format against a
+  provider-direct adapter — one with no agent framework at all — and is where the
+  format's neutrality is argued rather than assumed.
 
   Internal. The public API is `Atelier`.
   """

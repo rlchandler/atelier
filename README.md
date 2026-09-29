@@ -29,7 +29,7 @@ rather than code. From there:
 
 ## Install
 
-Four packages, and you take the ones you use:
+Five packages, and you take the ones you use:
 
 ```elixir
 def deps do
@@ -41,16 +41,23 @@ def deps do
     # The builder's screens, mounted into your own router.
     {:atelier_web, "~> 0.1"},
 
-    # The runtime adapter. One per agent framework; this is the shipped one.
-    {:atelier_sagents, "~> 0.1"}
+    # A runtime adapter. One per agent framework — take the one you run.
+    {:atelier_sagents, "~> 0.1"},
+    {:atelier_langchain, "~> 0.1"}
   ]
 end
 ```
 
 A host that only stores and reviews definitions takes the first. One that runs
-them takes an adapter. One that wants people editing prompts in a browser takes
-the builder. `atelier_spec` is what an adapter depends on and what a definition
-*is*: values, patterns, the wire format, and the ports — no database.
+them takes an adapter: `atelier_sagents` for a [Sagents](https://hex.pm/packages/sagents)
+agent, `atelier_langchain` to run a [LangChain](https://hex.pm/packages/langchain)
+chain directly. One that wants people editing prompts in a browser takes the
+builder. `atelier_spec` is what an adapter depends on and what a definition *is*:
+values, patterns, the wire format, and the ports — no database.
+
+Which adapter you run is `config :atelier, runtime:`, and the library never names
+one. Writing a third is `Atelier.Runtime` plus
+`Atelier.Test.RuntimeConformance`, the suite both shipped adapters pass.
 
 Five steps, and then you are done. Each is one line except the config block.
 
