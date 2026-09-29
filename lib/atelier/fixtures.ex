@@ -13,6 +13,7 @@ defmodule Atelier.Fixtures do
 
   import Ecto.Query
 
+  alias Atelier.Actor
   alias Atelier.Config
   alias Atelier.Schema.Fixture
   alias Atelier.Schema.TestCase
@@ -49,21 +50,30 @@ defmodule Atelier.Fixtures do
   @spec get(String.t()) :: Fixture.t() | nil
   def get(id), do: repo().get(Fixture, id)
 
-  @doc "Create a fixture."
-  @spec create(map()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
-  def create(attrs) do
-    %Fixture{}
-    |> Fixture.changeset(attrs)
-    |> repo().insert()
+  @doc """
+  Create a fixture.
+
+  Authoring, so it needs `:draft` — a fixture is an input a published agent gets
+  tested against, and the person who may only read a prompt may not write one.
+  """
+  @spec create(map(), Actor.t()) ::
+          {:ok, Fixture.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def create(attrs, %Actor{} = actor) do
+    authorized(actor, fn ->
+      %Fixture{}
+      |> Fixture.changeset(attrs)
+      |> repo().insert()
+    end)
   end
 
   @doc "Create a fixture for a subject: the subject's columns are filled in."
-  @spec create(Subject.t(), map()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
-  def create(%Subject{} = subject, attrs) do
+  @spec create(Subject.t(), map(), Actor.t()) ::
+          {:ok, Fixture.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def create(%Subject{} = subject, attrs, %Actor{} = actor) do
     attrs
     |> Map.new(fn {k, v} -> {to_string(k), v} end)
     |> Map.merge(Map.new(Subject.columns(subject), fn {k, v} -> {to_string(k), v} end))
-    |> create()
+    |> create(actor)
   end
 
   @doc """
@@ -76,20 +86,23 @@ defmodule Atelier.Fixtures do
   answer inside it invites comparing a new run against one particular previous
   sample as though that were the truth.
   """
-  @spec from_interaction(map(), keyword()) :: {:ok, Fixture.t()} | {:error, term()}
-  def from_interaction(interaction, opts) when is_map(interaction) do
-    create(%{
-      agent_id: Keyword.get(opts, :agent_id),
-      name: Keyword.fetch!(opts, :name),
-      description: Keyword.get(opts, :description),
-      source: "trace",
-      source_ref: Keyword.get(opts, :source_ref, %{}),
-      input: %{
-        "messages" => Map.get(interaction, "messages") || [],
-        "tools" => Map.get(interaction, "tools") || [],
-        "context" => Keyword.get(opts, :context, %{})
-      }
-    })
+  @spec from_interaction(map(), Actor.t(), keyword()) :: {:ok, Fixture.t()} | {:error, term()}
+  def from_interaction(interaction, %Actor{} = actor, opts) when is_map(interaction) do
+    create(
+      %{
+        agent_id: Keyword.get(opts, :agent_id),
+        name: Keyword.fetch!(opts, :name),
+        description: Keyword.get(opts, :description),
+        source: "trace",
+        source_ref: Keyword.get(opts, :source_ref, %{}),
+        input: %{
+          "messages" => Map.get(interaction, "messages") || [],
+          "tools" => Map.get(interaction, "tools") || [],
+          "context" => Keyword.get(opts, :context, %{})
+        }
+      },
+      actor
+    )
   end
 
   @doc """
@@ -102,10 +115,10 @@ defmodule Atelier.Fixtures do
   nothing the builder has adopted: a fixture is an agent's, and a trace
   without one has nowhere to go.
   """
-  @spec from_trace(map(), map(), keyword()) :: {:ok, Fixture.t()} | {:error, term()}
-  def from_trace(trace, event, opts \\ [])
+  @spec from_trace(map(), map(), Actor.t(), keyword()) :: {:ok, Fixture.t()} | {:error, term()}
+  def from_trace(trace, event, actor, opts \\ [])
 
-  def from_trace(trace, %{type: "llm_interaction"} = event, opts) do
+  def from_trace(trace, %{type: "llm_interaction"} = event, %Actor{} = actor, opts) do
     case trace.agent_key && Atelier.Definitions.get_agent_by_key(trace.agent_key) do
       nil ->
         {:error, :no_agent}
@@ -117,7 +130,7 @@ defmodule Atelier.Fixtures do
 
         repo().transaction(fn ->
           with {:ok, fixture} <-
-                 from_interaction(payload["request"] || %{},
+                 from_interaction(payload["request"] || %{}, actor,
                    agent_id: agent.id,
                    name:
                      Keyword.get(opts, :name) || "trace #{short} · turn #{event.seq} · #{stamp}",
@@ -135,14 +148,17 @@ defmodule Atelier.Fixtures do
     end
   end
 
-  def from_trace(_trace, _event, _opts), do: {:error, :not_an_interaction}
+  def from_trace(_trace, _event, _actor, _opts), do: {:error, :not_an_interaction}
 
   @doc "Update a fixture's name, description, or input."
-  @spec update(Fixture.t(), map()) :: {:ok, Fixture.t()} | {:error, Ecto.Changeset.t()}
-  def update(%Fixture{} = fixture, attrs) do
-    fixture
-    |> Fixture.changeset(attrs)
-    |> repo().update()
+  @spec update(Fixture.t(), map(), Actor.t()) ::
+          {:ok, Fixture.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def update(%Fixture{} = fixture, attrs, %Actor{} = actor) do
+    authorized(actor, fn ->
+      fixture
+      |> Fixture.changeset(attrs)
+      |> repo().update()
+    end)
   end
 
   @doc "The active cases that run against this fixture."
@@ -164,20 +180,40 @@ defmodule Atelier.Fixtures do
   failure a regression library exists to avoid. Pass `retire_cases: reason` to
   retire them first, deliberately.
   """
-  @spec delete(Fixture.t(), keyword()) ::
-          {:ok, Fixture.t()} | {:error, {:in_use, [TestCase.t()]} | Ecto.Changeset.t()}
-  def delete(%Fixture{} = fixture, opts \\ []) do
-    case {dependents(fixture), Keyword.get(opts, :retire_cases)} do
-      {[], _} ->
-        repo().delete(fixture)
+  @spec delete(Fixture.t(), Actor.t(), keyword()) ::
+          {:ok, Fixture.t()}
+          | {:error, :forbidden | {:in_use, [TestCase.t()]} | Ecto.Changeset.t()}
+  def delete(%Fixture{} = fixture, %Actor{} = actor, opts \\ []) do
+    authorized(actor, fn ->
+      case {dependents(fixture), Keyword.get(opts, :retire_cases)} do
+        {[], _} ->
+          repo().delete(fixture)
 
-      {cases, nil} ->
-        {:error, {:in_use, cases}}
+        {cases, nil} ->
+          {:error, {:in_use, cases}}
 
-      {cases, reason} ->
-        Enum.each(cases, fn test_case -> {:ok, _} = Atelier.Tests.retire(test_case, reason) end)
-        repo().delete(fixture)
-    end
+        {cases, reason} ->
+          # One transaction: retiring the cases is what makes the delete legal,
+          # so a delete that failed after them would leave a fixture still there
+          # with its cases retired out from under it.
+          repo().transaction(fn ->
+            Enum.each(cases, fn test_case ->
+              {:ok, _} = Atelier.Tests.retire(test_case, reason, actor)
+            end)
+
+            case repo().delete(fixture) do
+              {:ok, fixture} -> fixture
+              {:error, reason} -> repo().rollback(reason)
+            end
+          end)
+      end
+    end)
+  end
+
+  # Every write here is authoring. `:forbidden` rather than a raise, because a
+  # screen has to be able to say no without crashing the LiveView that asked.
+  defp authorized(%Actor{} = actor, fun) do
+    if Actor.can?(actor, :draft), do: fun.(), else: {:error, :forbidden}
   end
 
   defp repo, do: Config.repo!()

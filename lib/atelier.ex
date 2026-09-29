@@ -517,8 +517,8 @@ defmodule Atelier do
   @doc "What changed between two runs."
   defdelegate compare(left, right), to: Runs
 
-  @doc "Record a human verdict on a run."
-  defdelegate review(run, attrs), to: Runs
+  @doc "Record a human verdict on a run. Authoring: needs `:draft`."
+  defdelegate review(run, attrs, actor), to: Runs
 
   @doc "A run's answer as plain text."
   defdelegate response_text(run), to: Schema.Run
@@ -640,21 +640,21 @@ defmodule Atelier do
   @doc "One fixture by id, or `nil`."
   defdelegate fixture(id), to: Fixtures, as: :get
 
-  @doc "Create a fixture."
-  defdelegate create_fixture(attrs), to: Fixtures, as: :create
+  @doc "Create a fixture. Authoring: needs `:draft`."
+  defdelegate create_fixture(attrs, actor), to: Fixtures, as: :create
 
-  @doc "Create a fixture for a subject."
-  defdelegate create_fixture(subject, attrs), to: Fixtures, as: :create
+  @doc "Create a fixture for a subject. Authoring: needs `:draft`."
+  defdelegate create_fixture(subject, attrs, actor), to: Fixtures, as: :create
 
-  @doc "Update a fixture."
-  defdelegate update_fixture(fixture, attrs), to: Fixtures, as: :update
+  @doc "Update a fixture. Authoring: needs `:draft`."
+  defdelegate update_fixture(fixture, attrs, actor), to: Fixtures, as: :update
 
   @doc """
   A fixture from a captured turn, with what production answered recorded as
   a `baseline` run against it. `{:error, :no_agent}` for a trace from an agent
   this database does not have.
   """
-  defdelegate fixture_from_trace(trace, event, opts \\ []), to: Fixtures, as: :from_trace
+  defdelegate fixture_from_trace(trace, event, actor, opts \\ []), to: Fixtures, as: :from_trace
 
   @doc "Record a captured request and response as a completed run against a fixture."
   defdelegate record_captured_run(agent, fixture, payload, opts \\ []),
@@ -673,10 +673,10 @@ defmodule Atelier do
   Refused with `{:error, {:in_use, cases}}` while active cases depend on it;
   pass `retire_cases: reason` to retire them and delete anyway.
   """
-  defdelegate delete_fixture(fixture, opts \\ []), to: Fixtures, as: :delete
+  defdelegate delete_fixture(fixture, actor, opts \\ []), to: Fixtures, as: :delete
 
-  @doc "Turn something that really happened into a fixture."
-  defdelegate fixture_from_interaction(interaction, opts \\ []),
+  @doc "Turn something that really happened into a fixture. Authoring: needs `:draft`."
+  defdelegate fixture_from_interaction(interaction, actor, opts \\ []),
     to: Fixtures,
     as: :from_interaction
 
@@ -695,20 +695,20 @@ defmodule Atelier do
   @doc "The cases that block a publish when they fail."
   defdelegate blocking_cases(agent_key), to: Tests, as: :blocking
 
-  @doc "Create a test case."
-  defdelegate create_test_case(attrs), to: Tests, as: :create
+  @doc "Create a test case. Authoring: needs `:draft`."
+  defdelegate create_test_case(attrs, actor), to: Tests, as: :create
 
-  @doc "Create a test case for a subject."
-  defdelegate create_test_case(subject, attrs), to: Tests, as: :create
+  @doc "Create a test case for a subject. Authoring: needs `:draft`."
+  defdelegate create_test_case(subject, attrs, actor), to: Tests, as: :create
 
-  @doc "Update a test case."
-  defdelegate update_test_case(test_case, attrs), to: Tests, as: :update
+  @doc "Update a test case. Authoring: needs `:draft`."
+  defdelegate update_test_case(test_case, attrs, actor), to: Tests, as: :update
 
-  @doc "Retire a test case, with a reason."
-  defdelegate retire_test_case(test_case, reason), to: Tests, as: :retire
+  @doc "Retire a test case, with a reason. Authoring: needs `:draft`."
+  defdelegate retire_test_case(test_case, reason, actor), to: Tests, as: :retire
 
-  @doc "Turn a run into a test case."
-  defdelegate promote_run(run, attrs), to: Tests
+  @doc "Turn a run into a test case. Authoring: needs `:draft`."
+  defdelegate promote_run(run, attrs, actor), to: Tests
 
   @doc "The current suite revision for an agent."
   defdelegate suite_revision(agent_key), to: Tests, as: :current_revision
@@ -735,10 +735,10 @@ defmodule Atelier do
   defdelegate explain_budget(over), to: Tests.Budget, as: :explain
 
   @doc "Record a run as a case's cassette, for replay with no provider and no key."
-  defdelegate record_cassette(test_case, run), to: Tests.Cassette, as: :record
+  defdelegate record_cassette(test_case, run, actor), to: Tests.Cassette, as: :record
 
-  @doc "Accept a re-recorded cassette that was held for review."
-  defdelegate approve_cassette(test_case, run), to: Tests.Cassette, as: :approve
+  @doc "Accept a re-recorded cassette that was held for review. Needs `:draft`."
+  defdelegate approve_cassette(test_case, run, actor), to: Tests.Cassette, as: :approve
 
   @doc "Whether a cassette was recorded against a model the case no longer names."
   defdelegate cassette_stale?(test_case, model), to: Tests.Cassette, as: :stale?
@@ -755,11 +755,11 @@ defmodule Atelier do
   @doc "Cases that have been quarantined longer than the grace period."
   defdelegate overdue_quarantine(agent_key), to: Tests.Quarantine, as: :overdue
 
-  @doc "Quarantine a case by hand, with a reason."
-  defdelegate quarantine_test_case(test_case, reason), to: Tests, as: :quarantine
+  @doc "Quarantine a case by hand, with a reason. Authoring: needs `:draft`."
+  defdelegate quarantine_test_case(test_case, reason, actor), to: Tests, as: :quarantine
 
-  @doc "Take a case out of quarantine."
-  defdelegate release_from_quarantine(test_case), to: Tests.Quarantine, as: :release
+  @doc "Take a case out of quarantine. Authoring: needs `:draft`."
+  defdelegate release_from_quarantine(test_case, actor), to: Tests.Quarantine, as: :release
 
   @doc "Evaluate one assertion against a run."
   defdelegate evaluate_assertion(assertion, run), to: Tests.Assertion, as: :evaluate
@@ -887,8 +887,8 @@ defmodule Atelier do
   @doc "Every version of a tool contract."
   defdelegate tool_versions(name), to: Tools, as: :versions
 
-  @doc "Create or amend a tool contract."
-  defdelegate upsert_tool(attrs), to: Tools, as: :upsert
+  @doc "Create or amend a tool contract. Authoring: needs `:draft`."
+  defdelegate upsert_tool(attrs, actor), to: Tools, as: :upsert
 
   @doc "Call a tool for real, through the host's registry."
   defdelegate invoke_tool(name, args, context), to: Tools, as: :invoke

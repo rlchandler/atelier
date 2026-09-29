@@ -25,11 +25,14 @@ defmodule Atelier.RunsTest do
     definition = Atelier.published_definition(agent.key)
 
     {:ok, fixture} =
-      Atelier.create_fixture(%{
-        agent_id: agent.id,
-        name: "asks about deploys",
-        input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
-      })
+      Atelier.create_fixture(
+        %{
+          agent_id: agent.id,
+          name: "asks about deploys",
+          input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
+        },
+        Atelier.Test.author()
+      )
 
     %{agent: agent, definition: definition, fixture: fixture}
   end
@@ -170,20 +173,23 @@ defmodule Atelier.RunsTest do
       definition: definition
     } do
       {:ok, fixture} =
-        Atelier.create_fixture(%{
-          agent_id: agent.id,
-          name: "offers a dangerous tool",
-          input: %{
-            "messages" => [%{"role" => "user", "content" => "apply it"}],
-            "tools" => [
-              %{
-                "name" => "run_opentofu",
-                "description" => "applies infrastructure",
-                "parameters_schema" => %{"type" => "object"}
-              }
-            ]
-          }
-        })
+        Atelier.create_fixture(
+          %{
+            agent_id: agent.id,
+            name: "offers a dangerous tool",
+            input: %{
+              "messages" => [%{"role" => "user", "content" => "apply it"}],
+              "tools" => [
+                %{
+                  "name" => "run_opentofu",
+                  "description" => "applies infrastructure",
+                  "parameters_schema" => %{"type" => "object"}
+                }
+              ]
+            }
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, _run} = Atelier.run(agent.id, definition, fixture)
 
@@ -219,11 +225,14 @@ defmodule Atelier.RunsTest do
       fixture: fixture
     } do
       {:ok, other} =
-        Atelier.create_fixture(%{
-          agent_id: agent.id,
-          name: "asks about rollbacks",
-          input: %{"messages" => [%{"role" => "user", "content" => "how do I roll back?"}]}
-        })
+        Atelier.create_fixture(
+          %{
+            agent_id: agent.id,
+            name: "asks about rollbacks",
+            input: %{"messages" => [%{"role" => "user", "content" => "how do I roll back?"}]}
+          },
+          Atelier.Test.author()
+        )
 
       runs = Atelier.batch(agent.id, definition, [fixture, other])
 
@@ -261,7 +270,11 @@ defmodule Atelier.RunsTest do
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
 
       {:ok, reviewed} =
-        Atelier.review(run, %{rating: 4, notes: "close", response: %{"content" => "x"}})
+        Atelier.review(
+          run,
+          %{rating: 4, notes: "close", response: %{"content" => "x"}},
+          Atelier.Test.author()
+        )
 
       assert reviewed.rating == 4
       assert reviewed.response["content"] == "stub response"
@@ -368,7 +381,7 @@ defmodule Atelier.RunsTest do
       }
 
       {:ok, fixture} =
-        Atelier.fixture_from_interaction(interaction,
+        Atelier.fixture_from_interaction(interaction, Atelier.Test.author(),
           agent_id: agent.id,
           name: "from a real trace",
           source_ref: %{"trace_id" => "abc", "event_id" => "def"}
@@ -382,7 +395,10 @@ defmodule Atelier.RunsTest do
 
     test "a fixture with no messages is refused", %{agent: agent} do
       assert {:error, changeset} =
-               Atelier.create_fixture(%{agent_id: agent.id, name: "empty", input: %{}})
+               Atelier.create_fixture(
+                 %{agent_id: agent.id, name: "empty", input: %{}},
+                 Atelier.Test.author()
+               )
 
       assert "must contain at least one message" in errors_on(changeset).input
     end

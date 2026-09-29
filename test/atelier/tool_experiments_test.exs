@@ -26,28 +26,35 @@ defmodule Atelier.ToolExperimentsTest do
         subject: "tool",
         origin: "ui",
         assertions: [%{"tier" => "tool_schema", "kind" => "accepts", "config" => %{}}]
-      })
+      }),
+      Atelier.Test.author()
     )
   end
 
   describe "authoring a tool case" do
     test "needs a tool, not an agent" do
       assert {:error, changeset} =
-               Atelier.create_test_case(%{
-                 subject: "tool",
-                 name: "orphan",
-                 assertions: [%{"tier" => "tool_schema", "kind" => "accepts"}]
-               })
+               Atelier.create_test_case(
+                 %{
+                   subject: "tool",
+                   name: "orphan",
+                   assertions: [%{"tier" => "tool_schema", "kind" => "accepts"}]
+                 },
+                 Atelier.Test.author()
+               )
 
       assert "is required for a tool case" in errors_on(changeset).tool_name
     end
 
     test "an agent case still needs an agent" do
       assert {:error, changeset} =
-               Atelier.create_test_case(%{
-                 name: "orphan",
-                 assertions: [%{"tier" => "structural", "kind" => "no_error"}]
-               })
+               Atelier.create_test_case(
+                 %{
+                   name: "orphan",
+                   assertions: [%{"tier" => "structural", "kind" => "no_error"}]
+                 },
+                 Atelier.Test.author()
+               )
 
       assert "is required for an agent case" in errors_on(changeset).agent_id
     end
@@ -127,22 +134,28 @@ defmodule Atelier.ToolExperimentsTest do
 
     test "declaring a sandbox is what makes a tool invocable" do
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          input_schema: Atelier.tool("code_scan").input_schema,
-          sandbox_mode: %{"kind" => "read_only"}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            input_schema: Atelier.tool("code_scan").input_schema,
+            sandbox_mode: %{"kind" => "read_only"}
+          },
+          Atelier.Test.author()
+        )
 
       assert Atelier.invocable?(Atelier.tool("code_scan"))
     end
 
     test "a schema-only case never invokes, even for an invocable tool" do
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          input_schema: Atelier.tool("code_scan").input_schema,
-          side_effect_free: true
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            input_schema: Atelier.tool("code_scan").input_schema,
+            side_effect_free: true
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, test_case} =
         tool_case(%{
@@ -161,11 +174,14 @@ defmodule Atelier.ToolExperimentsTest do
 
     test "invalid arguments are not sent to the implementation" do
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          input_schema: Atelier.tool("code_scan").input_schema,
-          side_effect_free: true
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            input_schema: Atelier.tool("code_scan").input_schema,
+            side_effect_free: true
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, test_case} =
         tool_case(%{
@@ -185,11 +201,14 @@ defmodule Atelier.ToolExperimentsTest do
 
     test "a real invocation records its result" do
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          input_schema: Atelier.tool("code_scan").input_schema,
-          side_effect_free: true
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            input_schema: Atelier.tool("code_scan").input_schema,
+            side_effect_free: true
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, test_case} =
         tool_case(%{

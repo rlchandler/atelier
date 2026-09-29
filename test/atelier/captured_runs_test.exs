@@ -27,7 +27,7 @@ defmodule Atelier.CapturedRunsTest do
   end
 
   test "a fixture from a trace carries the turn's input and a baseline run", ctx do
-    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event)
+    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event, Atelier.Test.author())
 
     assert fixture.source == "trace"
     assert fixture.source_ref == %{"trace_id" => ctx.trace.id, "event_id" => ctx.event.id}
@@ -46,13 +46,13 @@ defmodule Atelier.CapturedRunsTest do
     before = length(Atelier.fixtures())
     {trace, event} = captured_interaction(%{trace: %{kind: "mystery", agent_key: nil}})
 
-    assert {:error, :no_agent} = Atelier.fixture_from_trace(trace, event)
+    assert {:error, :no_agent} = Atelier.fixture_from_trace(trace, event, Atelier.Test.author())
     # The imported fixtures are still there; this made none of its own.
     assert length(Atelier.fixtures()) == before
   end
 
   test "an unchanged re-run of the captured request is a sample of the baseline", ctx do
-    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event)
+    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event, Atelier.Test.author())
     [baseline] = Atelier.runs(ctx.agent.id, fixture_id: fixture.id)
 
     {:ok, definition} = Atelier.captured_definition(ctx.agent.key, baseline.request)
@@ -71,7 +71,7 @@ defmodule Atelier.CapturedRunsTest do
   end
 
   test "a run of the draft against the same fixture reads against the baseline", ctx do
-    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event)
+    {:ok, fixture} = Atelier.fixture_from_trace(ctx.trace, ctx.event, Atelier.Test.author())
     [baseline] = Atelier.runs(ctx.agent.id, fixture_id: fixture.id)
 
     live = Atelier.published_definition(ctx.agent.key)

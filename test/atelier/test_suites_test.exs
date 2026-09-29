@@ -18,11 +18,14 @@ defmodule Atelier.TestSuitesTest do
     definition = Atelier.published_definition(agent.key)
 
     {:ok, fixture} =
-      Atelier.create_fixture(%{
-        agent_id: agent.id,
-        name: "asks about deploys",
-        input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
-      })
+      Atelier.create_fixture(
+        %{
+          agent_id: agent.id,
+          name: "asks about deploys",
+          input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
+        },
+        Atelier.Test.author()
+      )
 
     %{agent: agent, definition: definition, fixture: fixture}
   end
@@ -34,31 +37,38 @@ defmodule Atelier.TestSuitesTest do
         name: Keyword.get(opts, :name, "says #{text}"),
         fixture_id: fixture.id,
         assertions: [%{"tier" => "textual", "kind" => "contains", "config" => %{"text" => text}}]
-      })
+      }),
+      Atelier.Test.author()
     )
   end
 
   describe "authoring" do
     test "a case needs at least one assertion", %{agent: agent, fixture: fixture} do
       assert {:error, changeset} =
-               Atelier.create_test_case(%{
-                 agent_id: agent.id,
-                 name: "empty",
-                 fixture_id: fixture.id,
-                 assertions: []
-               })
+               Atelier.create_test_case(
+                 %{
+                   agent_id: agent.id,
+                   name: "empty",
+                   fixture_id: fixture.id,
+                   assertions: []
+                 },
+                 Atelier.Test.author()
+               )
 
       assert "a case needs at least one assertion" in errors_on(changeset).assertions
     end
 
     test "an unevaluatable assertion is rejected at authoring", %{agent: agent, fixture: fixture} do
       assert {:error, changeset} =
-               Atelier.create_test_case(%{
-                 agent_id: agent.id,
-                 name: "nonsense",
-                 fixture_id: fixture.id,
-                 assertions: [%{"tier" => "vibes", "kind" => "good"}]
-               })
+               Atelier.create_test_case(
+                 %{
+                   agent_id: agent.id,
+                   name: "nonsense",
+                   fixture_id: fixture.id,
+                   assertions: [%{"tier" => "vibes", "kind" => "good"}]
+                 },
+                 Atelier.Test.author()
+               )
 
       assert Enum.any?(errors_on(changeset).assertions, &(&1 =~ "unknown_tier"))
     end
@@ -78,10 +88,14 @@ defmodule Atelier.TestSuitesTest do
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
 
       {:ok, test_case} =
-        Atelier.promote_run(run, %{
-          name: "from a run I just did",
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.promote_run(
+          run,
+          %{
+            name: "from a run I just did",
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert test_case.origin == "promoted"
       assert test_case.fixture_id == fixture.id
@@ -149,7 +163,7 @@ defmodule Atelier.TestSuitesTest do
       fixture: fixture
     } do
       {:ok, test_case} = contains_case(agent, fixture, "stub")
-      {:ok, _} = Atelier.update_test_case(test_case, %{fixture_id: nil})
+      {:ok, _} = Atelier.update_test_case(test_case, %{fixture_id: nil}, Atelier.Test.author())
 
       {:ok, test_run} = Atelier.run_suite(agent.id, definition)
 
@@ -174,7 +188,7 @@ defmodule Atelier.TestSuitesTest do
 
     test "retired cases do not run", %{agent: agent, definition: definition, fixture: fixture} do
       {:ok, test_case} = contains_case(agent, fixture, "stub")
-      {:ok, _} = Atelier.retire_test_case(test_case, "superseded")
+      {:ok, _} = Atelier.retire_test_case(test_case, "superseded", Atelier.Test.author())
 
       {:ok, test_run} = Atelier.run_suite(agent.id, definition)
 
@@ -315,10 +329,14 @@ defmodule Atelier.TestSuitesTest do
       {:ok, test_case} = contains_case(agent, fixture, "stub")
 
       {:ok, _} =
-        Atelier.update_test_case(test_case, %{
-          status: "quarantined",
-          quarantined_at: DateTime.utc_now()
-        })
+        Atelier.update_test_case(
+          test_case,
+          %{
+            status: "quarantined",
+            quarantined_at: DateTime.utc_now()
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, test_run} = Atelier.run_suite(agent.id, definition)
 
@@ -329,9 +347,11 @@ defmodule Atelier.TestSuitesTest do
 
     test "a released case blocks again", %{agent: agent, fixture: fixture} do
       {:ok, test_case} = contains_case(agent, fixture, "stub")
-      {:ok, quarantined} = Atelier.update_test_case(test_case, %{status: "quarantined"})
 
-      {:ok, released} = Atelier.release_from_quarantine(quarantined)
+      {:ok, quarantined} =
+        Atelier.update_test_case(test_case, %{status: "quarantined"}, Atelier.Test.author())
+
+      {:ok, released} = Atelier.release_from_quarantine(quarantined, Atelier.Test.author())
 
       assert released.status == "active"
       assert released.quarantine_reason == nil
@@ -363,11 +383,14 @@ defmodule Atelier.TestSuitesTest do
 
     test "a case defaults to stubbed, which runs no tool", %{agent: agent} do
       {:ok, test_case} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "asks nicely",
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "asks nicely",
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert test_case.test_class == "stubbed"
       assert Atelier.case_run_mode(test_case) == :stubbed
@@ -378,12 +401,15 @@ defmodule Atelier.TestSuitesTest do
       # The safe reading of a value nobody recognises is the one that runs
       # nothing.
       {:ok, test_case} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "from the future",
-          test_class: "something_new",
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "from the future",
+            test_class: "something_new",
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert Atelier.case_run_mode(test_case) == :stubbed
     end
@@ -391,12 +417,15 @@ defmodule Atelier.TestSuitesTest do
     test "the two populations are countable separately", %{agent: agent} do
       for {name, class} <- [{"a", "stubbed"}, {"b", "integration"}, {"c", "stubbed"}] do
         {:ok, _} =
-          Atelier.create_test_case(%{
-            agent_id: agent.id,
-            name: name,
-            test_class: class,
-            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-          })
+          Atelier.create_test_case(
+            %{
+              agent_id: agent.id,
+              name: name,
+              test_class: class,
+              assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+            },
+            Atelier.Test.author()
+          )
       end
 
       # "15 passed" hides which of them proved anything.
@@ -409,23 +438,29 @@ defmodule Atelier.TestSuitesTest do
       # publishing depend on something CI cannot do — the gate would either block
       # forever or be quietly bypassed.
       {:ok, _} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "needs real tools",
-          required: true,
-          test_class: "integration",
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "needs real tools",
+            required: true,
+            test_class: "integration",
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert Atelier.blocking_cases(agent.id) == []
 
       {:ok, _} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "needs nothing real",
-          required: true,
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "needs nothing real",
+            required: true,
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert [%{name: "needs nothing real"}] = Atelier.blocking_cases(agent.id)
     end

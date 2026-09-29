@@ -99,11 +99,14 @@ defmodule Atelier.AuthoringTest do
         )
 
       {:ok, fixture} =
-        Atelier.create_fixture(%{
-          agent_id: agent.id,
-          name: "a ticket",
-          input: %{"messages" => [%{"role" => "user", "content" => "My deploy failed."}]}
-        })
+        Atelier.create_fixture(
+          %{
+            agent_id: agent.id,
+            name: "a ticket",
+            input: %{"messages" => [%{"role" => "user", "content" => "My deploy failed."}]}
+          },
+          Atelier.Test.author()
+        )
 
       # Runnable from the first draft.
       {:ok, definition} = Atelier.definition_from_map(draft.definition)

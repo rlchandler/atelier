@@ -59,11 +59,14 @@ defmodule Atelier.ToolCatalogTest do
 
     test "a contract can be authored before its implementation exists" do
       {:ok, contract} =
-        Atelier.upsert_tool(%{
-          name: "not_written_yet",
-          description: "Does a thing nobody has written.",
-          input_schema: %{"type" => "object"}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "not_written_yet",
+            description: "Does a thing nobody has written.",
+            input_schema: %{"type" => "object"}
+          },
+          Atelier.Test.author()
+        )
 
       assert contract.status == "awaiting_implementation"
       assert Atelier.unimplemented_tools(["not_written_yet"]) == ["not_written_yet"]
@@ -73,14 +76,20 @@ defmodule Atelier.ToolCatalogTest do
   describe "contracts" do
     test "are append-only — editing writes a new version" do
       {:ok, first} =
-        Atelier.upsert_tool(%{name: "thing", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "thing", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       {:ok, second} =
-        Atelier.upsert_tool(%{
-          name: "thing",
-          description: "now described",
-          input_schema: %{"type" => "object"}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "thing",
+            description: "now described",
+            input_schema: %{"type" => "object"}
+          },
+          Atelier.Test.author()
+        )
 
       assert first.version == 1
       assert second.version == 2
@@ -90,17 +99,26 @@ defmodule Atelier.ToolCatalogTest do
 
     test "hash their content, so an unchanged edit is visible as unchanged" do
       {:ok, first} =
-        Atelier.upsert_tool(%{name: "thing", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "thing", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       {:ok, second} =
-        Atelier.upsert_tool(%{name: "thing", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "thing", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       assert first.content_hash == second.content_hash
     end
 
     test "reject a name the model could not call" do
       assert {:error, changeset} =
-               Atelier.upsert_tool(%{name: "Not Valid", input_schema: %{"type" => "object"}})
+               Atelier.upsert_tool(
+                 %{name: "Not Valid", input_schema: %{"type" => "object"}},
+                 Atelier.Test.author()
+               )
 
       assert "must be lowercase with underscores, as the model will see it" in errors_on(
                changeset
@@ -109,7 +127,10 @@ defmodule Atelier.ToolCatalogTest do
 
     test "reject a schema that is not a schema" do
       assert {:error, changeset} =
-               Atelier.upsert_tool(%{name: "thing", input_schema: %{"nope" => 1}})
+               Atelier.upsert_tool(
+                 %{name: "thing", input_schema: %{"nope" => 1}},
+                 Atelier.Test.author()
+               )
 
       assert Enum.any?(errors_on(changeset).input_schema, &(&1 =~ "JSON Schema"))
     end
@@ -118,27 +139,36 @@ defmodule Atelier.ToolCatalogTest do
   describe "invocability" do
     test "a read-only tool may be invoked" do
       {:ok, contract} =
-        Atelier.upsert_tool(%{
-          name: "reader",
-          input_schema: %{"type" => "object"},
-          side_effect_free: true
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "reader",
+            input_schema: %{"type" => "object"},
+            side_effect_free: true
+          },
+          Atelier.Test.author()
+        )
 
       assert Atelier.invocable?(contract)
     end
 
     test "a side-effecting tool may be invoked only once it declares a sandbox" do
       {:ok, unsafe} =
-        Atelier.upsert_tool(%{name: "writer", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "writer", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       refute Atelier.invocable?(unsafe)
 
       {:ok, sandboxed} =
-        Atelier.upsert_tool(%{
-          name: "writer",
-          input_schema: %{"type" => "object"},
-          sandbox_mode: %{"kind" => "temp_dir"}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "writer",
+            input_schema: %{"type" => "object"},
+            sandbox_mode: %{"kind" => "temp_dir"}
+          },
+          Atelier.Test.author()
+        )
 
       assert Atelier.invocable?(sandboxed)
     end
@@ -149,11 +179,14 @@ defmodule Atelier.ToolCatalogTest do
       # Fulfilled, not merely implemented: the arguments the code reads and the
       # result it returns both match what is declared here.
       {:ok, _contract} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          inputs: [%{"name" => "path", "type" => "string", "required" => true}],
-          output: %{"type" => "string", "description" => "JSON summary of the repository."}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            inputs: [%{"name" => "path", "type" => "string", "required" => true}],
+            output: %{"type" => "string", "description" => "JSON summary of the repository."}
+          },
+          Atelier.Test.author()
+        )
 
       %{ready: ready} = Atelier.reconcile_tools()
 
@@ -165,11 +198,14 @@ defmodule Atelier.ToolCatalogTest do
       # implementation edited in an editor, on different days, drifting apart
       # while the catalog reports everything as fine.
       {:ok, contract} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          inputs: [%{"name" => "repository", "type" => "string", "required" => true}],
-          output: %{"type" => "string", "description" => "JSON summary."}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            inputs: [%{"name" => "repository", "type" => "string", "required" => true}],
+            output: %{"type" => "string", "description" => "JSON summary."}
+          },
+          Atelier.Test.author()
+        )
 
       assert contract.status == "contract_unfulfilled"
 
@@ -185,7 +221,10 @@ defmodule Atelier.ToolCatalogTest do
       # Two different problems with two different fixes. Collapsing them into
       # "broken tool" would tell the reviewer neither.
       {:ok, _} =
-        Atelier.upsert_tool(%{name: "never_written", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "never_written", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       assert Atelier.unimplemented_tools(["never_written"]) == ["never_written"]
       assert Atelier.unfulfilled_tools(["never_written"]) == []
@@ -204,7 +243,10 @@ defmodule Atelier.ToolCatalogTest do
 
     test "omits a contract nothing implements" do
       {:ok, _} =
-        Atelier.upsert_tool(%{name: "not_written_yet", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "not_written_yet", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       refute "not_written_yet" in Enum.map(Atelier.mcp_tools(), & &1["name"])
     end

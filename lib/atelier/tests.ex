@@ -27,6 +27,7 @@ defmodule Atelier.Tests do
   # points at the query rather than at the collision.
   import Ecto.Query, only: [from: 2, dynamic: 2]
 
+  alias Atelier.Actor
   alias Atelier.Config
   alias Atelier.Schema.Run
   alias Atelier.Schema.TestCase
@@ -110,29 +111,41 @@ defmodule Atelier.Tests do
   @spec get(String.t()) :: TestCase.t() | nil
   def get(id), do: repo().get(TestCase, id)
 
-  @doc "Author a case."
-  @spec create(map()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
-  def create(attrs) do
-    %TestCase{}
-    |> TestCase.changeset(attrs)
-    |> repo().insert()
+  @doc """
+  Author a case.
+
+  Authoring, so it needs `:draft`. A case decides whether a change may publish —
+  `blocking/1` feeds the gate — so writing one is a change to the gate.
+  """
+  @spec create(map(), Actor.t()) ::
+          {:ok, TestCase.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def create(attrs, %Actor{} = actor) do
+    authorized(actor, fn ->
+      %TestCase{}
+      |> TestCase.changeset(attrs)
+      |> repo().insert()
+    end)
   end
 
   @doc "Author a case for a subject: the subject's columns are filled in."
-  @spec create(Subject.t(), map()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
-  def create(%Subject{} = subject, attrs) do
+  @spec create(Subject.t(), map(), Actor.t()) ::
+          {:ok, TestCase.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def create(%Subject{} = subject, attrs, %Actor{} = actor) do
     attrs
     |> stringify()
     |> Map.merge(stringify(Subject.columns(subject)))
-    |> create()
+    |> create(actor)
   end
 
   @doc "Update a case's assertions, sampling, or requirement."
-  @spec update(TestCase.t(), map()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
-  def update(%TestCase{} = test_case, attrs) do
-    test_case
-    |> TestCase.changeset(attrs)
-    |> repo().update()
+  @spec update(TestCase.t(), map(), Actor.t()) ::
+          {:ok, TestCase.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def update(%TestCase{} = test_case, attrs, %Actor{} = actor) do
+    authorized(actor, fn ->
+      test_case
+      |> TestCase.changeset(attrs)
+      |> repo().update()
+    end)
   end
 
   @doc """
@@ -143,8 +156,8 @@ defmodule Atelier.Tests do
   This is the path that makes a library accumulate: cases come out of work
   already happening, not from a separate authoring session nobody schedules.
   """
-  @spec promote_run(Run.t(), map()) :: {:ok, TestCase.t()} | {:error, term()}
-  def promote_run(%Run{} = run, attrs) do
+  @spec promote_run(Run.t(), map(), Actor.t()) :: {:ok, TestCase.t()} | {:error, term()}
+  def promote_run(%Run{} = run, attrs, %Actor{} = actor) do
     subject_columns =
       case Subject.of(run) do
         nil -> %{}
@@ -156,7 +169,7 @@ defmodule Atelier.Tests do
     |> Map.merge(subject_columns)
     |> Map.merge(%{"fixture_id" => run.fixture_id, "origin" => "promoted"})
     |> Map.put_new("test_class", to_string(run.mode || "stubbed"))
-    |> create()
+    |> create(actor)
   end
 
   @doc """
@@ -165,13 +178,18 @@ defmodule Atelier.Tests do
   Recorded rather than deleted. A library nobody can prune becomes a library
   everybody ignores, but a case that vanishes takes the reason it existed with it.
   """
-  @spec retire(TestCase.t(), String.t()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
-  def retire(%TestCase{} = test_case, reason) do
-    update(test_case, %{
-      status: "retired",
-      retired_at: DateTime.utc_now(),
-      retired_reason: reason
-    })
+  @spec retire(TestCase.t(), String.t(), Actor.t()) ::
+          {:ok, TestCase.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def retire(%TestCase{} = test_case, reason, %Actor{} = actor) do
+    update(
+      test_case,
+      %{
+        status: "retired",
+        retired_at: DateTime.utc_now(),
+        retired_reason: reason
+      },
+      actor
+    )
   end
 
   @doc """
@@ -182,13 +200,24 @@ defmodule Atelier.Tests do
   for the person who already knows the case is untrustworthy and does not want
   to wait for it to prove it.
   """
-  @spec quarantine(TestCase.t(), String.t()) :: {:ok, TestCase.t()} | {:error, Ecto.Changeset.t()}
-  def quarantine(%TestCase{} = test_case, reason) do
-    update(test_case, %{
-      status: "quarantined",
-      quarantined_at: DateTime.utc_now(),
-      quarantine_reason: reason
-    })
+  @spec quarantine(TestCase.t(), String.t(), Actor.t()) ::
+          {:ok, TestCase.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def quarantine(%TestCase{} = test_case, reason, %Actor{} = actor) do
+    update(
+      test_case,
+      %{
+        status: "quarantined",
+        quarantined_at: DateTime.utc_now(),
+        quarantine_reason: reason
+      },
+      actor
+    )
+  end
+
+  # Every write here is authoring. `:forbidden` rather than a raise, because a
+  # screen has to be able to say no without crashing the LiveView that asked.
+  defp authorized(%Actor{} = actor, fun) do
+    if Actor.can?(actor, :draft), do: fun.(), else: {:error, :forbidden}
   end
 
   @doc """

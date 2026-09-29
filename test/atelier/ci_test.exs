@@ -19,21 +19,27 @@ defmodule Atelier.CITest do
     definition = Atelier.published_definition(agent.key)
 
     {:ok, fixture} =
-      Atelier.create_fixture(%{
-        agent_id: agent.id,
-        name: "asks about deploys",
-        input: %{"messages" => [%{"role" => "user", "content" => "how?"}]}
-      })
+      Atelier.create_fixture(
+        %{
+          agent_id: agent.id,
+          name: "asks about deploys",
+          input: %{"messages" => [%{"role" => "user", "content" => "how?"}]}
+        },
+        Atelier.Test.author()
+      )
 
     {:ok, test_case} =
-      Atelier.create_test_case(%{
-        agent_id: agent.id,
-        name: "mentions the stub",
-        fixture_id: fixture.id,
-        assertions: [
-          %{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "stub"}}
-        ]
-      })
+      Atelier.create_test_case(
+        %{
+          agent_id: agent.id,
+          name: "mentions the stub",
+          fixture_id: fixture.id,
+          assertions: [
+            %{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "stub"}}
+          ]
+        },
+        Atelier.Test.author()
+      )
 
     %{agent: agent, definition: definition, fixture: fixture, test_case: test_case}
   end
@@ -46,7 +52,7 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
-      {:ok, _} = Atelier.record_cassette(test_case, run)
+      {:ok, _} = Atelier.record_cassette(test_case, run, Atelier.Test.author())
 
       # Make any provider call impossible. Cassette mode must not need one.
       Atelier.Test.install_stub_runtime(runnable: false)
@@ -80,13 +86,17 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, run)
+      {:ok, recorded} = Atelier.record_cassette(test_case, run, Atelier.Test.author())
 
       # Recorded a while ago, under the default weekly cadence.
       {:ok, _} =
-        Atelier.update_test_case(recorded, %{
-          cassette_recorded_at: DateTime.add(DateTime.utc_now(), -30 * 86_400, :second)
-        })
+        Atelier.update_test_case(
+          recorded,
+          %{
+            cassette_recorded_at: DateTime.add(DateTime.utc_now(), -30 * 86_400, :second)
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, test_run} = Atelier.run_suite(agent.id, definition, mode: :cassette)
 
@@ -102,7 +112,7 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, run)
+      {:ok, recorded} = Atelier.record_cassette(test_case, run, Atelier.Test.author())
 
       refute Atelier.cassette_stale?(recorded, definition.model["model"])
       # Cadence is about drift behind a stable model id; a different model is not
@@ -117,13 +127,14 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, first} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, first)
+      {:ok, recorded} = Atelier.record_cassette(test_case, first, Atelier.Test.author())
 
       # The model now says something that fails the assertion.
       Atelier.Test.install_stub_runtime(content: "an entirely different answer")
       {:ok, second} = Atelier.run(agent.id, definition, fixture)
 
-      assert {:review, flagged, shift} = Atelier.record_cassette(recorded, second)
+      assert {:review, flagged, shift} =
+               Atelier.record_cassette(recorded, second, Atelier.Test.author())
 
       assert flagged.cassette_pending_review
       assert shift.detail =~ "pass → fail"
@@ -138,10 +149,12 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, first} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, first)
+      {:ok, recorded} = Atelier.record_cassette(test_case, first, Atelier.Test.author())
       Atelier.Test.install_stub_runtime(content: "different")
       {:ok, second} = Atelier.run(agent.id, definition, fixture)
-      {:review, _flagged, _shift} = Atelier.record_cassette(recorded, second)
+
+      {:review, _flagged, _shift} =
+        Atelier.record_cassette(recorded, second, Atelier.Test.author())
 
       {:ok, test_run} = Atelier.run_suite(agent.id, definition, mode: :cassette)
 
@@ -157,12 +170,12 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, first} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, first)
+      {:ok, recorded} = Atelier.record_cassette(test_case, first, Atelier.Test.author())
       Atelier.Test.install_stub_runtime(content: "different")
       {:ok, second} = Atelier.run(agent.id, definition, fixture)
-      {:review, flagged, _} = Atelier.record_cassette(recorded, second)
+      {:review, flagged, _} = Atelier.record_cassette(recorded, second, Atelier.Test.author())
 
-      {:ok, approved} = Atelier.approve_cassette(flagged, second)
+      {:ok, approved} = Atelier.approve_cassette(flagged, second, Atelier.Test.author())
 
       refute approved.cassette_pending_review
       assert approved.cassette["response"]["content"] == "different"
@@ -175,10 +188,10 @@ defmodule Atelier.CITest do
       fixture: fixture
     } do
       {:ok, first} = Atelier.run(agent.id, definition, fixture)
-      {:ok, recorded} = Atelier.record_cassette(test_case, first)
+      {:ok, recorded} = Atelier.record_cassette(test_case, first, Atelier.Test.author())
       {:ok, second} = Atelier.run(agent.id, definition, fixture)
 
-      assert {:ok, updated} = Atelier.record_cassette(recorded, second)
+      assert {:ok, updated} = Atelier.record_cassette(recorded, second, Atelier.Test.author())
       refute updated.cassette_pending_review
     end
   end
@@ -194,7 +207,7 @@ defmodule Atelier.CITest do
       assert before.paid_cases == 1
 
       {:ok, run} = Atelier.run(agent.id, definition, fixture)
-      {:ok, _} = Atelier.record_cassette(test_case, run)
+      {:ok, _} = Atelier.record_cassette(test_case, run, Atelier.Test.author())
 
       after_recording =
         Atelier.suite_estimate(Atelier.test_cases(agent.id), mode: :cassette)

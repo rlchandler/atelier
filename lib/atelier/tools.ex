@@ -19,6 +19,7 @@ defmodule Atelier.Tools do
 
   import Ecto.Query
 
+  alias Atelier.Actor
   alias Atelier.Config
   alias Atelier.Schema.ToolContract
   alias Atelier.Tools.Fulfilment
@@ -59,9 +60,17 @@ defmodule Atelier.Tools do
   Append-only, like every other version in this library: editing a contract
   writes version N+1 rather than mutating N, because an agent version that
   referenced the old shape is entitled to still mean what it meant.
+
+  Authoring, so it needs `:draft`: a contract is what the publish gate checks a
+  definition's tools against, so writing one changes what may ship.
   """
-  @spec upsert(map()) :: {:ok, ToolContract.t()} | {:error, Ecto.Changeset.t()}
-  def upsert(attrs) do
+  @spec upsert(map(), Actor.t()) ::
+          {:ok, ToolContract.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def upsert(attrs, %Actor{} = actor) do
+    if Actor.can?(actor, :draft), do: do_upsert(attrs), else: {:error, :forbidden}
+  end
+
+  defp do_upsert(attrs) do
     name = attrs[:name] || attrs["name"]
 
     attrs =

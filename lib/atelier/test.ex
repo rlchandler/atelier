@@ -478,27 +478,43 @@ defmodule Atelier.Test do
   A fixture for an agent, with sensible defaults.
 
       fixture("conversation", name: "asks for help", input: %{"message" => "help"})
+
+  The first argument is the agent's **key**, and it is resolved to an id — which
+  it was not, for as long as this helper had no caller: it wrote the key into
+  `agent_id`, so every fixture it made belonged to no agent, and every case built
+  on one reported `not_evaluated` forever.
   """
   @spec fixture(String.t(), keyword()) :: struct()
   def fixture(agent_key, opts \\ []) do
     attrs =
       %{
-        agent_id: agent_key,
+        agent_id: agent_id!(agent_key),
         name: Keyword.get(opts, :name, "test fixture"),
         input: Keyword.get(opts, :input, %{}),
         context: Keyword.get(opts, :context, %{})
       }
       |> Map.merge(Map.new(Keyword.drop(opts, [:name, :input, :context])))
 
-    {:ok, fixture} = Fixtures.create(attrs)
+    {:ok, fixture} = Fixtures.create(attrs, author())
     fixture
   end
 
   @doc "A fixture built from something that really happened."
   @spec fixture_from(map(), keyword()) :: struct()
   def fixture_from(interaction, opts \\ []) do
-    {:ok, fixture} = Fixtures.from_interaction(interaction, opts)
+    {:ok, fixture} = Fixtures.from_interaction(interaction, author(), opts)
     fixture
+  end
+
+  # A key, an id, or an agent. The helpers take keys because that is what a
+  # suite has written down; the columns take ids.
+  defp agent_id!(%{id: id}), do: id
+
+  defp agent_id!(key) when is_binary(key) do
+    case Atelier.Definitions.get_agent_by_key(key) do
+      nil -> key
+      agent -> agent.id
+    end
   end
 
   @doc "Run one test case against a definition and return its result."

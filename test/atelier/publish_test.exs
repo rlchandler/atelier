@@ -151,11 +151,14 @@ defmodule Atelier.PublishTest do
   describe "required tests" do
     setup %{agent: agent} do
       {:ok, fixture} =
-        Atelier.create_fixture(%{
-          agent_id: agent.id,
-          name: "asks something",
-          input: %{"messages" => [%{"role" => "user", "content" => "hi"}]}
-        })
+        Atelier.create_fixture(
+          %{
+            agent_id: agent.id,
+            name: "asks something",
+            input: %{"messages" => [%{"role" => "user", "content" => "hi"}]}
+          },
+          Atelier.Test.author()
+        )
 
       %{fixture: fixture}
     end
@@ -168,15 +171,18 @@ defmodule Atelier.PublishTest do
 
     test "a failing required case blocks the publish", %{agent: agent, cr: cr, fixture: fixture} do
       {:ok, _} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "must mention deploys",
-          fixture_id: fixture.id,
-          required: true,
-          assertions: [
-            %{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "deploys"}}
-          ]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "must mention deploys",
+            fixture_id: fixture.id,
+            required: true,
+            assertions: [
+              %{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "deploys"}}
+            ]
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, cr} = Atelier.approve(cr, @reviewer)
       {:ok, candidate} = Atelier.candidate_definition(cr)
@@ -195,13 +201,16 @@ defmodule Atelier.PublishTest do
       live: live
     } do
       {:ok, _} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "always passes",
-          fixture_id: fixture.id,
-          required: true,
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "always passes",
+            fixture_id: fixture.id,
+            required: true,
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       # A clean run — but of the live definition, not the candidate.
       {:ok, test_run} = Atelier.run_suite(agent.id, live)
@@ -213,13 +222,16 @@ defmodule Atelier.PublishTest do
 
     test "and a green suite for the candidate is", %{agent: agent, cr: cr, fixture: fixture} do
       {:ok, _} =
-        Atelier.create_test_case(%{
-          agent_id: agent.id,
-          name: "always passes",
-          fixture_id: fixture.id,
-          required: true,
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.create_test_case(
+          %{
+            agent_id: agent.id,
+            name: "always passes",
+            fixture_id: fixture.id,
+            required: true,
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       {:ok, cr} = Atelier.approve(cr, @reviewer)
       {:ok, candidate} = Atelier.candidate_definition(cr)
@@ -612,7 +624,10 @@ defmodule Atelier.PublishTest do
       live = Atelier.published_definition(agent.key)
 
       {:ok, _} =
-        Atelier.upsert_tool(%{name: "not_written_yet", input_schema: %{"type" => "object"}})
+        Atelier.upsert_tool(
+          %{name: "not_written_yet", input_schema: %{"type" => "object"}},
+          Atelier.Test.author()
+        )
 
       %{live: live}
     end
@@ -675,11 +690,14 @@ defmodule Atelier.PublishTest do
 
       # `code_scan` is implemented and reads `path`. Say it takes something else.
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          inputs: [%{"name" => "repository", "type" => "string", "required" => true}],
-          output: %{"type" => "string", "description" => "JSON summary."}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            inputs: [%{"name" => "repository", "type" => "string", "required" => true}],
+            output: %{"type" => "string", "description" => "JSON summary."}
+          },
+          Atelier.Test.author()
+        )
 
       %{live: live}
     end
@@ -704,11 +722,14 @@ defmodule Atelier.PublishTest do
     test "fixing the contract unblocks it", %{agent: agent, live: live} do
       # The fix is a contract change, not a deploy: say what the code takes.
       {:ok, _} =
-        Atelier.upsert_tool(%{
-          name: "code_scan",
-          inputs: [%{"name" => "path", "type" => "string", "required" => true}],
-          output: %{"type" => "string", "description" => "JSON summary."}
-        })
+        Atelier.upsert_tool(
+          %{
+            name: "code_scan",
+            inputs: [%{"name" => "path", "type" => "string", "required" => true}],
+            output: %{"type" => "string", "description" => "JSON summary."}
+          },
+          Atelier.Test.author()
+        )
 
       cr = propose_with_tools(agent, live, ["code_scan"])
 

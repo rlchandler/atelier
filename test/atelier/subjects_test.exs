@@ -22,11 +22,14 @@ defmodule Atelier.SubjectsTest do
     definition = Atelier.published_definition(agent.key)
 
     {:ok, fixture} =
-      Atelier.create_fixture(%{
-        agent_id: agent.id,
-        name: "asks about deploys",
-        input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
-      })
+      Atelier.create_fixture(
+        %{
+          agent_id: agent.id,
+          name: "asks about deploys",
+          input: %{"messages" => [%{"role" => "user", "content" => "how do I deploy?"}]}
+        },
+        Atelier.Test.author()
+      )
 
     %{agent: agent, definition: definition, fixture: fixture}
   end
@@ -38,7 +41,8 @@ defmodule Atelier.SubjectsTest do
         name: Keyword.get(opts, :name, "says #{text}"),
         fixture_id: fixture.id,
         assertions: [%{"tier" => "textual", "kind" => "contains", "config" => %{"text" => text}}]
-      })
+      }),
+      Atelier.Test.author()
     )
   end
 
@@ -61,18 +65,26 @@ defmodule Atelier.SubjectsTest do
 
     test "a tool fixture carries arguments rather than messages" do
       assert {:error, changeset} =
-               Atelier.create_fixture(Subject.tool("run_infracost"), %{
-                 name: "no args",
-                 input: %{"messages" => [%{"role" => "user", "content" => "hi"}]}
-               })
+               Atelier.create_fixture(
+                 Subject.tool("run_infracost"),
+                 %{
+                   name: "no args",
+                   input: %{"messages" => [%{"role" => "user", "content" => "hi"}]}
+                 },
+                 Atelier.Test.author()
+               )
 
       assert "must contain the tool's arguments" in errors_on(changeset).input
 
       assert {:ok, fixture} =
-               Atelier.create_fixture(Subject.tool("run_infracost"), %{
-                 name: "a path",
-                 input: %{"arguments" => %{"path" => "/tmp/x"}}
-               })
+               Atelier.create_fixture(
+                 Subject.tool("run_infracost"),
+                 %{
+                   name: "a path",
+                   input: %{"arguments" => %{"path" => "/tmp/x"}}
+                 },
+                 Atelier.Test.author()
+               )
 
       assert fixture.subject == "tool"
       assert fixture.tool_name == "run_infracost"
@@ -82,16 +94,24 @@ defmodule Atelier.SubjectsTest do
 
     test "names are unique per subject, not across them", %{agent: agent, fixture: fixture} do
       assert {:ok, _} =
-               Atelier.create_fixture(Subject.tool("run_infracost"), %{
-                 name: fixture.name,
-                 input: %{"arguments" => %{}}
-               })
+               Atelier.create_fixture(
+                 Subject.tool("run_infracost"),
+                 %{
+                   name: fixture.name,
+                   input: %{"arguments" => %{}}
+                 },
+                 Atelier.Test.author()
+               )
 
       assert {:error, changeset} =
-               Atelier.create_fixture(Subject.agent(agent), %{
-                 name: fixture.name,
-                 input: %{"messages" => [%{"role" => "user", "content" => "again"}]}
-               })
+               Atelier.create_fixture(
+                 Subject.agent(agent),
+                 %{
+                   name: fixture.name,
+                   input: %{"messages" => [%{"role" => "user", "content" => "again"}]}
+                 },
+                 Atelier.Test.author()
+               )
 
       assert errors_on(changeset)[:name] || errors_on(changeset)[:agent_id]
     end
@@ -149,10 +169,14 @@ defmodule Atelier.SubjectsTest do
       {:ok, run} = Atelier.run(agent.id, definition, fixture, mode: :replay)
 
       {:ok, test_case} =
-        Atelier.promote_run(run, %{
-          name: "from a replay",
-          assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
-        })
+        Atelier.promote_run(
+          run,
+          %{
+            name: "from a replay",
+            assertions: [%{"tier" => "structural", "kind" => "no_error", "config" => %{}}]
+          },
+          Atelier.Test.author()
+        )
 
       assert test_case.test_class == "replay"
       assert Atelier.case_run_mode(test_case) == :replay
@@ -241,7 +265,9 @@ defmodule Atelier.SubjectsTest do
     } do
       {:ok, test_case} = contains_case(Subject.agent(agent), fixture, "stub")
 
-      assert {:error, {:in_use, [in_use]}} = Atelier.delete_fixture(fixture)
+      assert {:error, {:in_use, [in_use]}} =
+               Atelier.delete_fixture(fixture, Atelier.Test.author())
+
       assert in_use.id == test_case.id
       assert [dependent] = Atelier.fixture_dependents(fixture)
       assert dependent.id == test_case.id
@@ -253,7 +279,11 @@ defmodule Atelier.SubjectsTest do
     } do
       {:ok, test_case} = contains_case(Subject.agent(agent), fixture, "stub")
 
-      assert {:ok, _} = Atelier.delete_fixture(fixture, retire_cases: "fixture deleted")
+      assert {:ok, _} =
+               Atelier.delete_fixture(fixture, Atelier.Test.author(),
+                 retire_cases: "fixture deleted"
+               )
+
       assert is_nil(Atelier.fixture(fixture.id))
 
       retired = Atelier.test_case(test_case.id)
@@ -263,9 +293,9 @@ defmodule Atelier.SubjectsTest do
 
     test "a fixture with retired cases only deletes freely", %{agent: agent, fixture: fixture} do
       {:ok, test_case} = contains_case(Subject.agent(agent), fixture, "stub")
-      {:ok, _} = Atelier.retire_test_case(test_case, "no longer relevant")
+      {:ok, _} = Atelier.retire_test_case(test_case, "no longer relevant", Atelier.Test.author())
 
-      assert {:ok, _} = Atelier.delete_fixture(fixture)
+      assert {:ok, _} = Atelier.delete_fixture(fixture, Atelier.Test.author())
     end
   end
 end

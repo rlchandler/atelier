@@ -27,6 +27,7 @@ defmodule Atelier.Tests.Quarantine do
   alias Atelier.Config
   alias Atelier.Schema.TestCase
   alias Atelier.Schema.TestResult
+  alias Atelier.Actor
   alias Atelier.Tests
 
   @doc """
@@ -74,25 +75,41 @@ defmodule Atelier.Tests.Quarantine do
         do: test_case.name
   end
 
-  @doc "Return a quarantined case to active duty, once whatever made it flap is fixed."
-  @spec release(TestCase.t()) :: {:ok, TestCase.t()} | {:error, term()}
-  def release(%TestCase{} = test_case) do
-    Tests.update(test_case, %{
-      status: "active",
-      quarantined_at: nil,
-      quarantine_reason: nil
-    })
+  @doc """
+  Return a quarantined case to active duty, once whatever made it flap is fixed.
+
+  Somebody's decision, so somebody's actor.
+  """
+  @spec release(TestCase.t(), Actor.t()) :: {:ok, TestCase.t()} | {:error, term()}
+  def release(%TestCase{} = test_case, %Actor{} = actor) do
+    Tests.update(
+      test_case,
+      %{
+        status: "active",
+        quarantined_at: nil,
+        quarantine_reason: nil
+      },
+      actor
+    )
   end
 
+  # The sweep demotes a case because it flapped, not because anybody asked, so it
+  # writes as `Actor.system/0` — authorized and recorded like any other write,
+  # and still unable to approve or publish. The alternative was a write path with
+  # no actor at all, which is how an authorization check becomes optional.
   defp quarantine!(test_case, flips) do
     {:ok, updated} =
-      Tests.update(test_case, %{
-        status: "quarantined",
-        required: false,
-        quarantined_at: DateTime.utc_now(),
-        quarantine_reason:
-          "flipped outcome across #{flips} consecutive runs of the same definition"
-      })
+      Tests.update(
+        test_case,
+        %{
+          status: "quarantined",
+          required: false,
+          quarantined_at: DateTime.utc_now(),
+          quarantine_reason:
+            "flipped outcome across #{flips} consecutive runs of the same definition"
+        },
+        Actor.system()
+      )
 
     updated
   end

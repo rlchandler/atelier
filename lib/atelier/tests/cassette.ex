@@ -27,6 +27,7 @@ defmodule Atelier.Tests.Cassette do
   alias Atelier.Config
   alias Atelier.Schema.Run
   alias Atelier.Schema.TestCase
+  alias Atelier.Actor
   alias Atelier.Tests
   alias Atelier.Tests.Assertion
 
@@ -98,10 +99,13 @@ defmodule Atelier.Tests.Cassette do
   with the same outcome replaces the old one quietly. A re-recording that
   **changes** an outcome is held for review instead — the case keeps its previous
   cassette, and a person is told which assertion moved and how.
+
+  Recording follows a run, so it writes as whoever the run was for. A scheduled
+  re-record with nobody behind it passes `Atelier.Actor.system/0`.
   """
-  @spec record(TestCase.t(), Run.t()) ::
+  @spec record(TestCase.t(), Run.t(), Actor.t()) ::
           {:ok, TestCase.t()} | {:review, TestCase.t(), map()} | {:error, term()}
-  def record(%TestCase{} = test_case, %Run{} = run) do
+  def record(%TestCase{} = test_case, %Run{} = run, %Actor{} = actor) do
     recording = %{
       "status" => run.status,
       "response" => run.response || %{},
@@ -116,20 +120,28 @@ defmodule Atelier.Tests.Cassette do
 
     case outcome_shift(test_case, run) do
       nil ->
-        Tests.update(test_case, %{
-          cassette: recording,
-          cassette_model: model,
-          cassette_recorded_at: DateTime.utc_now(),
-          cassette_pending_review: false,
-          cassette_pending_detail: nil
-        })
+        Tests.update(
+          test_case,
+          %{
+            cassette: recording,
+            cassette_model: model,
+            cassette_recorded_at: DateTime.utc_now(),
+            cassette_pending_review: false,
+            cassette_pending_detail: nil
+          },
+          actor
+        )
 
       shift ->
         {:ok, flagged} =
-          Tests.update(test_case, %{
-            cassette_pending_review: true,
-            cassette_pending_detail: shift.detail
-          })
+          Tests.update(
+            test_case,
+            %{
+              cassette_pending_review: true,
+              cassette_pending_detail: shift.detail
+            },
+            actor
+          )
 
         {:review, flagged, shift}
     end
@@ -141,23 +153,27 @@ defmodule Atelier.Tests.Cassette do
   Deliberately a separate, explicit act. The whole point of holding it is that
   somebody decides.
   """
-  @spec approve(TestCase.t(), Run.t()) :: {:ok, TestCase.t()} | {:error, term()}
-  def approve(%TestCase{} = test_case, %Run{} = run) do
-    Tests.update(test_case, %{
-      cassette: %{
-        "status" => run.status,
-        "response" => run.response || %{},
-        "execution" => run.execution,
-        "mode" => run.mode,
-        "token_usage" => run.token_usage || %{},
-        "latency_ms" => run.latency_ms,
-        "request" => run.request || %{}
+  @spec approve(TestCase.t(), Run.t(), Actor.t()) :: {:ok, TestCase.t()} | {:error, term()}
+  def approve(%TestCase{} = test_case, %Run{} = run, %Actor{} = actor) do
+    Tests.update(
+      test_case,
+      %{
+        cassette: %{
+          "status" => run.status,
+          "response" => run.response || %{},
+          "execution" => run.execution,
+          "mode" => run.mode,
+          "token_usage" => run.token_usage || %{},
+          "latency_ms" => run.latency_ms,
+          "request" => run.request || %{}
+        },
+        cassette_model: get_in(run.request, ["model"]),
+        cassette_recorded_at: DateTime.utc_now(),
+        cassette_pending_review: false,
+        cassette_pending_detail: nil
       },
-      cassette_model: get_in(run.request, ["model"]),
-      cassette_recorded_at: DateTime.utc_now(),
-      cassette_pending_review: false,
-      cassette_pending_detail: nil
-    })
+      actor
+    )
   end
 
   # Which assertions answer differently against the new recording than the old.

@@ -350,11 +350,18 @@ defmodule Atelier.Runs do
   end
 
   @doc "Rate a run, or leave a note. Never touches the request or the response."
-  @spec review(Run.t(), map()) :: {:ok, Run.t()} | {:error, Ecto.Changeset.t()}
-  def review(%Run{} = run, attrs) do
-    run
-    |> Run.review_changeset(attrs)
-    |> repo().update()
+  @spec review(Run.t(), map(), Actor.t()) ::
+          {:ok, Run.t()} | {:error, :forbidden | Ecto.Changeset.t()}
+  def review(%Run{} = run, attrs, %Actor{} = actor) do
+    # A rating and notes on a sample are what a case gets promoted from, so this
+    # is authoring even though it writes no case.
+    if Actor.can?(actor, :draft) do
+      run
+      |> Run.review_changeset(attrs)
+      |> repo().update()
+    else
+      {:error, :forbidden}
+    end
   end
 
   @doc "Every sibling sample of `run` — same subject, same definition, same fixture."
