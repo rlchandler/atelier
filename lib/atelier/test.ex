@@ -53,10 +53,8 @@ defmodule Atelier.Test do
   alias Atelier.Definitions
   alias Atelier.Drafts
   alias Atelier.Fixtures
-  alias Atelier.Middleware
   alias Atelier.Publish
   alias Atelier.Resolver
-  alias Atelier.Tools
 
   @doc """
   Install a runtime that records requests instead of spending money.
@@ -259,41 +257,6 @@ defmodule Atelier.Test do
     end
   end
 
-  @doc """
-  Write a contract for every tool the host's registry declares.
-
-  The contracts are what the builder edits against; without them a definition
-  naming a tool has nothing to check itself against, and every publish is
-  blocked on a contract nobody wrote.
-  """
-  @spec seed_tools() :: :ok
-  def seed_tools do
-    Tools.reconcile()
-    :ok
-  end
-
-  @doc """
-  Write a bare contract for every middleware the host's registry implements.
-
-  Bare on purpose: `Atelier.Middleware.Registry` reports *which* middleware
-  exist, not what each one's options are, so this can only write names. A host
-  whose registry knows more — descriptions, options, which are locked — should
-  seed from that instead; this exists so a test that only needs the names to
-  resolve does not have to.
-  """
-  @spec seed_middleware() :: :ok
-  def seed_middleware do
-    registry = Atelier.config(:middleware_registry)
-
-    if Atelier.Config.exports?(registry, :implementations, 0) do
-      for name <- registry.implementations() do
-        Middleware.upsert(%{name: name, changelog: "Seeded for a test"})
-      end
-    end
-
-    :ok
-  end
-
   # ── Actors ─────────────────────────────────────────────────────────────────
 
   @doc "An actor who may draft and propose, but not approve their own work."
@@ -373,7 +336,14 @@ defmodule Atelier.Test do
 
     with {:ok, approved} <- ChangeRequests.approve(change_request, reviewer),
          {:ok, published} <- Publish.publish(approved, reviewer) do
-      Resolver.invalidate(published.agent_id || approved.agent_id)
+      # By key. `Resolver.invalidate/1` is keyed by the agent's key and this
+      # passed its id, so the entry the publish had just made stale stayed in the
+      # cache and the next read returned the version before the publish.
+      case ChangeRequests.agent(published) do
+        %{key: key} -> Resolver.invalidate(key)
+        _ -> :ok
+      end
+
       {:ok, published}
     end
   end
@@ -389,9 +359,21 @@ defmodule Atelier.Test do
   @spec force_publish(String.t(), Definition.t()) :: Definition.t()
   def force_publish(agent_key, %Definition{} = definition) do
     agent = agent!(agent_key)
-    {:ok, version} = Definitions.create_version(agent, definition, actor_id: "test")
 
-    Atelier.Activations.activate(agent.key, version.id, actor_id: "test")
+    # Published, not draft. This created a `draft` version, activated it against
+    # the agent's *key* where `activate/3` wants an id, and never set
+    # `active_version_id` — so "force publish" left nothing published and
+    # `published_definition/1` still answered with whatever was live before.
+    {:ok, version} =
+      Definitions.create_version(agent, definition, status: "published", origin: "authored")
+
+    {:ok, _activation} = Atelier.Activations.activate(agent.id, version.id, actor_id: "test")
+
+    {:ok, _agent} =
+      agent
+      |> Atelier.Schema.Agent.changeset(%{active_version_id: version.id})
+      |> Atelier.Config.repo!().update()
+
     Resolver.invalidate(agent.key)
     definition
   end
@@ -499,13 +481,6 @@ defmodule Atelier.Test do
     fixture
   end
 
-  @doc "A fixture built from something that really happened."
-  @spec fixture_from(map(), keyword()) :: struct()
-  def fixture_from(interaction, opts \\ []) do
-    {:ok, fixture} = Fixtures.from_interaction(interaction, author(), opts)
-    fixture
-  end
-
   # A key, an id, or an agent. The helpers take keys because that is what a
   # suite has written down; the columns take ids.
   defp agent_id!(%{id: id}), do: id
@@ -515,22 +490,6 @@ defmodule Atelier.Test do
       nil -> key
       agent -> agent.id
     end
-  end
-
-  @doc "Run one test case against a definition and return its result."
-  @spec run_case(struct(), Definition.t()) :: map()
-  def run_case(test_case, definition) do
-    {:ok, test_run} =
-      Atelier.run_suite(test_case.agent_id, definition, case_ids: [test_case.id])
-
-    test_run
-  end
-
-  @doc "Run an agent's whole suite against a definition."
-  @spec run_suite(String.t(), Definition.t(), keyword()) :: map()
-  def run_suite(agent_key, definition, opts \\ []) do
-    {:ok, test_run} = Atelier.run_suite(agent_key, definition, opts)
-    test_run
   end
 
   @doc """
@@ -587,15 +546,22 @@ defmodule Atelier.Test do
   """
   @spec assert_turns_at_most(struct(), pos_integer()) :: struct()
   def assert_turns_at_most(run, limit) do
-    turns = length(run.interactions || [])
+    turns = length(interactions(run))
 
     assert turns <= limit, "expected at most #{limit} turns, the run took #{turns}"
 
     run
   end
 
+  # A run has no `interactions` field; they are in `execution`. Every assertion
+  # below read the field that does not exist, so each one saw an empty list and
+  # either passed vacuously or failed for the wrong reason — and none of them had
+  # a caller to notice.
+  defp interactions(run), do: get_in(run.execution || %{}, ["interactions"]) || []
+
   defp tool_calls(run) do
-    (run.interactions || [])
+    run
+    |> interactions()
     |> Enum.flat_map(&Map.get(&1, "tool_calls", []))
     |> Enum.map(&Map.get(&1, "name"))
     |> Enum.reject(&is_nil/1)

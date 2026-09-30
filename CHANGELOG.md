@@ -8,6 +8,45 @@ on it.
 
 ### Since the last note
 
+- **Writes to the test library need an actor.** `Atelier.upsert_tool/2`, every
+  fixture and case write, and `Atelier.review/3` take an `Atelier.Actor` and
+  refuse `{:error, :forbidden}` without `:draft`. They took none before, so a
+  viewer who reached the screen could author the cases that decide whether a
+  change may publish. Writes with nobody behind them — the quarantine sweep —
+  go through the new `Atelier.Actor.system/0`.
+- **Publishing is one transaction**, as are draft discard, archive, opening and
+  approving a change request, and a bundle import. A publish that failed part way
+  could leave a version marked `published` that nothing routed to.
+- **Capture stopped losing data.** The Collector's `seq` counters are a bounded
+  cache over what is stored, so a restart continues a live trace instead of
+  colliding with it and discarding the batch; a batch that cannot be written is
+  retried an event at a time. The Redactor matches `x-api-key`,
+  `client_secret`, `cookie` and `*_api_key`, which all got through before.
+- **The engine repairs, rewinds and retries.** A node with `repair: %{max: n}`
+  is handed the reason its verification failed and goes again; `from:` sends an
+  earlier node back instead, through the new `Atelier.Engine.rewind/3`.
+  `Atelier.Engine.drive/2` carries on a run that already exists, which is what
+  a retry needs. `Engine.retry/1` now works at all.
+- **`Atelier.Engine.Host` is actually called.** `:started`, `:completed`,
+  `:failed`, `:gated` and `:repairing` all reach a host, with the node's own run
+  and its output.
+- **A host's `build_opts/2` cannot redirect where a run is recorded.** The
+  option naming which row to write into is `:into`; it was `:run_id`, which is a
+  correlation field in more than one host's config.
+- **`mix agents.{pull,push,test}` and `Atelier.Tests.ExUnit` are gone**, and
+  `mix atelier.test --refresh` no longer calls a deprecated task.
+- **A migration target the squash folded into v1 is answered rather than
+  refused.** A host with one migration per version could not build a fresh
+  database at all.
+- **The test kit's broken helpers work.** `force_publish/2` publishes,
+  `approve_and_publish/2` invalidates the cache it should, `fixture/2` resolves
+  the agent key it is given, and the three run assertions read the interactions
+  where they actually are. `seed_tools/0`, `seed_middleware/0`, `run_case/2`,
+  `run_suite/3` and `fixture_from/2` are gone: nothing called them and each was
+  a line over a public function.
+- **CI runs `mix precommit` for every package**, and `precommit` checks
+  formatting rather than rewriting it.
+
 - **Five repositories, one per package.** The umbrella is gone. An umbrella
   child that depends on a sibling cannot be published — Hex drops the sibling
   under "Dependencies excluded from the package" and builds a tarball that fails

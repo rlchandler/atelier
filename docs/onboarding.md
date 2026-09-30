@@ -5,28 +5,34 @@ what the library *does*; this is the map of where that lives in the source.
 
 ## Where the code is
 
-One repository, five packages, and an umbrella so `mix test` at the root runs
-every suite:
+Five packages, one repository each. It was an umbrella; an umbrella child that
+depends on a sibling cannot be published, so each stands alone and depends on the
+others as an ordinary dependency.
 
-| Package | Holds | Depends on |
+| Repository | Holds | Depends on |
 |---|---|---|
-| `apps/atelier_spec` | What a definition *is*: the values, the patterns, the wire format, the ports. Pure functions. | `jason` |
-| `apps/atelier` | The control plane and the engine: persistence, versioning, review, publish, resolver, runs, suites, traces, bundles, migrations. | `atelier_spec`, `ecto_sql`, `phoenix_pubsub` |
-| `apps/atelier_web` | The builder's screens, and the assistant's surfaces. | `atelier`, `phoenix`, `phoenix_live_view` |
-| `apps/atelier_langchain` | The LangChain runtime adapter, and everything LangChain-shaped the Sagents one also needs: models, tools, messages, replay. | `atelier`, `langchain` |
-| `apps/atelier_sagents` | The Sagents runtime adapter: an agent, its middleware, its state. | `atelier`, `atelier_langchain`, `sagents` |
+| [`atelier_spec`](https://github.com/rlchandler/atelier_spec) | What a definition *is*: the values, the patterns, the wire format, the ports. Pure functions. | `jason` |
+| [`atelier`](https://github.com/rlchandler/atelier) | The control plane and the engine: persistence, versioning, review, publish, resolver, runs, suites, traces, bundles, migrations, and the shipped test kit. | `atelier_spec`, `ecto_sql`, `phoenix_pubsub` |
+| [`atelier_web`](https://github.com/rlchandler/atelier_web) | The builder's screens, and the assistant's surfaces. | `atelier`, `phoenix`, `phoenix_live_view` |
+| [`atelier_langchain`](https://github.com/rlchandler/atelier_langchain) | The LangChain runtime adapter, and everything LangChain-shaped the Sagents one also needs: models, tools, messages, replay. | `atelier`, `langchain` |
+| [`atelier_sagents`](https://github.com/rlchandler/atelier_sagents) | The Sagents runtime adapter: an agent, its middleware, its state. | `atelier`, `atelier_langchain`, `sagents` |
 
 The dependencies only point one way, and the compiler enforces it: `atelier`
 naming a module from `atelier_web` does not build. When the control plane needs
 something framework-shaped it asks the configured runtime through
 `Atelier.Runtime.optional/3`.
 
-Paths below are relative to a package's `lib/`, and say which package when it is
-not obvious. Modules marked **public** are in `Atelier.API`'s allow-list — a
+Working on two at once means checking them out side by side and setting
+`ATELIER_DEPS=path`, which turns each sibling into a path dependency. Without it
+they resolve from git.
+
+Paths below are relative to a repository's `lib/`, and say which repository when
+it is not obvious. Modules marked **public** are in `Atelier.API`'s allow-list — a
 host application may name them. Everything else is internal: readable,
 documented, but not something a consumer should reference. A test enforces that,
-and the package boundaries with it
-(`apps/atelier_web/test/atelier/boundary_test.exs`).
+and the package boundaries with it — each
+repository runs `Atelier.Test.Boundary`, which ships from `atelier` so one rule
+checks all five.
 
 ---
 

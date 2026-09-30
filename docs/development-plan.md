@@ -534,7 +534,57 @@ additions to a package, with no migration and nothing a host would have to chang
 
 ---
 
-## Phase 6 — Rehabilitation, host, release (~10 work items, mostly sessions)
+## Phase 6 — Rehabilitation, host, release ~
+
+**All six must-fix items are done, the host application is back, and the release
+prep is done bar the cosmetics.** What each one turned out to be is below, and
+the commits carry the detail.
+
+**Every must-fix item was a real defect, and four were worse than the audit
+knew.** Authorization: the regression library took no actor at all, so a viewer
+who reached the screen could author the cases that gate a publish. Transactions:
+seven of them, and publish could leave a version marked `published` that nothing
+routed to. The Collector lost data two ways that compounded — a restart re-used
+`seq: 0`, violated the unique index, and discarded the whole batch including
+every healthy trace in it. The Redactor missed four spellings of the same secret.
+The shims went, and the boundary check's exemption turned out to be shaped
+exactly like the thing it was meant to catch, with a deprecated shim sitting in
+it.
+
+**Bringing the host back found nine more bugs, all of them shipped.** This is
+the phase's real lesson and the reason the item was worth its budget: none of
+these were visible from inside the library.
+
+  * `Engine.Host.on_node/4` documented five events and the engine fired none of
+    them, so a host's audit rows, chat cards and working-directory setup ran
+    silently;
+  * the engine never repaired, although `Engine.Node`'s own first line said it
+    did — and `rewind/3` for "repair from an earlier node" did not exist either,
+    so the host's plan node could not send its Terraform node back;
+  * `retry/1` could never work: the claim's iteration came from a map only
+    written on *completion*, so a retry collided with the failed row and
+    `drive/2` looped forever;
+  * `claim/2` answered `:taken` for every possible failure — literally
+    `if taken?(errors), do: :taken, else: :taken`;
+  * a fan-out could silently drop a node on a `seq` collision and complete
+    without it;
+  * a host's `build_opts/2` could redirect which row the engine wrote into,
+    because `run_id` means one thing to a correlation table and another to
+    `Runs.run/4` — so every node of a composition recorded into one row;
+  * `on_node(:completed, ...)` handed the host a struct taken before the node
+    ran, so the execution it reported was empty;
+  * a composition's test case could never have run: the runner passed a
+    `%Fixture{}` where the engine wants state, and `approve: true` as though the
+    engine knew it;
+  * `TestSuiteRevision` still validated its subject against `~w(agent chain)`.
+
+And the squash made the library **uninstallable**: every host that migrated one
+version per file raised on a fresh database. Found by installing it.
+
+**Still open, deliberately:** the cosmetic renames below, splitting the
+2,400-line screens test, and one shared setup helper replacing the copies. None
+of them changes behaviour, and each is a large diff across a suite that is
+currently green.
 
 **Must fix before release** (all itemised in `AUDIT.md`):
 
