@@ -34,7 +34,7 @@ defmodule Atelier.Schema.TestSuiteRevision do
     revision
     |> cast(attrs, [:subject, :agent_id, :composition_id, :revision, :case_ids])
     |> validate_required([:subject, :revision])
-    |> validate_inclusion(:subject, ~w(agent chain))
+    |> validate_inclusion(:subject, Atelier.Subject.kinds())
     |> put_content_hash()
     |> unique_constraint([:agent_id, :revision])
     |> unique_constraint([:composition_id, :revision])

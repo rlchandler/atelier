@@ -230,6 +230,32 @@ defmodule Atelier.Engine do
 
   def retry(%Run{} = run), do: run
 
+  @doc """
+  The node whose gate is holding this run, or nil.
+
+  `drive/2` and `run/3` answer `{:ok, run}` for a gated run as well as a finished
+  one, because both are "it stopped where it was supposed to". A caller that then
+  wants to open the gate needs to know which node to approve, and approving is
+  per node — so asking is this.
+  """
+  @spec gated_node(Run.t()) :: map() | nil
+  def gated_node(%Run{} = run) do
+    topology = topology(run)
+    execution = run.execution || %{}
+    completed = execution["completed"] || %{}
+    skipped = execution["skipped"] || %{}
+    state = execution["state"] || %{}
+
+    Enum.find(Topology.nodes(topology), fn node ->
+      id = node["id"]
+
+      not settled?(id, completed, skipped) and
+        not gate_open?(node, execution["approved"] || []) and
+        predecessors_settled?(topology, id, completed, skipped) and
+        entered?(topology, id, completed, state)
+    end)
+  end
+
   @doc "Every node run of a composition run, in the order they were recorded."
   @spec node_runs(Run.t()) :: [Run.t()]
   def node_runs(%Run{id: id}) do
@@ -453,6 +479,14 @@ defmodule Atelier.Engine do
           |> Map.update("log", [], &(&1 ++ [%{"node" => id, "iteration" => iteration}]))
 
         {:ok, run} = save(run, %{execution: execution})
+
+        # Re-read before closing it. The struct the engine has held since
+        # `claim/2` predates the node actually running: `Runs.run/4` records the
+        # request, the response and the execution *into that row*, and the
+        # in-memory copy knows none of it. A host handed the stale one saw an
+        # empty execution and so could not see what a node's tools had said —
+        # which is exactly what `on_node(:completed, ...)` is for.
+        claim_run = repo().get(Run, claim_run.id) || claim_run
         {:ok, claim_run} = save(claim_run, %{status: "completed"})
 
         Host.on_node(:completed, run, node, %{
@@ -568,7 +602,10 @@ defmodule Atelier.Engine do
   defp fail(run, node, claim_run, reason) do
     claim_run =
       if claim_run do
-        {:ok, updated} = save(claim_run, %{status: "error", error: to_string_reason(reason)})
+        # Re-read for the same reason `apply_result/4` does: whatever the node got
+        # as far as is on the row, not on the copy taken before it ran.
+        current = repo().get(Run, claim_run.id) || claim_run
+        {:ok, updated} = save(current, %{status: "error", error: to_string_reason(reason)})
         updated
       end
 
@@ -593,21 +630,7 @@ defmodule Atelier.Engine do
   end
 
   defp finish(run) do
-    topology = topology(run)
-    execution = run.execution || %{}
-    completed = execution["completed"] || %{}
-    skipped = execution["skipped"] || %{}
-    state = execution["state"] || %{}
-
-    gated =
-      Enum.find(Topology.nodes(topology), fn node ->
-        id = node["id"]
-
-        not settled?(id, completed, skipped) and
-          not gate_open?(node, execution["approved"] || []) and
-          predecessors_settled?(topology, id, completed, skipped) and
-          entered?(topology, id, completed, state)
-      end)
+    gated = gated_node(run)
 
     if gated do
       {:ok, run} = save(run, %{status: "gated"})

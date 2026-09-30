@@ -434,7 +434,10 @@ defmodule Atelier.Compositions do
 
   defp pin_nodes(topology), do: topology
 
-  defp pin_node(%{"follow_live" => true} = node), do: node
+  # "Follow live" means follow live, so the pin goes. A node carrying both was
+  # possible and the pin quietly won, which reads as a node that says it tracks
+  # the agent and does not.
+  defp pin_node(%{"follow_live" => true} = node), do: Map.delete(node, "agent_version")
   defp pin_node(%{"agent_version" => version} = node) when is_integer(version), do: node
 
   defp pin_node(node) do

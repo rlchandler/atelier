@@ -1,8 +1,0 @@
-/_build/
-/deps/
-/cover/
-/doc/
-erl_crash.dump
-*.ez
-/priv/static/assets/
-/config/*_local.exs

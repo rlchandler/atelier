@@ -63,7 +63,13 @@ defmodule Atelier.Engine.Driver do
   @doc "Every node is done."
   @callback on_done(host(), run :: Run.t()) :: any()
 
-  @doc "A node failed. Answer `:retry` to run it again, anything else to stop."
+  @doc """
+  A node failed.
+
+  Answer `:retry` to run it again in this loop, `{:retry, reason}` when something
+  else will come back for it — a job queue, a person — which reopens the run and
+  ends the loop with `{:error, reason}`, or anything else to stop.
+  """
   @callback on_failed(host(), run :: Run.t(), node :: map(), reason :: term()) :: :retry | any()
 
   @doc "An event a pattern declared — `:handoff` for a swarm, `:critique` for a reflection."
@@ -146,8 +152,21 @@ defmodule Atelier.Engine.Driver do
 
       {:failed, failed, node, reason} ->
         case module.on_failed(host, failed, node, reason) do
-          :retry -> loop(module, module.reload(host), Engine.retry(failed), opts)
-          _stop -> {:error, reason}
+          # Again, now, in this loop.
+          :retry ->
+            loop(module, module.reload(host), Engine.retry(failed), opts)
+
+          # Again, but not here: the host has a job queue and will come back. The
+          # run is reopened before the loop ends, so the next attempt resumes at
+          # the node that failed instead of finding a run marked `error` and
+          # starting over — and so a dashboard does not show a terminal state for
+          # a run that is going to be tried again.
+          {:retry, _later} ->
+            Engine.retry(failed)
+            {:error, reason}
+
+          _stop ->
+            {:error, reason}
         end
     end
   end

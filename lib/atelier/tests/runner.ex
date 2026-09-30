@@ -26,6 +26,8 @@ defmodule Atelier.Tests.Runner do
   Internal. The public API is `Atelier`.
   """
 
+  require Logger
+
   alias Atelier.Config
   alias Atelier.Definition
   alias Atelier.Fixtures
@@ -121,8 +123,27 @@ defmodule Atelier.Tests.Runner do
     # have: a tool ships when its code ships.
     revision_id =
       case subject.kind do
-        :tool -> nil
-        _ -> with {:ok, revision} <- Tests.current_revision(subject), do: revision.id
+        :tool ->
+          nil
+
+        _ ->
+          case Tests.current_revision(subject) do
+            {:ok, revision} ->
+              revision.id
+
+            # A revision names a case set so a publish gate can say which one it
+            # checked. Failing to mint one is worth a log and a run without it,
+            # not an error tuple cast into a `binary_id` column — which is what
+            # `with/1` quietly did here, so the whole suite run failed to insert
+            # and the reason was three layers away from the cause.
+            {:error, reason} ->
+              Logger.warning(
+                "[atelier] no suite revision for #{inspect(subject)}: " <>
+                  inspect(reason)
+              )
+
+              nil
+          end
       end
 
     started = DateTime.utc_now()
@@ -323,15 +344,52 @@ defmodule Atelier.Tests.Runner do
     end
   end
 
-  # A chain case runs the whole chain, approving its gate as it goes: the suite
-  # is the person who would have approved, and a suite that parked at a gate
-  # would never report.
+  # A composition's case runs the whole arrangement, approving its gates as it
+  # goes: the suite is the person who would have approved, and a suite that parked
+  # at a gate would never report.
+  #
+  # Two things this got wrong, both of which meant it could never have run:
+  #
+  #   * `Engine.run/3` takes the state a run starts with, not a `%Fixture{}` —
+  #     handing it the struct died in `State.new/1` on `Map.new` over a struct;
+  #   * `approve: true` was passed as though the engine knew it. It does not, and
+  #     should not: approving is per node and needs an actor. A suite run has to
+  #     open the gates itself, which is what a test run *is* — nobody is there to
+  #     click, and a case that stopped at the first gate would assert nothing
+  #     about everything after it.
   defp run_sample(%Subject{kind: :composition}, version, fixture, run_opts) do
-    Atelier.Engine.run(version, fixture, Keyword.put(run_opts, :approve, true))
+    actor = Keyword.get(run_opts, :actor) || Atelier.Actor.system()
+
+    with {:ok, run} <- Atelier.Engine.run(version, input_of(fixture), run_opts) do
+      open_gates(run, actor)
+    end
   end
 
   defp run_sample(subject, definition, fixture, run_opts),
     do: Runs.run(subject, definition, fixture, run_opts)
+
+  # A fixture's input is the state; a case with no fixture starts from nothing.
+  defp input_of(%Atelier.Schema.Fixture{input: input}) when is_map(input), do: input
+  defp input_of(input) when is_map(input), do: input
+  defp input_of(_other), do: %{}
+
+  # Every gate, in turn, until the run is no longer waiting on one. A loop rather
+  # than one approval because approving one gate never opens another — which is
+  # the whole point of per-node approval, and the bug the chain runner had.
+  defp open_gates(%{status: "gated"} = run, actor) do
+    case Atelier.Engine.gated_node(run) do
+      nil ->
+        {:ok, run}
+
+      node ->
+        with {:ok, approved} <- Atelier.Engine.approve(run, node, actor),
+             {:ok, driven} <- Atelier.Engine.drive(approved) do
+          open_gates(driven, actor)
+        end
+    end
+  end
+
+  defp open_gates(run, _actor), do: {:ok, run}
 
   defp fixture_for(%TestCase{fixture_id: nil}), do: nil
   defp fixture_for(%TestCase{fixture_id: id}), do: Fixtures.get(id)

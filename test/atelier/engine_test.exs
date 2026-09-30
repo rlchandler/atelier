@@ -21,8 +21,13 @@ defmodule Atelier.EngineTest do
     @impl true
     def node_context(_run, _node), do: %{}
 
+    # `run_id` is a correlation field in more than one host's config, so a host
+    # passes it here meaning "which of *my* runs is this about". It used to
+    # collide with the library's own `:run_id` — which said which row to write
+    # into — so every node of a composition wrote into one row keyed by the
+    # host's run. It is in this stub deliberately, so that cannot come back.
     @impl true
-    def build_opts(_run, _node), do: []
+    def build_opts(_run, _node), do: [run_id: "host-run-1", project_id: "host-project-1"]
 
     # Refuses the first `:verify_failures` answers and then passes, so a test can
     # say how many repairs a node should need.
@@ -383,6 +388,67 @@ defmodule Atelier.EngineTest do
 
       assert Atelier.run(run.id).execution["approved_by"]["n2"] == "ryan"
     end
+
+    defmodule RetryingDriver do
+      use Atelier.Engine.Driver
+
+      @impl true
+      def composition_run({_record, run}), do: {:ok, run}
+
+      # `:retry` runs the node again here; `{:retry, _}` says something else will
+      # come back for it — a job queue — so the loop ends and the run stays open.
+      @impl true
+      def on_failed({record, _host_run}, _run, _node, reason) do
+        Agent.get_and_update(record, fn %{answers: [answer | rest]} = state ->
+          {answer, %{state | answers: rest, reasons: state.reasons ++ [reason]}}
+        end)
+      end
+    end
+
+    test "retries a failed node in the loop when the host says :retry" do
+      version =
+        composition!("driven_retry", %{
+          "nodes" => [node("n1", "Only", ["topic"], ["a"], %{"verify" => "validates"})],
+          "edges" => []
+        })
+
+      {:ok, run} = Engine.start(version, %{"topic" => "otters"})
+      {:ok, record} = Agent.start_link(fn -> %{answers: [:retry], reasons: []} end)
+      Process.put(:verify_failures, 1)
+
+      assert {:ok, :done} = Atelier.Engine.Driver.drive(RetryingDriver, {record, run})
+
+      # One failure, one retry, and both attempts on the record.
+      assert [%{iteration: 1, status: "error"}, %{iteration: 2, status: "completed"}] =
+               Engine.node_runs(Atelier.run(run.id))
+    end
+
+    test "leaves the run resumable when the host defers the retry to its queue" do
+      # The host application's driver answers `{:retry, message}` on a recoverable
+      # failure and lets Oban come back. The run used to be left marked `error`,
+      # which reads as terminal on a dashboard and made the next attempt look at a
+      # failed run rather than an open one.
+      version =
+        composition!("driven_defer", %{
+          "nodes" => [node("n1", "Only", ["topic"], ["a"], %{"verify" => "validates"})],
+          "edges" => []
+        })
+
+      {:ok, run} = Engine.start(version, %{"topic" => "otters"})
+      {:ok, record} = Agent.start_link(fn -> %{answers: [{:retry, "transient"}], reasons: []} end)
+      Process.put(:verify_failures, 1)
+
+      assert {:error, reason} = Atelier.Engine.Driver.drive(RetryingDriver, {record, run})
+      assert reason =~ "does not validate"
+
+      reopened = Atelier.run(run.id)
+      assert reopened.status == "running"
+      assert reopened.error == nil
+
+      # And the next attempt resumes at the node that failed.
+      assert Enum.map(Engine.ready(reopened), & &1["id"]) == ["n1"]
+      assert [%{iteration: 1, status: "error"}] = Engine.node_runs(reopened)
+    end
   end
 
   describe "iteration" do
@@ -683,6 +749,31 @@ defmodule Atelier.EngineTest do
 
       # And not started, because it did not run.
       refute_receive {:node, :started, "n2", _payload}
+    end
+  end
+
+  describe "a host's build opts" do
+    test "cannot redirect which row a node writes into" do
+      # The host stub above passes `run_id:`, as a host with a `run_id`
+      # correlation field does. Each node still gets its own row, with its own
+      # request on it — which is what a trace, a comparison and a retry all read.
+      topology = %{
+        "nodes" => [
+          node("n1", "First", ["topic"], ["a"]),
+          node("n2", "Second", ["a"], ["b"])
+        ],
+        "edges" => [%{"from" => "n1", "to" => "n2"}]
+      }
+
+      version = composition!("host_opts", topology)
+      {:ok, run} = Engine.run(version, %{"topic" => "otters"})
+
+      runs = Engine.node_runs(run)
+
+      assert Enum.map(runs, & &1.node_id) == ["n1", "n2"]
+      assert Enum.all?(runs, &(&1.status == "completed"))
+      assert Enum.all?(runs, &(map_size(&1.request || %{}) > 0)), "a node run kept no request"
+      assert Enum.map(runs, & &1.id) |> Enum.uniq() |> length() == 2
     end
   end
 end

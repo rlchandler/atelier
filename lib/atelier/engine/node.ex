@@ -132,12 +132,24 @@ defmodule Atelier.Engine.Node do
         composition_run_id: composition_run.id,
         node_id: node["id"],
         node_label: node["label"],
+        # The row already has a label — `claim/2` wrote the node's, with which
+        # visit this is. Without saying so here, recording the run into that row
+        # overwrote it with the generic one `Runs.run/4` builds, and the record
+        # stopped saying which node each attempt was.
+        label: claim_run.label,
         iteration: claim_run.iteration,
         actor: Keyword.get(opts, :actor),
         trusted: composition_run.execution["trusted"] == true,
-        run_id: claim_run.id
+        into: claim_run.id
       ]
       |> Keyword.merge(host_opts(composition_run, node, mode))
+      # The library's own keys win. A host's `build_opts/2` is for what only the
+      # host knows; it does not get to say which row the engine writes into, and
+      # it used to, because `run_id` means one thing to a correlation table and
+      # another to `Runs.run/4`.
+      |> Keyword.put(:into, claim_run.id)
+      |> Keyword.put(:node_id, node["id"])
+      |> Keyword.put(:parent_run_id, composition_run.id)
 
     input = %{
       "messages" => messages(node, inputs),

@@ -159,7 +159,15 @@ defmodule Atelier.Runs do
 
     # The id is decided here rather than by the insert, so the trace the
     # runtime captures can name the run that produced it.
-    run_id = Keyword.get(opts, :run_id) || Ecto.UUID.generate()
+    #
+    # `:into` and not `:run_id`. `run_id` is a *correlation* field in more than
+    # one host's `config :atelier, correlation:`, so a host's `build_opts/2`
+    # passes it as "which of my runs is this about" — and the engine merges those
+    # opts over its own. The two meanings collided silently: every node of a
+    # composition wrote into one row keyed by the host's run, so the claim rows
+    # stayed empty and the second node overwrote the first. Nothing failed; the
+    # record was simply wrong.
+    run_id = Keyword.get(opts, :into) || Ecto.UUID.generate()
     opts = Keyword.put(opts, :node_run_id, run_id)
 
     base =
