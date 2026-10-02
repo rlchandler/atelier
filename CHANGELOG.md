@@ -59,10 +59,12 @@ on it.
   after a lost answer cannot double a trace's counts.
 - **Seeding middleware contracts** is `Atelier.Middleware.seed/0`, behind the
   same `Atelier.seed_middleware_contracts/0`.
-
-- **The example host has its own repository.** `examples/hello_agent` moved,
-  with its history, to `atelier_examples/hello_agent`, and takes the packages
-  through `ATELIER_DEPS` like the other repositories do.
+- **The examples have their own repository.** `examples/hello_agent` moved,
+  with its history, to `atelier_examples`, and became projects there:
+  `hello_agent` for one agent and its tool, `story_by_hand` and
+  `story_driver` for a composition run by the host's loop and by the driver,
+  and `hello_runner` for the agent run from a project with no database.
+  Each takes the packages through `ATELIER_DEPS` like the other repositories.
 - **Writes to the test library need an actor.** `Atelier.upsert_tool/2`, every
   fixture and case write, and `Atelier.review/3` take an `Atelier.Actor` and
   refuse `{:error, :forbidden}` without `:draft`. They took none before, so a
