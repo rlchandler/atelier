@@ -8,6 +8,9 @@ on it.
 
 ### Since the last note
 
+- **The example host has its own repository.** `examples/hello_agent` moved,
+  with its history, to `atelier_examples/hello_agent`, and takes the packages
+  through `ATELIER_DEPS` like the other repositories do.
 - **Writes to the test library need an actor.** `Atelier.upsert_tool/2`, every
   fixture and case write, and `Atelier.review/3` take an `Atelier.Actor` and
   refuse `{:error, :forbidden}` without `:draft`. They took none before, so a

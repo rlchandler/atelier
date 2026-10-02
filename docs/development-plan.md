@@ -245,7 +245,7 @@ The centre of the work. Built against §The engine model, which is settled.
 | 2.5 ✅ | `Atelier.Engine`: `start/3`, `ready/1`, `advance/2`, `advance/3`, `approve/3`, `retry/2`, `run/3` | Node claiming by status-conditional update; per-node gates |
 | 2.6 ✅ | Shared state: declared reads and writes, merge on completion, union at a join | Illegal topologies refused when a version is created, not at run time. Reachability is cycle-safe |
 | 2.7 ✅ | Concurrent `run/3` with `max_concurrency`, and sandbox ownership passed to spawned tasks | A fan-out test passes inside the Ecto sandbox |
-| 2.8 ✅ | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` still shows both the manual loop and the driver |
+| 2.8 ✅ | `Engine.Driver` and `Engine.Host`, with pattern-declared driver events | `examples/hello_agent` (now `atelier_examples/hello_agent`) still shows both the manual loop and the driver |
 | 2.9 ✅ | `Patterns.Pattern` behaviour and registry, Chain as the only implementation | Chain passes the phase 1.5 suite, and the three golden files are reconciled deliberately |
 | 2.10 ✅ | Delete `Chains.Runner`, `Chains.Driver`, `Chains.Host` | **Done.** No chain module, column, route or bundle section remains; the suite is green with no exclusion for chain behaviour — see below |
 | 2.11 ✅ | Composition screens, and the draft API they edit through | **Done.** Index, live arrangement, draft editor and a run node by node; the editor's four operations go through the pattern. A chain renders as it did, and a composition can be authored, edited, proposed and published from the builder |
@@ -654,7 +654,7 @@ waits for your word. Phase 2 dominates the remaining path.
   is wrong, and that is worth stopping for rather than amending `V1`.
 - **Never commit a path dependency** in the host's lock file. `ATELIER_PATH` is
   for local work, as its own `mix.exs` already says.
-- **`examples/hello_agent` updates in the same commit** as any change to what a
+- **`atelier_examples/hello_agent` updates alongside** any change to what a
   host writes, and keeps showing both the manual loop and the driver. That
   pairing is the documentation for the execution seams, and it is also the only
   host that stays alive while ai_teammate is dark — so treat it as the canary.

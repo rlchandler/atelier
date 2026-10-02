@@ -157,7 +157,9 @@ implemented" message — one of the most useful things you get.
 | `Atelier.Engine.Driver` | *optional* — the loop *between* nodes: `use` it and implement the decisions, not the loop |
 | `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
 
-The smallest working host is in `examples/hello_agent`: one agent, one tool,
+The smallest working host is
+[`hello_agent`](https://github.com/rlchandler/atelier_examples/tree/main/hello_agent)
+in `atelier_examples`: one agent, one tool,
 and the builder's screens on a port.
 
 The builder's pages load **your** LiveView client bundle — the client has to
