@@ -5,22 +5,31 @@ what the library *does*; this is the map of where that lives in the source.
 
 ## Where the code is
 
-Five packages, one repository each. It was an umbrella; an umbrella child that
+Six packages, one repository each. It was an umbrella; an umbrella child that
 depends on a sibling cannot be published, so each stands alone and depends on the
 others as an ordinary dependency.
 
 | Repository | Holds | Depends on |
 |---|---|---|
 | [`atelier_spec`](https://github.com/rlchandler/atelier_spec) | What a definition *is*: the values, the patterns, the wire format, the ports. Pure functions. | `jason` |
-| [`atelier`](https://github.com/rlchandler/atelier) | The control plane and the engine: persistence, versioning, review, publish, resolver, runs, suites, traces, bundles, migrations, and the shipped test kit. | `atelier_spec`, `ecto_sql`, `phoenix_pubsub` |
-| [`atelier_web`](https://github.com/rlchandler/atelier_web) | The builder's screens, and the assistant's surfaces. | `atelier`, `phoenix`, `phoenix_live_view` |
-| [`atelier_langchain`](https://github.com/rlchandler/atelier_langchain) | The LangChain runtime adapter, and everything LangChain-shaped the Sagents one also needs: models, tools, messages, replay. | `atelier`, `langchain` |
-| [`atelier_sagents`](https://github.com/rlchandler/atelier_sagents) | The Sagents runtime adapter: an agent, its middleware, its state. | `atelier`, `atelier_langchain`, `sagents` |
+| [`atelier_runner`](https://github.com/rlchandler/atelier_runner) | The run path, with no database: resolver, engine, recording runs, suites, capture, the registries — reading and writing through `Atelier.Store`, which is the host's database in-process or the runner API from a sandbox. | `atelier_spec`, `ecto`, `req` |
+| [`atelier`](https://github.com/rlchandler/atelier) | The control plane, and the store over the host's database: persistence, versioning, review, publish, traces, bundles, migrations, `Atelier.Store.Ecto`, and the shipped test kit. | `atelier_spec`, `atelier_runner`, `ecto_sql`, `phoenix_pubsub` |
+| [`atelier_web`](https://github.com/rlchandler/atelier_web) | The builder's screens, the assistant's surfaces, and the runner API. | `atelier`, `phoenix`, `phoenix_live_view` |
+| [`atelier_langchain`](https://github.com/rlchandler/atelier_langchain) | The LangChain runtime adapter, and everything LangChain-shaped the Sagents one also needs: models, tools, messages, replay. | `atelier_runner`, `langchain` |
+| [`atelier_sagents`](https://github.com/rlchandler/atelier_sagents) | The Sagents runtime adapter: an agent, its middleware, its state. | `atelier_runner`, `atelier_langchain`, `sagents` |
 
 The dependencies only point one way, and the compiler enforces it: `atelier`
 naming a module from `atelier_web` does not build. When the control plane needs
 something framework-shaped it asks the configured runtime through
 `Atelier.Runtime.optional/3`.
+
+Module names did not change when the run path moved to `atelier_runner`:
+`Atelier.Engine` is still `Atelier.Engine`, it just ships from there. Where a
+module mixed the two concerns, the run-path half took a new name and the
+original delegates to it — `Atelier.Runs.Execution`,
+`Atelier.Tools.Implementations`, `Atelier.Middleware.Implementations`,
+`Atelier.Tests.Playback`. `docs/remote-runner.md` is the guide to running
+agents without the database.
 
 Working on two at once means checking them out side by side and setting
 `ATELIER_DEPS=path`, which turns each sibling into a path dependency. Without it
@@ -149,6 +158,27 @@ version. A chain is the arrangement that is a line.
 
 `docs/compositions.md` is the long-form guide and worth reading before touching
 any of these.
+
+---
+
+### Where the database is
+
+Everything above reads and writes through one behaviour, so it runs the same
+next to the database and in a sandbox without one.
+
+| Module | Role |
+|---|---|
+| `Atelier.Store` **public** | The behaviour: every read and write the run path makes, coarse enough that a race is decided on the side with the database. |
+| `Atelier.Store.Ecto` **public** | The host's database. The default; what the runner API serves. |
+| `Atelier.Store.HTTP` **public** | The runner API, from a sandbox. Retries only what is safe to repeat; revalidates what it caches. |
+| `Atelier.Store.Wire` | The JSON both ends speak. |
+| `Atelier.Runner` **public** | The run path's facade and child spec, for a sandbox that has no `Atelier`. |
+| `Atelier.RunnerKeys` | Who may call the runner API, by name. |
+| `Atelier.Blobs` **public** | Where files a runner uploads are kept; `Atelier.Blobs.Database` by default. |
+
+`Atelier.Test.StoreConformance` holds both stores to the same answers, including
+two drivers on one run; `test/atelier/store_tripwire_test.exs` fails if anything
+on the run path reaches for the Repo directly.
 
 ---
 

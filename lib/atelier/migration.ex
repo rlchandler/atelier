@@ -7,8 +7,8 @@ defmodule Atelier.Migration do
       defmodule MyApp.Repo.Migrations.AddAtelier do
         use Ecto.Migration
 
-        def up, do: Atelier.Migration.up(version: 1)
-        def down, do: Atelier.Migration.down(version: 1)
+        def up, do: Atelier.Migration.up(version: 25)
+        def down, do: Atelier.Migration.down(version: 0)
       end
 
   Deliberately not a generator that copies migration files into the host. A
@@ -30,7 +30,14 @@ defmodule Atelier.Migration do
   use Ecto.Migration
 
   @initial_version 1
-  @current_version 1
+  @current_version 25
+
+  # The versions that exist as code. Everything between 1 and 24 was squashed
+  # into v1 (below), so the next version after the squash is 25, not 2: a host
+  # whose old migration files say `to: 2` meant a piece of what v1 now is, and
+  # reusing the number for something new would hand them a schema they never
+  # asked for.
+  @versions [1, 25]
 
   # The twenty-four versions this library shipped before its first release were
   # squashed into v1. A host that migrated one version per file — which is what
@@ -507,7 +514,10 @@ defmodule Atelier.Migration do
   end
 
   defp change(from, to, direction, opts) do
-    steps = Enum.to_list(from..to)
+    steps =
+      @versions
+      |> Enum.filter(&(&1 in min(from, to)..max(from, to)//1))
+      |> then(&if direction == :down, do: Enum.reverse(&1), else: &1)
 
     # Ecto queues a migration's DDL and runs it at the end, or at `flush/0`.
     # A version that reads or writes rows — v22 seeds the assistant through the
@@ -525,7 +535,13 @@ defmodule Atelier.Migration do
   end
 
   defp record_version(:up, version, opts), do: do_record_version(version, opts)
-  defp record_version(:down, version, opts), do: do_record_version(version - 1, opts)
+
+  # Down to the version below the lowest one removed — which is not `version - 1`
+  # once the numbering has a gap in it.
+  defp record_version(:down, version, opts) do
+    below = @versions |> Enum.filter(&(&1 < version)) |> List.last()
+    do_record_version(below || 0, opts)
+  end
 
   defp do_record_version(version, opts) do
     prefix = Keyword.get(opts, :prefix, "public")
@@ -539,8 +555,8 @@ defmodule Atelier.Migration do
   # existed is a mistake worth naming.
   defp clamp!(version) when is_integer(version) and version >= @initial_version do
     cond do
-      version <= @current_version -> version
-      version <= @squashed_through -> @current_version
+      version in @versions -> version
+      version <= @squashed_through -> @initial_version
       true -> raise ArgumentError, unknown_version(version)
     end
   end
@@ -549,11 +565,12 @@ defmodule Atelier.Migration do
 
   defp unknown_version(version) do
     "Atelier has no schema version #{inspect(version)}. This build ships " <>
-      "v#{@current_version}, which is the squash of everything up to " <>
-      "v#{@squashed_through}."
+      "#{Enum.map_join(@versions, " and ", &"v#{&1}")}; v1 is the squash of " <>
+      "everything up to v#{@squashed_through}."
   end
 
   defp module_for(1), do: Atelier.Migrations.V1
+  defp module_for(25), do: Atelier.Migrations.V25
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,

@@ -8,6 +8,33 @@ on it.
 
 ### Since the last note
 
+- **Agents can run where the database is not.** The run path — resolver,
+  engine, recording runs, suites, capture — moved to a new package,
+  `atelier_runner`, under the same module names, and reads and writes through
+  `Atelier.Store`. In-process that is `Atelier.Store.Ecto`, the default, and
+  nothing changes for a host. In a sandbox it is `Atelier.Store.HTTP`, calling
+  the runner API that `atelier_web` serves (`atelier_runner_api/1`), keyed by
+  `config :atelier, runner_keys:`. See `docs/remote-runner.md`.
+- **Schema v25.** Run `Atelier.migrate(to: 25)`: `lock_version` and `runner`
+  on runs, `runner` on test runs, and tables for files a runner uploads
+  (`Atelier.Blobs`, kept in the database by default). Versions 2 to 24 still
+  mean v1.
+- **Two drivers on one composition run cannot run one node twice.** A claim is
+  decided under the run's row lock, and a node whose answer is recorded but not
+  yet merged reads as taken. Before, a second driver could take a node another
+  had just finished and run it again; `Atelier.Test.StoreConformance` found
+  both ways it could happen.
+- **A stale write to a run is refused, not lost.** The engine's writes carry
+  `lock_version`. A driver that loses a race reads the run again and re-applies
+  its change.
+- **A suite reads once and records once.** `Atelier.Tests.Runner` takes its
+  cases, fixtures and revision in one manifest, and writes the test run and every
+  result in one transaction.
+- **Trace batches are idempotent on `(trace_id, seq)`**, so a batch retried
+  after a lost answer cannot double a trace's counts.
+- **Seeding middleware contracts** is `Atelier.Middleware.seed/0`, behind the
+  same `Atelier.seed_middleware_contracts/0`.
+
 - **The example host has its own repository.** `examples/hello_agent` moved,
   with its history, to `atelier_examples/hello_agent`, and takes the packages
   through `ATELIER_DEPS` like the other repositories do.

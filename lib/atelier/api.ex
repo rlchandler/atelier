@@ -1,9 +1,21 @@
 defmodule Atelier.API do
-  @facades [Atelier, Atelier.Test, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]
+  @facades [
+    Atelier,
+    Atelier.Runner,
+    Atelier.Test,
+    Atelier.Test.Suite,
+    Atelier.Test.RuntimeConformance,
+    Atelier.Test.StoreConformance
+  ]
 
   # A macro has to be imported where it expands, so the module a host writes
   # `use` against is public by construction.
-  @macros [Atelier.Router, Atelier.Test.Suite, Atelier.Test.RuntimeConformance]
+  @macros [
+    Atelier.Router,
+    Atelier.Test.Suite,
+    Atelier.Test.RuntimeConformance,
+    Atelier.Test.StoreConformance
+  ]
 
   # Structs a host holds, matches on, or builds. Public because a pattern match
   # names its module.
@@ -18,6 +30,9 @@ defmodule Atelier.API do
     Atelier.Runtime.LangChain,
     Atelier.Correlation.Ambient,
     Atelier.Migration,
+    Atelier.Store.Ecto,
+    Atelier.Store.HTTP,
+    Atelier.Blobs.Database,
     Atelier.API
   ]
 

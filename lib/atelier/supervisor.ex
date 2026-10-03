@@ -1,7 +1,8 @@
 defmodule Atelier.Supervisor do
   @moduledoc """
-  What the library runs: the cache invalidator that keeps every node's
-  definitions current, and the trace Collector that writes capture.
+  What the library runs: the runner's processes (`Atelier.Runner.Supervisor` —
+  the cache invalidator that keeps every node's definitions current, and the
+  trace Collector that writes capture), and the assistant's turns.
 
   Always started, including when capture is off — the Collector is simply
   idle then, and one idle GenServer is not worth conditional supervision.
@@ -16,8 +17,7 @@ defmodule Atelier.Supervisor do
   @impl true
   def init(_opts) do
     children = [
-      Atelier.CacheInvalidator,
-      Atelier.Traces.Collector,
+      Atelier.Runner.Supervisor,
       # Assistant turns run here: a provider call with tools, one per message.
       {Task.Supervisor, name: Atelier.Assistant.Tasks}
     ]

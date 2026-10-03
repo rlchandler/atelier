@@ -64,6 +64,8 @@ defmodule Atelier.MixProject do
   # when the code that needs it lands rather than pre-emptively.
   #
   #   atelier_spec       — the values and ports this app persists and dispatches
+  #   atelier_runner     — the run path: resolver, engine, runs, suites, capture.
+  #                        This package is its database (`Atelier.Store.Ecto`)
   #   ecto_sql           — the schemas, and the migration module the host calls
   #   phoenix_pubsub     — cache invalidation when a version is published
   #   plug_crypto        — encrypting a stored environment key, and comparing
@@ -78,6 +80,7 @@ defmodule Atelier.MixProject do
   defp deps do
     [
       sibling(:atelier_spec),
+      sibling(:atelier_runner),
       {:ecto_sql, "~> 3.10"},
       {:jason, "~> 1.4"},
       {:phoenix_pubsub, "~> 2.1"},
@@ -162,6 +165,7 @@ defmodule Atelier.MixProject do
     [
       {"Start here", [Atelier]},
       {"Installing it", [Atelier.Migration]},
+      {"Where the database is", [Atelier.Store.Ecto, Atelier.Blobs, Atelier.Blobs.Database]},
       {"Ports you may implement",
        [
          Atelier.Runtime,

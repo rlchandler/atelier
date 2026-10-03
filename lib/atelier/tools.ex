@@ -118,40 +118,18 @@ defmodule Atelier.Tools do
     end
   end
 
-  @doc "Whether an implementation for `name` resolves on this node."
-  @spec implemented?(String.t()) :: boolean()
-  def implemented?(name), do: registry().implemented?(name)
+  # The run-time half — what is implemented here, running a tool, and whether
+  # one may be run — lives with the code that runs agents.
+  alias Atelier.Tools.Implementations
 
-  @doc "The implementing module for `name`, or nil."
-  @spec implementation(String.t()) :: module() | nil
-  def implementation(name), do: registry().implementation(name)
-
-  @doc "Every tool name this node has code for."
-  @spec implementations() :: [String.t()]
-  def implementations, do: registry().implementations()
-
-  @doc """
-  Run a tool for real.
-
-  The one call in this library that makes something happen, and it is a
-  delegation: the host owns behaviour, and this asks. Callers are expected to
-  have checked `invocable?/1` first — that check is about whether a tool *may*
-  ever be run, and it is not this function's job to second-guess a caller that
-  already made that decision.
-  """
-  @spec invoke(String.t(), map(), map()) :: {:ok, term()} | {:error, term()}
-  def invoke(name, args, context), do: registry().invoke(name, args, context)
-
-  @doc """
-  The tools named by `definition` that nothing implements here.
-
-  This is the check the publish gate runs. Empty means publishable; anything else
-  is the list of promises the definition makes that this deployment cannot keep.
-  """
-  @spec unimplemented([String.t()]) :: [String.t()]
-  def unimplemented(tool_names) when is_list(tool_names) do
-    Enum.reject(tool_names, &implemented?/1)
-  end
+  defdelegate implemented?(name), to: Implementations
+  defdelegate implementation(name), to: Implementations
+  defdelegate implementations(), to: Implementations
+  defdelegate invoke(name, args, context), to: Implementations
+  defdelegate declaration(name), to: Implementations
+  defdelegate unimplemented(tool_names), to: Implementations
+  defdelegate invocable?(contract), to: Implementations
+  defdelegate not_invocable(tool_names), to: Implementations
 
   @doc """
   Whether the code behind `contract` does what it promises.
@@ -163,23 +141,6 @@ defmodule Atelier.Tools do
   @spec fulfilment(ToolContract.t()) :: :ok | {:error, [String.t()]}
   def fulfilment(%ToolContract{} = contract) do
     Fulfilment.check(contract, declaration(contract.name))
-  end
-
-  @doc """
-  Tools among `tool_names` that may never be executed from here.
-
-  A tool is invocable when it is declared side-effect-free or declares how it can
-  be run safely. Anything else is refused — the absence of a declaration reads as
-  a refusal rather than as permission, which is the only safe default when the
-  tool might be `run_opentofu`.
-  """
-  @spec not_invocable([String.t()]) :: [String.t()]
-  def not_invocable(tool_names) when is_list(tool_names) do
-    tool_names
-    |> Enum.map(&{&1, get(&1)})
-    |> Enum.reject(fn {_name, contract} -> contract && invocable?(contract) end)
-    |> Enum.map(fn {name, _contract} -> name end)
-    |> Enum.sort()
   end
 
   @doc "Contracts among `tool_names` whose implementation does not fulfil them."
@@ -195,34 +156,6 @@ defmodule Atelier.Tools do
     end)
     |> Enum.sort()
   end
-
-  @doc "What the implementation of `name` declares it fulfils, or nil."
-  @spec declaration(String.t()) :: map() | nil
-  def declaration(name) do
-    registry = registry()
-
-    if Config.exports?(registry, :declaration, 1) do
-      registry.declaration(name)
-    else
-      nil
-    end
-  end
-
-  @doc """
-  Whether a tool may be invoked for real in a tool experiment.
-
-  Side-effect-free tools may. Anything else may only if it has declared how it
-  can be run safely — a scratch workspace, a dry-run flag. A tool with no
-  declared sandbox is never invoked, which is why the absence of one reads as a
-  refusal rather than as permission.
-  """
-  @spec invocable?(ToolContract.t()) :: boolean()
-  def invocable?(%ToolContract{side_effect_free: true}), do: true
-
-  def invocable?(%ToolContract{sandbox_mode: mode}) when is_map(mode) and map_size(mode) > 0,
-    do: true
-
-  def invocable?(%ToolContract{}), do: false
 
   @doc "Contracts an MCP client can list. Retired and unimplemented ones are omitted."
   @spec mcp_tools() :: [map()]
@@ -260,6 +193,5 @@ defmodule Atelier.Tools do
     end
   end
 
-  defp registry, do: Config.tool_registry()
   defp repo, do: Config.repo!()
 end
