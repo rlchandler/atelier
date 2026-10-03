@@ -183,7 +183,16 @@ defmodule Atelier.Store.Ecto do
   end
 
   @impl true
-  def claim_node(%Run{} = run, claim), do: claim_node(run, Map.new(claim), 0)
+  def claim_node(%Run{} = run, claim) do
+    claim = Map.new(claim)
+
+    # A claim that names its own id and already landed — a request retried after
+    # its answer was lost — is answered with itself, not `:taken`.
+    case claim[:id] && repo().get(Run, claim[:id]) do
+      %Run{parent_run_id: parent} = existing when parent == run.id -> {:ok, existing}
+      _ -> claim_node(run, claim, 0)
+    end
+  end
 
   # One transaction holding the composition run's row lock, so every claim on a
   # run is decided against the same truth. Without the lock there was a gap: a
@@ -205,36 +214,40 @@ defmodule Atelier.Store.Ecto do
           |> lock("FOR UPDATE")
           |> repo().one()
 
-        if is_nil(stored) or
-             Map.has_key?((stored.execution || %{})["completed"] || %{}, claim.node_id) do
-          :taken
-        else
-          iteration = next_iteration(stored, claim.node_id)
-
-          attrs =
-            stored
-            |> Subject.of()
-            |> Subject.columns()
-            |> Map.merge(%{
-              status: "running",
-              mode: claim[:mode],
-              request: %{},
-              parent_run_id: stored.id,
-              node_id: claim.node_id,
-              iteration: iteration,
-              predecessor_run_ids: predecessor_run_ids(stored, claim[:predecessors] || []),
-              label: claim_label(claim, iteration),
-              runner: claim[:runner],
-              seq: next_seq(Subject.of(stored))
-            })
-
-          case %Run{} |> Run.changeset(attrs) |> repo().insert() do
-            {:ok, claim_run} -> {:ok, claim_run}
-            {:error, changeset} -> repo().rollback(changeset)
-          end
+        case next_visit(stored, claim.node_id) do
+          :taken -> :taken
+          iteration -> insert_claim(stored, claim, iteration)
         end
       end)
 
+    finish_claim(result, run, claim, retries)
+  end
+
+  defp insert_claim(stored, claim, iteration) do
+    attrs =
+      stored
+      |> Subject.of()
+      |> Subject.columns()
+      |> Map.merge(%{
+        status: "running",
+        mode: claim[:mode],
+        request: %{},
+        parent_run_id: stored.id,
+        node_id: claim.node_id,
+        iteration: iteration,
+        predecessor_run_ids: predecessor_run_ids(stored, claim[:predecessors] || []),
+        label: claim_label(claim, iteration),
+        runner: claim[:runner],
+        seq: next_seq(Subject.of(stored))
+      })
+
+    case %Run{id: claim[:id]} |> Run.changeset(attrs) |> repo().insert() do
+      {:ok, claim_run} -> {:ok, claim_run}
+      {:error, changeset} -> repo().rollback(changeset)
+    end
+  end
+
+  defp finish_claim(result, run, claim, retries) do
     case result do
       {:ok, :taken} ->
         :taken
@@ -268,26 +281,44 @@ defmodule Atelier.Store.Ecto do
      |> repo().all()}
   end
 
-  # The highest **settled** attempt, plus one. Settled matters both ways:
+  # Which visit a new claim would be, or `:taken`. Read under the run's row lock.
   #
-  #   * a node that failed or completed has a row at that iteration, so the next
-  #     attempt needs a new number — which `execution["iterations"]` could not
-  #     give, because it is only written on completion;
-  #   * a node that is *running* is deliberately not counted, so a second driver
-  #     asking at the same moment computes the same number and collides with the
-  #     running row. That collision is the concurrency control — it is what makes
-  #     "held by one caller" mean anything — so it has to stay a collision.
-  defp next_iteration(run, node_id) do
-    highest =
-      Run
-      |> where(
-        [r],
-        r.parent_run_id == ^run.id and r.node_id == ^node_id and r.status != "running"
-      )
-      |> select([r], max(r.iteration))
-      |> repo().one()
+  # The node's latest attempt decides it:
+  #
+  #   * none — the first visit;
+  #   * one still running — another driver holds the node;
+  #   * one that finished but that the run has not recorded as this node's
+  #     completion — another driver is between recording the node's answer
+  #     (`Runs.run/4` writes into the claim row) and merging it into the run.
+  #     Treating that as settled let a second driver run a finished node again;
+  #   * one that failed, or that completed and was rewound since — the next
+  #     visit, numbered after it.
+  #
+  # A node the run already records as completed is taken, whatever its rows say.
+  defp next_visit(nil, _node_id), do: :taken
 
-    (highest || 0) + 1
+  defp next_visit(run, node_id) do
+    execution = run.execution || %{}
+
+    if Map.has_key?(execution["completed"] || %{}, node_id) do
+      :taken
+    else
+      latest =
+        Run
+        |> where([r], r.parent_run_id == ^run.id and r.node_id == ^node_id)
+        |> order_by([r], desc: r.iteration)
+        |> limit(1)
+        |> repo().one()
+
+      merged = (execution["iterations"] || %{})[node_id]
+
+      cond do
+        is_nil(latest) -> 1
+        latest.status == "running" -> :taken
+        latest.status == "completed" and merged != latest.iteration -> :taken
+        true -> latest.iteration + 1
+      end
+    end
   end
 
   defp predecessor_run_ids(_run, []), do: []
