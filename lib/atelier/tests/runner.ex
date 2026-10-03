@@ -23,22 +23,26 @@ defmodule Atelier.Tests.Runner do
   Real provider calls costing real money. A parallel suite that half-fails leaves
   a bill and an unclear picture.
 
+  ## One read, one write
+
+  A suite reads everything it needs in one answer — the cases, their fixtures,
+  the suite revision — and records the run and every result in one write
+  (`Atelier.Store.suite_manifest/1`, `record_test_run/2`). Over a network that
+  is two requests instead of one per case, and a connection lost halfway cannot
+  leave a test run with half its results.
+
   Internal. The public API is `Atelier`.
   """
 
   require Logger
 
-  alias Atelier.Config
   alias Atelier.Definition
-  alias Atelier.Fixtures
-  alias Atelier.Runs
+  alias Atelier.Runs.Execution, as: Runs
   alias Atelier.Schema.TestCase
-  alias Atelier.Schema.TestResult
-  alias Atelier.Schema.TestRun
-  alias Atelier.Tests
+  alias Atelier.Store
   alias Atelier.Tests.Assertion
   alias Atelier.Tests.Budget
-  alias Atelier.Tests.Cassette
+  alias Atelier.Tests.Playback, as: Cassette
   alias Atelier.Subject
   alias Atelier.Tools.Invocation
 
@@ -55,30 +59,29 @@ defmodule Atelier.Tests.Runner do
   @spec run_tool_suite(keyword()) :: {:ok, map()} | {:error, term()}
   def run_tool_suite(opts \\ []) do
     tool_name = Keyword.get(opts, :tool_name)
-    population = Tests.list_tool_cases(tool_name)
-    cases = select(population, Keyword.get(opts, :case_ids))
-    started = DateTime.utc_now()
-    results = Enum.map(cases, &from_tool/1)
+    scope = if tool_name, do: Subject.tool(tool_name), else: :tools
 
-    columns = if tool_name, do: %{subject: "tool", tool_name: tool_name}, else: %{subject: "tool"}
+    with {:ok, manifest} <- Store.suite_manifest(scope) do
+      population = manifest.cases
+      cases = select(population, Keyword.get(opts, :case_ids))
+      started = DateTime.utc_now()
+      results = Enum.map(cases, &from_tool/1)
 
-    {:ok, test_run} =
-      %TestRun{}
-      |> TestRun.changeset(
-        columns
-        |> Map.merge(Atelier.Runs.target_attrs(opts))
-        |> Map.merge(%{
-          agent_id: Keyword.get(opts, :agent_id),
-          started_at: started,
-          finished_at: DateTime.utc_now(),
-          selection: Enum.map(cases, & &1.id),
-          partial: partial?(population, cases)
-        })
-        |> Map.merge(tally(results))
-      )
-      |> repo().insert()
+      columns =
+        if tool_name, do: %{subject: "tool", tool_name: tool_name}, else: %{subject: "tool"}
 
-    {:ok, Map.put(test_run, :results, Enum.map(results, &store_result(test_run, &1)))}
+      columns
+      |> Map.merge(Runs.target_attrs(opts))
+      |> Map.merge(%{
+        agent_id: Keyword.get(opts, :agent_id),
+        started_at: started,
+        finished_at: DateTime.utc_now(),
+        selection: Enum.map(cases, & &1.id),
+        partial: partial?(population, cases)
+      })
+      |> Map.merge(tally(results))
+      |> record(results, nil)
+    end
   end
 
   @doc """
@@ -105,73 +108,78 @@ defmodule Atelier.Tests.Runner do
 
   def run_suite(subject_or_id, definition, opts) do
     subject = Subject.from(subject_or_id)
-    population = Tests.list(subject)
-    cases = select(population, Keyword.get(opts, :case_ids))
-    mode = Keyword.get(opts, :mode, :live)
-    estimate = Budget.estimate(cases, mode: mode, model: model_of(definition))
 
-    # Checked before anything runs. A suite that discovers it is over budget
-    # halfway through has already spent the money it was trying not to.
-    case Budget.check(estimate) do
-      :ok -> do_run_suite(subject, definition, population, cases, estimate, opts)
-      {:error, over} -> {:error, {:over_budget, over}}
+    with {:ok, manifest} <- Store.suite_manifest(subject) do
+      population = manifest.cases
+      cases = select(population, Keyword.get(opts, :case_ids))
+      mode = Keyword.get(opts, :mode, :live)
+      estimate = Budget.estimate(cases, mode: mode, model: model_of(definition))
+
+      # Checked before anything runs. A suite that discovers it is over budget
+      # halfway through has already spent the money it was trying not to.
+      case Budget.check(estimate) do
+        :ok -> do_run_suite(subject, definition, manifest, cases, estimate, opts)
+        {:error, over} -> {:error, {:over_budget, over}}
+      end
     end
   end
 
-  defp do_run_suite(subject, definition, population, cases, estimate, opts) do
+  defp do_run_suite(subject, definition, manifest, cases, estimate, opts) do
     # A revision identifies a case set for a publish gate, which tools do not
-    # have: a tool ships when its code ships.
-    revision_id =
-      case subject.kind do
-        :tool ->
-          nil
+    # have: a tool ships when its code ships. The manifest minted it — or, when
+    # it could not, the run goes ahead without one rather than failing.
+    revision_id = if subject.kind == :tool, do: nil, else: manifest.revision_id
 
-        _ ->
-          case Tests.current_revision(subject) do
-            {:ok, revision} ->
-              revision.id
-
-            # A revision names a case set so a publish gate can say which one it
-            # checked. Failing to mint one is worth a log and a run without it,
-            # not an error tuple cast into a `binary_id` column — which is what
-            # `with/1` quietly did here, so the whole suite run failed to insert
-            # and the reason was three layers away from the cause.
-            {:error, reason} ->
-              Logger.warning(
-                "[atelier] no suite revision for #{inspect(subject)}: " <>
-                  inspect(reason)
-              )
-
-              nil
-          end
-      end
+    if is_nil(revision_id) and subject.kind != :tool do
+      Logger.warning("[atelier] no suite revision for #{inspect(subject)}")
+    end
 
     started = DateTime.utc_now()
+    opts = Keyword.put(opts, :fixtures, manifest.fixtures)
 
     results = Enum.map(cases, &evaluate_case(&1, subject, definition, opts))
 
-    {:ok, test_run} =
-      %TestRun{}
-      |> TestRun.changeset(
-        subject
-        |> Subject.columns()
-        |> Map.merge(Atelier.Runs.target_attrs(opts))
-        |> Map.merge(%{
-          agent_version_id: Keyword.get(opts, :version_id),
-          definition_hash: hash_of(definition),
-          suite_revision_id: revision_id,
-          started_at: started,
-          finished_at: DateTime.utc_now(),
-          selection: Enum.map(cases, & &1.id),
-          partial: partial?(population, cases)
-        })
-        |> Map.merge(tally(results))
-      )
-      |> repo().insert()
+    subject
+    |> Subject.columns()
+    |> Map.merge(Runs.target_attrs(opts))
+    |> Map.merge(%{
+      agent_version_id: Keyword.get(opts, :version_id),
+      definition_hash: hash_of(definition),
+      suite_revision_id: revision_id,
+      started_at: started,
+      finished_at: DateTime.utc_now(),
+      selection: Enum.map(cases, & &1.id),
+      partial: partial?(manifest.cases, cases)
+    })
+    |> Map.merge(tally(results))
+    |> record(results, estimate)
+  end
 
-    stored = Enum.map(results, &store_result(test_run, &1))
+  # The test run and every result, in one write — chosen an id here, so a
+  # retried write records once.
+  defp record(attrs, results, estimate) do
+    attrs = Map.put(attrs, :id, Ecto.UUID.generate())
 
-    {:ok, test_run |> Map.put(:results, stored) |> Map.put(:estimate, estimate)}
+    case Store.record_test_run(attrs, Enum.map(results, &result_attrs/1)) do
+      {:ok, test_run, stored} ->
+        test_run = Map.put(test_run, :results, stored)
+        {:ok, if(estimate, do: Map.put(test_run, :estimate, estimate), else: test_run)}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp result_attrs(result) do
+    %{
+      test_case_id: result.test_case.id,
+      outcome: result.outcome,
+      samples_run: result.samples_run,
+      samples_passed: result.samples_passed,
+      assertion_results: result.assertion_results,
+      run_ids: result.run_ids,
+      required: result.required
+    }
   end
 
   # A selection of everything is not partial. What makes a run partial is that
@@ -280,7 +288,7 @@ defmodule Atelier.Tests.Runner do
   end
 
   defp from_provider(%TestCase{} = test_case, subject, definition, opts) do
-    case fixture_for(test_case) do
+    case fixture_for(test_case, opts) do
       nil ->
         %{
           test_case: test_case,
@@ -391,28 +399,22 @@ defmodule Atelier.Tests.Runner do
 
   defp open_gates(run, _actor), do: {:ok, run}
 
-  defp fixture_for(%TestCase{fixture_id: nil}), do: nil
-  defp fixture_for(%TestCase{fixture_id: id}), do: Fixtures.get(id)
+  # From the manifest, which read every fixture the cases name in one go; asked
+  # for on its own only by a caller that came without one.
+  defp fixture_for(%TestCase{fixture_id: nil}, _opts), do: nil
 
-  defp store_result(test_run, result) do
-    {:ok, stored} =
-      %TestResult{}
-      |> TestResult.changeset(%{
-        test_run_id: test_run.id,
-        test_case_id: result.test_case.id,
-        outcome: result.outcome,
-        samples_run: result.samples_run,
-        samples_passed: result.samples_passed,
-        assertion_results: result.assertion_results,
-        run_ids: result.run_ids,
-        required: result.required
-      })
-      |> repo().insert()
+  defp fixture_for(%TestCase{fixture_id: id}, opts) do
+    case Keyword.get(opts, :fixtures, %{}) do
+      %{^id => fixture} ->
+        fixture
 
-    stored
+      _ ->
+        case Store.get_fixture(id) do
+          {:ok, fixture} -> fixture
+          _ -> nil
+        end
+    end
   end
 
   defp count(results, outcome), do: Enum.count(results, &(&1.outcome == outcome))
-
-  defp repo, do: Config.repo!()
 end

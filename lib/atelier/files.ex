@@ -43,15 +43,16 @@ defmodule Atelier.Files do
   @typedoc """
   A file as the modal shows it.
 
-  `state` says what `content` is: `:on_disk` is the file now; `:missing`,
-  `:denied` and `:unreadable` mean the disk had no answer and `content` falls
-  back to what the call wrote. `differs?` is set when both are known and
+  `state` says what `content` is: `:on_disk` is the file now; `:uploaded` is
+  what a runner elsewhere uploaded from its own disk (`Atelier.Blobs`);
+  `:missing`, `:denied` and `:unreadable` mean neither had an answer and
+  `content` falls back to what the call wrote. `differs?` is set when both are known and
   disagree, which is how a later overwrite shows up.
   """
   @type view :: %{
           path: String.t(),
           name: String.t(),
-          state: :on_disk | :missing | :denied | :unreadable,
+          state: :on_disk | :uploaded | :missing | :denied | :unreadable,
           content: String.t() | nil,
           binary?: boolean(),
           truncated?: boolean(),
@@ -136,18 +137,7 @@ defmodule Atelier.Files do
 
     case read(path) do
       {:ok, content} ->
-        {shown, truncated?} = cap(content)
-        binary? = not text?(shown)
-
-        Map.merge(base, %{
-          state: :on_disk,
-          content: if(binary?, do: nil, else: shown),
-          binary?: binary?,
-          truncated?: truncated?,
-          size: byte_size(content),
-          lines: if(binary?, do: nil, else: line_count(content)),
-          differs?: is_binary(captured) and not binary? and captured != content
-        })
+        view(path, content, captured, :on_disk)
 
       {:error, reason} ->
         Map.merge(base, %{
@@ -157,6 +147,29 @@ defmodule Atelier.Files do
           reason: reason_text(reason)
         })
     end
+  end
+
+  @doc false
+  # A file whose bytes are in hand, as the modal shows it — from the disk, or
+  # from an upload (`Atelier.Blobs.open/3`).
+  @spec view(String.t(), binary(), String.t() | nil, :on_disk | :uploaded) :: view()
+  def view(path, content, captured, state) when is_binary(content) do
+    {shown, truncated?} = cap(content)
+    binary? = not text?(shown)
+
+    %{
+      path: path,
+      name: Path.basename(path),
+      captured: captured,
+      state: state,
+      content: if(binary?, do: nil, else: shown),
+      binary?: binary?,
+      truncated?: truncated?,
+      size: byte_size(content),
+      lines: if(binary?, do: nil, else: line_count(content)),
+      differs?: is_binary(captured) and not binary? and captured != content,
+      reason: nil
+    }
   end
 
   defp read(path) do

@@ -20,7 +20,7 @@ defmodule Atelier.Tools.Modules do
 
   @doc "The modules the host listed."
   @spec modules() :: [module()]
-  def modules, do: Application.get_env(:atelier, :tools, [])
+  def modules, do: Atelier.Config.env(:tools, [])
 
   @impl Atelier.Tools.Registry
   def implemented?(name), do: implementation(name) != nil

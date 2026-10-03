@@ -16,7 +16,7 @@ defmodule Atelier.Engine.Node do
 
   alias Atelier.Engine.Host
   alias Atelier.Resolver
-  alias Atelier.Runs
+  alias Atelier.Runs.Execution, as: Runs
   alias Atelier.Schema.Run
   alias Atelier.Subject
 

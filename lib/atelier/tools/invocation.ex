@@ -25,13 +25,14 @@ defmodule Atelier.Tools.Invocation do
   """
 
   alias Atelier.Config
-  alias Atelier.Runs
+  alias Atelier.Runs.Execution
   alias Atelier.Schema.Fixture
   alias Atelier.Schema.Run
   alias Atelier.Schema.TestCase
   alias Atelier.Schema.ToolContract
+  alias Atelier.Store
   alias Atelier.Subject
-  alias Atelier.Tools
+  alias Atelier.Tools.Implementations
 
   @doc """
   Run a tool case, as far as it is safe to, and record the run.
@@ -45,7 +46,7 @@ defmodule Atelier.Tools.Invocation do
   def run(%TestCase{} = test_case) do
     args = arguments(test_case)
 
-    case Tools.get(test_case.tool_name) do
+    case Implementations.contract(test_case.tool_name) do
       nil ->
         record(test_case.tool_name, nil, test_case.fixture_id, args, :schema,
           status: "error",
@@ -72,7 +73,7 @@ defmodule Atelier.Tools.Invocation do
       case target do
         %ToolContract{} = contract -> contract
         %{definition: %ToolContract{} = contract} -> contract
-        _ -> Tools.get(fixture.tool_name)
+        _ -> Implementations.contract(fixture.tool_name)
       end
 
     case contract do
@@ -95,9 +96,9 @@ defmodule Atelier.Tools.Invocation do
   defp arguments(%TestCase{fixture_id: nil, arguments: args}), do: args || %{}
 
   defp arguments(%TestCase{fixture_id: id, arguments: args}) do
-    case Atelier.Fixtures.get(id) do
-      %Fixture{} = fixture -> Fixture.arguments(fixture)
-      nil -> args || %{}
+    case Store.get_fixture(id) do
+      {:ok, %Fixture{} = fixture} -> Fixture.arguments(fixture)
+      _ -> args || %{}
     end
   end
 
@@ -113,7 +114,7 @@ defmodule Atelier.Tools.Invocation do
     name = contract.name
 
     cond do
-      mode == :invoke and schema.valid? and Tools.invocable?(contract) ->
+      mode == :invoke and schema.valid? and Implementations.invocable?(contract) ->
         invoke(contract, fixture_id, args, schema)
 
       mode == :invoke and schema.valid? ->
@@ -227,7 +228,7 @@ defmodule Atelier.Tools.Invocation do
       |> Map.merge(Map.new(attrs))
 
     try do
-      case Runs.insert(Map.put(base, :seq, Runs.next_seq(subject))) do
+      case Execution.insert(base) do
         {:ok, run} -> run
         {:error, _changeset} -> struct(Run, base)
       end

@@ -82,56 +82,14 @@ defmodule Atelier.Middleware do
     |> repo().insert()
   end
 
-  @doc "Whether an implementation for `name` resolves on this node."
-  @spec implemented?(String.t()) :: boolean()
-  def implemented?(name) do
-    case registry() do
-      nil -> false
-      registry -> registry.implemented?(name)
-    end
-  end
+  # The run-time half — what is implemented here, and the names a definition
+  # refers to — lives with the code that runs agents.
+  alias Atelier.Middleware.Implementations
 
-  @doc "The implementing module for `name`, or nil."
-  @spec implementation(String.t()) :: module() | nil
-  def implementation(name) do
-    case registry() do
-      nil -> nil
-      registry -> registry.implementation(name)
-    end
-  end
-
-  @doc "Middleware named by a definition that nothing implements here."
-  @spec unimplemented([map()]) :: [String.t()]
-  def unimplemented(entries) do
-    entries
-    |> names()
-    |> Enum.reject(&implemented?/1)
-    |> Enum.sort()
-  end
-
-  @doc """
-  The names a definition's middleware list refers to.
-
-  Tolerates the older shape, `%{"module" => "Sagents.Middleware.Summarization"}`,
-  which is what definitions adopted before contracts existed still carry. The
-  last segment of the module is the name, which is exactly how the contracts are
-  seeded from them.
-  """
-  @spec names([map()]) :: [String.t()]
-  def names(entries) do
-    entries
-    |> List.wrap()
-    |> Enum.map(&name_of/1)
-    |> Enum.reject(&is_nil/1)
-  end
-
-  defp name_of(%{"name" => name}) when is_binary(name), do: name
-  defp name_of(%{name: name}) when is_binary(name), do: name
-
-  defp name_of(%{"module" => module}) when is_binary(module),
-    do: module |> String.split(".") |> List.last()
-
-  defp name_of(_entry), do: nil
+  defdelegate implemented?(name), to: Implementations
+  defdelegate implementation(name), to: Implementations
+  defdelegate unimplemented(entries), to: Implementations
+  defdelegate names(entries), to: Implementations
 
   defp next_version(nil), do: 1
 
@@ -146,6 +104,5 @@ defmodule Atelier.Middleware do
     if implemented?(name), do: "ready", else: "awaiting_implementation"
   end
 
-  defp registry, do: Config.middleware_registry()
   defp repo, do: Config.repo!()
 end

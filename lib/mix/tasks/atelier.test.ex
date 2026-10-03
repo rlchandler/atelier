@@ -40,13 +40,10 @@ defmodule Mix.Tasks.Atelier.Test do
 
   use Mix.Task
 
-  alias Atelier.Compositions
-  alias Atelier.Definitions
+  alias Atelier.Store
   alias Atelier.Subject
-  alias Atelier.Tests
   alias Atelier.Tests.Budget
   alias Atelier.Tests.Runner
-  alias Atelier.Tools
 
   @switches [
     agent: :string,
@@ -74,55 +71,42 @@ defmodule Mix.Tasks.Atelier.Test do
     end
   end
 
+  # Pulling from another environment needs the control plane, which a runner
+  # in a sandbox does not have.
   defp refresh(opts) do
     from = opts[:from] || Mix.raise("--refresh needs --from ENVIRONMENT")
+
+    unless Mix.Task.get("atelier.pull"),
+      do: Mix.raise("--refresh needs the atelier package, which can pull from #{from}")
+
     Mix.shell().info("Refreshing definitions from #{from}...")
     Mix.Task.run("atelier.pull", ["--from", from])
   end
 
-  # One named subject, or every subject that has a case.
+  # One named subject, or every subject that has a case. Read through the
+  # store, so the same task runs a suite in a sandbox with no database.
   defp subjects_to_run(opts) do
+    subjects = ok!(Store.suite_subjects(), "list the subjects with cases")
+
     cond do
-      opts[:agent] -> [agent_subject(opts[:agent])]
-      opts[:tool] -> [tool_subject(opts[:tool])]
-      opts[:composition] -> [composition_subject(opts[:composition])]
-      true -> every_subject()
+      key = opts[:agent] -> [named(subjects, :agent, key)]
+      name = opts[:tool] -> [named(subjects, :tool, name)]
+      key = opts[:composition] -> [named(subjects, :composition, key)]
+      true -> subjects
     end
   end
 
-  defp every_subject do
-    agents = for agent <- Definitions.list_agents(), do: Subject.agent(agent)
-    tools = for contract <- Tools.list(), do: Subject.tool(contract.name)
-    compositions = for composition <- Compositions.list(), do: Subject.composition(composition)
-
-    Enum.filter(agents ++ tools ++ compositions, &(Tests.list(&1) != []))
-  end
-
-  defp agent_subject(key) do
-    case Definitions.get_agent_by_key(key) do
-      nil -> Mix.raise("no agent #{inspect(key)}")
-      agent -> Subject.agent(agent)
-    end
-  end
-
-  defp tool_subject(name) do
-    case Tools.get(name) do
-      nil -> Mix.raise("no tool #{inspect(name)}")
-      contract -> Subject.tool(contract.name)
-    end
-  end
-
-  defp composition_subject(key) do
-    case Compositions.get(key) do
-      nil -> Mix.raise("no composition #{inspect(key)}")
-      composition -> Subject.composition(composition)
-    end
+  defp named(subjects, kind, key) do
+    Enum.find(subjects, &(&1.kind == kind and &1.key == key)) ||
+      Mix.raise("no #{kind} #{inspect(key)} with test cases")
   end
 
   defp run_subject(subject, mode) do
-    case Runner.run_suite(subject, definition_of(subject), suite_opts(subject, mode)) do
+    manifest = ok!(Store.suite_manifest(subject), "read the suite for #{label(subject)}")
+
+    case Runner.run_suite(subject, definition_of(subject, manifest), suite_opts(subject, mode)) do
       {:ok, test_run} ->
-        report_subject(subject, test_run)
+        report_subject(subject, manifest.cases, test_run)
         test_run
 
       {:error, {:over_budget, over}} ->
@@ -130,30 +114,28 @@ defmodule Mix.Tasks.Atelier.Test do
         # a lie, and a drop policy lets coverage rot without anyone deciding to.
         Mix.shell().error(Budget.explain(over))
         Mix.raise("suite for #{label(subject)} is over budget")
+
+      {:error, reason} ->
+        Mix.raise("suite for #{label(subject)} could not run: #{inspect(reason)}")
     end
   end
 
   # What each kind of subject is run against: an agent's live definition, a
-  # tool's contract, a composition's live version.
-  defp definition_of(%Subject{kind: :agent, key: key}) do
-    {:ok, definition, _version} = Definitions.active_definition(key)
-    definition
-  end
+  # tool's contract, a composition's live version — all from the manifest.
+  defp definition_of(%Subject{kind: :composition} = subject, %{live: nil}),
+    do: Mix.raise("#{label(subject)} has no live version")
 
-  defp definition_of(%Subject{kind: :tool, id: name}), do: Tools.get(name)
+  defp definition_of(%Subject{kind: :agent} = subject, %{live: nil}),
+    do: Mix.raise("#{label(subject)} has no live definition")
 
-  defp definition_of(%Subject{kind: :composition, key: key}) do
-    Compositions.active_version(key) ||
-      Mix.raise("composition #{inspect(key)} has no live version")
-  end
+  defp definition_of(_subject, %{live: live}), do: live
 
   # A composition case has no cassette to play: it runs or it does not run.
   defp suite_opts(%Subject{kind: :composition}, _mode), do: [mode: :live]
   defp suite_opts(_subject, mode), do: [mode: mode]
 
-  defp report_subject(subject, test_run) do
+  defp report_subject(subject, cases, test_run) do
     Mix.shell().info("#{label(subject)}: #{test_run.passed}/#{test_run.total} passed")
-    cases = Tests.list(subject)
 
     for result <- test_run.results, result.outcome != "pass" do
       name = case_name(cases, result.test_case_id)
@@ -166,6 +148,9 @@ defmodule Mix.Tasks.Atelier.Test do
       end
     end
   end
+
+  defp ok!({:ok, value}, _what), do: value
+  defp ok!({:error, reason}, what), do: Mix.raise("could not #{what}: #{inspect(reason)}")
 
   defp label(%Subject{kind: :agent, key: key}), do: "agent #{key}"
   defp label(%Subject{kind: :tool, id: name}), do: "tool #{name}"

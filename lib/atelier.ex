@@ -14,7 +14,7 @@ defmodule Atelier do
       children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
 
       # a migration
-      def up, do: Atelier.migrate(to: 1)
+      def up, do: Atelier.migrate(to: 25)
       def down, do: Atelier.migrate(down_to: 0)
 
       # a router
@@ -253,7 +253,7 @@ defmodule Atelier do
   @doc """
   Run the library's migrations, from a host migration file.
 
-      def up, do: Atelier.migrate(to: 1)
+      def up, do: Atelier.migrate(to: 25)
       def down, do: Atelier.migrate(down_to: 0)
 
   Versioned rather than one big schema, so a host upgrading the package gets a

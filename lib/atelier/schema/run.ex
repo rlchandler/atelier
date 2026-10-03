@@ -75,6 +75,14 @@ defmodule Atelier.Schema.Run do
     field(:rating, :integer)
     field(:notes, :string)
 
+    # Bumped on every write the engine makes, so two drivers on one run cannot
+    # silently overwrite each other's `execution` — see `Atelier.Store`.
+    field(:lock_version, :integer, default: 1)
+
+    # The runner key a run arrived under, when it arrived through the runner
+    # API; nil for a run written in-process.
+    field(:runner, :string)
+
     timestamps()
   end
 
@@ -102,7 +110,8 @@ defmodule Atelier.Schema.Run do
     :error,
     :latency_ms,
     :token_usage,
-    :estimated_cost
+    :estimated_cost,
+    :runner
   ]
 
   @doc false

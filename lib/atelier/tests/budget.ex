@@ -24,7 +24,7 @@ defmodule Atelier.Tests.Budget do
 
   alias Atelier.Config
   alias Atelier.Schema.TestCase
-  alias Atelier.Tests.Cassette
+  alias Atelier.Tests.Playback, as: Cassette
 
   # Deliberately crude. This is a guard rail, not an invoice: it needs to be
   # roughly right and never wrong in the direction of pretending a run is free.

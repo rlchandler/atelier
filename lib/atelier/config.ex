@@ -28,8 +28,22 @@ defmodule Atelier.Config do
         cassette_cadence: :weekly,
         budget_cap: nil
 
+  ## Where it is read from
+
+  `config :atelier, ...` in a host that has the whole library. A runner that
+  ships only `atelier_runner` — a sandbox with no database — has no `:atelier`
+  application, and configuring one would earn a warning at every boot, so it
+  writes `config :atelier_runner, ...` instead. Every key is read from
+  `:atelier_runner` first and `:atelier` second (`env/2`), so the two never need
+  to agree on which one a key lives in.
+
   Internal. The public API is `Atelier`.
   """
+
+  # The store a host with the whole library gets without configuring one. Named
+  # as a value rather than called: `atelier` ships it, and a runner without
+  # `atelier` configures `Atelier.Store.HTTP` instead.
+  @default_store Atelier.Store.Ecto
 
   @defaults [
     quarantine_flips: 3,
@@ -61,7 +75,7 @@ defmodule Atelier.Config do
   """
   @spec middleware_registry() :: module()
   def middleware_registry,
-    do: Application.get_env(:atelier, :middleware_registry, Atelier.Middleware.Modules)
+    do: env(:middleware_registry, Atelier.Middleware.Modules)
 
   @doc """
   The `Atelier.Runtime` implementation, or nil.
@@ -72,7 +86,7 @@ defmodule Atelier.Config do
   raise on the way to saying so.
   """
   @spec runtime() :: module() | nil
-  def runtime, do: Application.get_env(:atelier, :runtime)
+  def runtime, do: env(:runtime)
 
   @doc "The `Atelier.Runtime` implementation. Raises when unconfigured."
   @spec runtime!() :: module()
@@ -86,7 +100,7 @@ defmodule Atelier.Config do
   which is all a host has to write.
   """
   @spec tool_registry() :: module()
-  def tool_registry, do: Application.get_env(:atelier, :tool_registry, Atelier.Tools.Modules)
+  def tool_registry, do: env(:tool_registry, Atelier.Tools.Modules)
 
   @doc """
   Whether a host-supplied module exports a function.
@@ -114,7 +128,7 @@ defmodule Atelier.Config do
   around.
   """
   @spec context_registry() :: module() | nil
-  def context_registry, do: Application.get_env(:atelier, :context_registry)
+  def context_registry, do: env(:context_registry)
 
   @doc """
   The host's `Atelier.Engine.Host` implementation, or nil.
@@ -123,7 +137,7 @@ defmodule Atelier.Config do
   nodes on its own and a host only adds what production needs around them.
   """
   @spec engine_host() :: module() | nil
-  def engine_host, do: Application.get_env(:atelier, :engine_host)
+  def engine_host, do: env(:engine_host)
 
   @doc """
   Whether this node may spend on a provider for a run that is not the host's own.
@@ -139,7 +153,7 @@ defmodule Atelier.Config do
   """
   @spec spend?() :: boolean()
   def spend? do
-    case Application.get_env(:atelier, :spend) do
+    case env(:spend) do
       nil ->
         true
 
@@ -156,15 +170,15 @@ defmodule Atelier.Config do
 
   @doc "The host's `Atelier.Correlation.Links` implementation, or nil."
   @spec correlation_links() :: module() | nil
-  def correlation_links, do: Application.get_env(:atelier, :correlation_links)
+  def correlation_links, do: env(:correlation_links)
 
   @doc "The host's `Atelier.Files` implementation, or nil: which tools write files, and reading them back."
   @spec files() :: module() | nil
-  def files, do: Application.get_env(:atelier, :files)
+  def files, do: env(:files)
 
   @doc "The assistant's model: `[provider:, model:, temperature:]`. Unset means no assistant."
   @spec assistant() :: keyword()
-  def assistant, do: Application.get_env(:atelier, :assistant, [])
+  def assistant, do: env(:assistant, [])
 
   @doc "The host's `Phoenix.PubSub` server. Raises when unconfigured."
   @spec pubsub!() :: atom()
@@ -212,15 +226,57 @@ defmodule Atelier.Config do
   @doc "Any policy setting, with its default applied."
   @spec setting(atom()) :: term()
   def setting(key) do
-    Application.get_env(:atelier, key, Keyword.fetch!(@defaults, key))
+    env(key, Keyword.fetch!(@defaults, key))
   end
 
   @doc "Every policy setting with its resolved value."
   @spec settings() :: keyword()
   def settings, do: Enum.map(@defaults, fn {key, _} -> {key, setting(key)} end)
 
+  @doc """
+  One configuration key: from `:atelier_runner` when that application has it,
+  else from `:atelier`, else `default`. See "Where it is read from".
+  """
+  @spec env(atom(), term()) :: term()
+  def env(key, default \\ nil) do
+    case Application.fetch_env(:atelier_runner, key) do
+      {:ok, value} -> value
+      :error -> Application.get_env(:atelier, key, default)
+    end
+  end
+
+  @doc """
+  The `Atelier.Store` in use.
+
+      config :atelier, store: Atelier.Store.Ecto
+      config :atelier_runner, store: {Atelier.Store.HTTP, base_url: "…", key: "…"}
+
+  `Atelier.Store.Ecto` — the host's own database — unless one is named.
+  """
+  @spec store() :: module()
+  def store do
+    case env(:store) do
+      nil -> @default_store
+      {module, _opts} when is_atom(module) -> module
+      module when is_atom(module) -> module
+    end
+  end
+
+  @doc "The options given with the store, when it was configured as `{module, opts}`."
+  @spec store_opts() :: keyword()
+  def store_opts do
+    case env(:store) do
+      {_module, opts} when is_list(opts) -> opts
+      _ -> []
+    end
+  end
+
+  @doc "The host's `Phoenix.PubSub` server, or nil — a runner in a sandbox has none."
+  @spec pubsub() :: atom() | nil
+  def pubsub, do: env(:pubsub)
+
   defp fetch!(key) do
-    case Application.get_env(:atelier, key) do
+    case env(key) do
       nil -> raise ArgumentError, missing(key)
       value -> value
     end

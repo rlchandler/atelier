@@ -46,6 +46,9 @@ defmodule Atelier.Schema.TestRun do
     field(:skipped, :integer, default: 0)
     field(:required_failed, :integer, default: 0)
 
+    # The runner key this test run arrived under, when a runner ran it.
+    field(:runner, :string)
+
     timestamps()
   end
 
@@ -70,7 +73,8 @@ defmodule Atelier.Schema.TestRun do
       :passed,
       :failed,
       :skipped,
-      :required_failed
+      :required_failed,
+      :runner
     ])
 
     # No `agent_id` requirement: a run of tool cases belongs to no agent, because

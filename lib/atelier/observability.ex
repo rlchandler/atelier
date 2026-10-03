@@ -141,7 +141,7 @@ defmodule Atelier.Observability do
     # Stamped with the origin node so the local Collector ignores our own
     # broadcast: `put_local/2` already applied it here, and re-applying it on
     # delivery would let an in-flight message undo a later reset.
-    case Application.get_env(:atelier, :pubsub) do
+    case Config.pubsub() do
       nil ->
         :ok
 
@@ -169,7 +169,35 @@ defmodule Atelier.Observability do
   @spec settings_topic() :: String.t()
   def settings_topic, do: @topic
 
-  defp overrides, do: :persistent_term.get(@overrides_key, %{})
+  @doc """
+  The switches overridden at runtime on this node, without the configured values.
+
+  What a runner elsewhere copies, so a switch flipped here during an incident
+  reaches the sandboxes too — see `apply_overrides/1`.
+  """
+  @spec overrides() :: %{atom() => term()}
+  def overrides, do: :persistent_term.get(@overrides_key, %{})
+
+  @doc """
+  Replace this node's runtime overrides with `overrides`, as read from where the
+  database is. Unknown keys are ignored rather than raised on: a runner older
+  than the server should keep the switches it knows.
+  """
+  @spec apply_overrides(map()) :: :ok
+  def apply_overrides(overrides) when is_map(overrides) do
+    known =
+      for {key, value} <- overrides,
+          key = known_key(key),
+          not is_nil(key),
+          into: %{},
+          do: {key, value}
+
+    :persistent_term.put(@overrides_key, known)
+  end
+
+  defp known_key(key) when key in @mutable, do: key
+  defp known_key(key) when is_binary(key), do: Enum.find(@mutable, &(Atom.to_string(&1) == key))
+  defp known_key(_key), do: nil
 
   # Allowlists make production capture targeted rather than a firehose: capture
   # exactly the conversation being debugged and nothing else.

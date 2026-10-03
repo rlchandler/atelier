@@ -90,8 +90,7 @@ defmodule Atelier.Request do
       _ ->
         definition.tools
         |> List.wrap()
-        |> Enum.map(&Atelier.Tools.get/1)
-        |> Enum.reject(&is_nil/1)
+        |> Atelier.Tools.Implementations.contracts()
         |> Enum.map(&schema_for/1)
     end
   end

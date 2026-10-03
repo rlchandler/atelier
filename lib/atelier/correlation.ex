@@ -69,8 +69,8 @@ defmodule Atelier.Correlation do
   """
   @spec fields() :: [Field.t()]
   def fields do
-    :atelier
-    |> Application.get_env(:correlation, [])
+    :correlation
+    |> Atelier.Config.env([])
     |> normalise!()
   end
 

@@ -220,13 +220,40 @@ defmodule Atelier.Traces do
 
   def write_batch(events) do
     repo().transaction(fn ->
-      events
+      # Idempotent on `(trace_id, seq)`: an event already stored is skipped, and
+      # not counted into the rollups a second time. A runner across a network
+      # retries a batch whose response it lost, and the retry must not double a
+      # trace's event count or collide with its own first attempt.
+      fresh = unstored(events)
+
+      fresh
       |> Enum.group_by(& &1.trace_id)
       |> Enum.each(fn {trace_id, trace_events} -> upsert_trace!(trace_id, trace_events) end)
 
-      Enum.map(events, &insert_event!/1)
+      Enum.map(fresh, &insert_event!/1)
     end)
   end
+
+  defp unstored(events) do
+    trace_ids = events |> Enum.map(& &1.trace_id) |> Enum.uniq() |> Enum.filter(&uuid?/1)
+
+    stored =
+      if trace_ids == [] do
+        MapSet.new()
+      else
+        TraceEvent
+        |> where([e], e.trace_id in ^trace_ids)
+        |> select([e], {e.trace_id, e.seq})
+        |> repo().all()
+        |> MapSet.new()
+      end
+
+    events
+    |> Enum.uniq_by(&{&1.trace_id, &1.seq})
+    |> Enum.reject(&MapSet.member?(stored, {&1.trace_id, &1.seq}))
+  end
+
+  defp uuid?(id), do: is_binary(id) and match?({:ok, _}, Ecto.UUID.cast(id))
 
   @doc """
   The next free `seq` for a trace, read from what is already stored.
@@ -323,6 +350,10 @@ defmodule Atelier.Traces do
   @spec prune(pos_integer()) :: {non_neg_integer(), nil}
   def prune(days) do
     cutoff = DateTime.add(DateTime.utc_now(), -days * 24 * 60 * 60, :second)
+
+    # Files a runner uploaded belong to the traces they were written in, and
+    # outliving them would keep exactly the bytes nobody can navigate to.
+    Atelier.Blobs.prune(days)
 
     Trace
     |> where([t], t.inserted_at < ^cutoff)

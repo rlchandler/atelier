@@ -47,17 +47,29 @@ defmodule Atelier.Engine do
   spawned tasks; the **merge happens in one process**, because two nodes
   writing disjoint keys would still race on the state map itself.
 
+  ## Where the run is stored
+
+  Every read and write goes through `Atelier.Store`, so the engine runs the same
+  against the host's database and against a runner API across a network. Two
+  things follow from the second:
+
+    * A write is checked against what the caller read (`lock_version`). Two
+      drivers on one run — two runners, or a runner and a retry — cannot silently
+      overwrite each other: the loser reads the run again and re-applies its
+      change to what is there now.
+    * A store that stops answering raises `Atelier.Store.Error` inside a step,
+      and `run/3` and `drive/2` answer `{:error, reason}` with the run left as
+      stored — never half a node recorded.
+
   Internal. The public API is `Atelier`.
   """
 
-  import Ecto.Query
-
   alias Atelier.Compositions.Condition
   alias Atelier.Compositions.Topology
-  alias Atelier.Config
   alias Atelier.Engine.Host
   alias Atelier.Engine.State
   alias Atelier.Schema.Run
+  alias Atelier.Store
   alias Atelier.Subject
 
   @type outcome ::
@@ -99,14 +111,11 @@ defmodule Atelier.Engine do
         mode: execution["mode"],
         request: %{},
         execution: execution,
-        seq: next_seq(subject),
         target_kind: "composition_version",
         target_ref: to_string(version.version)
       })
 
-    %Run{}
-    |> Run.changeset(attrs)
-    |> repo().insert()
+    Store.record_run(attrs)
   end
 
   @doc """
@@ -167,8 +176,8 @@ defmodule Atelier.Engine do
   @spec advance(Run.t(), map(), keyword()) :: outcome()
   def advance(%Run{} = run, node, opts) when is_map(node) do
     case claim(run, node) do
-      {:error, changeset} ->
-        fail(run, node, nil, Atelier.Errors.sentence(changeset))
+      {:error, reason} ->
+        fail(run, node, nil, describe(reason))
 
       {:ok, claim_run} ->
         Host.on_node(:started, run, node, %{run: claim_run})
@@ -182,7 +191,7 @@ defmodule Atelier.Engine do
       :taken ->
         # Somebody else has it. Not an error: the other driver will record it,
         # and the caller's next `ready/1` will reflect that.
-        {:advanced, reload(run)}
+        {:advanced, fresh!(run)}
     end
   end
 
@@ -190,20 +199,28 @@ defmodule Atelier.Engine do
   @spec approve(Run.t(), map() | String.t(), term()) :: {:ok, Run.t()} | {:error, term()}
   def approve(%Run{} = run, node_or_id, actor) do
     id = if is_map(node_or_id), do: node_or_id["id"], else: node_or_id
-    approved = Enum.uniq([id | run.execution["approved"] || []])
 
-    execution =
-      run.execution
-      |> Map.put("approved", approved)
-      |> Map.put("approved_by", Map.put(run.execution["approved_by"] || %{}, id, actor_id(actor)))
+    mutate(run, fn current ->
+      execution = current.execution || %{}
+      approved = Enum.uniq([id | execution["approved"] || []])
 
-    save(run, %{execution: execution, status: "running"})
+      execution =
+        execution
+        |> Map.put("approved", approved)
+        |> Map.put("approved_by", Map.put(execution["approved_by"] || %{}, id, actor_id(actor)))
+
+      %{execution: execution, status: "running"}
+    end)
+  rescue
+    error in Store.Error -> {:error, error.reason}
   end
 
   @doc "Run to the end, or to the first gate that is not open."
   @spec run(map(), map(), keyword()) :: {:ok, Run.t()} | {:error, term()}
   def run(version, input, opts \\ []) do
     with {:ok, run} <- start(version, input, opts), do: do_drive(run, opts)
+  rescue
+    error in Store.Error -> {:error, error.reason}
   end
 
   @doc """
@@ -213,8 +230,12 @@ defmodule Atelier.Engine do
   what a retry needs — `retry/1` clears the failure and then somebody has to
   carry on, and until now the only loop that could was private.
   """
-  @spec drive(Run.t(), keyword()) :: {:ok, Run.t()}
-  def drive(%Run{} = run, opts \\ []), do: do_drive(run, opts)
+  @spec drive(Run.t(), keyword()) :: {:ok, Run.t()} | {:error, term()}
+  def drive(%Run{} = run, opts \\ []) do
+    do_drive(run, opts)
+  rescue
+    error in Store.Error -> {:error, error.reason}
+  end
 
   @doc """
   Clear a failure so the failed node can be tried again.
@@ -224,7 +245,7 @@ defmodule Atelier.Engine do
   """
   @spec retry(Run.t()) :: Run.t()
   def retry(%Run{status: "error"} = run) do
-    {:ok, run} = save(run, %{status: "running", error: nil})
+    {:ok, run} = mutate(run, fn _current -> %{status: "running", error: nil} end)
     run
   end
 
@@ -258,12 +279,7 @@ defmodule Atelier.Engine do
 
   @doc "Every node run of a composition run, in the order they were recorded."
   @spec node_runs(Run.t()) :: [Run.t()]
-  def node_runs(%Run{id: id}) do
-    Run
-    |> where([r], r.parent_run_id == ^id)
-    |> order_by([r], asc: r.seq)
-    |> repo().all()
-  end
+  def node_runs(%Run{id: id}), do: ok!(Store.node_runs(id), "read the node runs")
 
   ## The loop ------------------------------------------------------------------
 
@@ -286,7 +302,7 @@ defmodule Atelier.Engine do
       nodes
       |> Task.async_stream(
         fn node ->
-          allow_sandbox(owner)
+          Store.allow(owner, self())
 
           case claim(run, node) do
             {:ok, claim_run} ->
@@ -296,8 +312,8 @@ defmodule Atelier.Engine do
             :taken ->
               {node, nil, :taken}
 
-            {:error, changeset} ->
-              {node, nil, {:error, Atelier.Errors.sentence(changeset)}}
+            {:error, reason} ->
+              {node, nil, {:error, describe(reason)}}
           end
         end,
         max_concurrency: max,
@@ -306,7 +322,7 @@ defmodule Atelier.Engine do
       )
       |> Enum.map(fn {:ok, result} -> result end)
 
-    Enum.reduce_while(results, {:advanced, reload(run)}, fn
+    Enum.reduce_while(results, {:advanced, fresh!(run)}, fn
       {_node, _claim, :taken}, acc ->
         {:cont, acc}
 
@@ -326,132 +342,28 @@ defmodule Atelier.Engine do
 
   ## Claiming ------------------------------------------------------------------
 
-  # A `seq` race is between the nodes of one fan-out, so the number of retries it
-  # can need is bounded by how many of them there are. Generous rather than
-  # tuned; the cost of one extra attempt is one insert.
-  @seq_retries 20
-
-  # The next iteration comes from the claim runs that exist, not from
-  # `execution["iterations"]`. That map is only written when a node *completes*,
-  # so a node that failed still read as iteration 1 — and its claim row was
-  # already there at iteration 1. The insert then collided, `claim/2` answered
-  # `:taken`, and `drive/2` answers that by looping: `retry/1` and the driver's
-  # `:retry` spun forever instead of running the node again. Counting the rows
-  # counts every attempt, which is what an attempt number is.
+  # The store does the claiming, on the side that has the database: it reads the
+  # stored run (a driver holding a stale copy would happily run a node somebody
+  # else finished), numbers the visit from the attempts that have *settled*,
+  # names the predecessor runs, and inserts against the unique index on
+  # `(parent_run_id, node_id, iteration)`. Exactly one claimant wins; the rest
+  # are told `:taken`. A `seq` collision between two claims of one fan-out is
+  # retried there too — it says nothing about this node, and it used to drop the
+  # node from the run silently.
   defp claim(run, node) do
-    iteration = next_iteration(run, node)
-
-    attrs =
-      run
-      |> Subject.of()
-      |> Subject.columns()
-      |> Map.merge(%{
-        status: "running",
-        mode: run.execution["mode"],
-        request: %{},
-        seq: next_seq(Subject.of(run)),
-        parent_run_id: run.id,
-        node_id: node["id"],
-        iteration: iteration,
-        predecessor_run_ids: predecessor_run_ids(run, node),
-        label: label(node, iteration)
-      })
-
-    # Both branches used to answer `:taken`, which made every possible reason a
-    # claim could fail read as "another driver has this node" — and `drive/2`
-    # answers that by looping, so a claim that could never succeed span forever
-    # instead of failing. Only a uniqueness collision on
-    # `(parent_run_id, node_id, iteration)` is another driver.
-    # Against the stored run, not the caller's copy. A driver holding a stale run
-    # sees an empty `completed` map and would happily run a node somebody else
-    # already finished; the row in the database is what actually happened.
-    #
-    # This used to be implicit: the iteration came from the stale execution, so
-    # the claim collided with the existing row and read as taken. Deriving the
-    # iteration from settled attempts — which is what makes a retry possible at
-    # all — takes that accident away, so the check is written down.
-    if completed?(reload(run), node),
-      do: :taken,
-      else: insert_claim(run, node, attrs, 0)
+    Store.claim_node(run, %{
+      node_id: node["id"],
+      label: node["label"],
+      predecessors: Topology.predecessors(topology(run), node["id"]),
+      mode: run.execution["mode"]
+    })
   end
-
-  defp completed?(run, node),
-    do: Map.has_key?(run.execution["completed"] || %{}, node["id"])
-
-  # Three outcomes, and telling them apart is the whole point. A collision on
-  # `(parent_run_id, node_id, iteration)` is another driver holding this node.
-  # A collision on `seq` is two claims in the same fan-out picking the same
-  # number at the same moment — nothing to do with this node, and worth simply
-  # trying again. Anything else is a real failure.
-  #
-  # All three used to answer `:taken`, which `drive/2` handles by moving on: a
-  # node lost to a `seq` race was quietly dropped from the run, and the run
-  # completed without it.
-  defp insert_claim(run, node, attrs, retries) do
-    case %Run{} |> Run.changeset(attrs) |> repo().insert() do
-      {:ok, claim_run} ->
-        {:ok, claim_run}
-
-      {:error, %Ecto.Changeset{errors: errors} = changeset} ->
-        cond do
-          taken?(errors) -> :taken
-          seq_race?(errors) and retries < @seq_retries -> retry_claim(run, node, attrs, retries)
-          true -> {:error, changeset}
-        end
-    end
-  end
-
-  defp retry_claim(run, node, attrs, retries) do
-    insert_claim(run, node, %{attrs | seq: next_seq(Subject.of(run))}, retries + 1)
-  end
-
-  # `unique_index(:atelier_runs, [:composition_id, :seq])` — and the agent and
-  # tool equivalents — so the reported field is the subject's, not `:seq`.
-  defp seq_race?(errors) do
-    Enum.any?(errors, fn {field, _} ->
-      field in [:seq, :composition_id, :agent_id, :tool_name]
-    end)
-  end
-
-  # The highest **settled** attempt, plus one. Settled matters both ways:
-  #
-  #   * a node that failed or completed has a row at that iteration, so the next
-  #     attempt needs a new number — which `execution["iterations"]` could not
-  #     give, because it is only written on completion, so a retry reused 1,
-  #     collided with the failed row, and `claim/2` called that "taken";
-  #   * a node that is *running* is deliberately not counted, so a second driver
-  #     asking at the same moment computes the same number and collides with the
-  #     running row. That collision is the concurrency control — it is what makes
-  #     "held by one caller" mean anything — so it has to stay a collision.
-  defp next_iteration(run, node) do
-    id = node["id"]
-
-    highest =
-      Run
-      |> where([r], r.parent_run_id == ^run.id and r.node_id == ^id and r.status != "running")
-      |> select([r], max(r.iteration))
-      |> repo().one()
-
-    (highest || 0) + 1
-  end
-
-  defp taken?(errors),
-    do: Enum.any?(errors, fn {field, _} -> field in [:parent_run_id, :node_id, :iteration] end)
 
   defp claimed_node_ids(run) do
-    Run
-    |> where([r], r.parent_run_id == ^run.id and r.status == "running")
-    |> select([r], r.node_id)
-    |> repo().all()
-  end
-
-  defp predecessor_run_ids(run, node) do
-    ids = Topology.predecessors(topology(run), node["id"])
-
-    Run
-    |> where([r], r.parent_run_id == ^run.id and r.node_id in ^ids)
-    |> select([r], r.id)
-    |> repo().all()
+    run
+    |> node_runs()
+    |> Enum.filter(&(&1.status == "running"))
+    |> Enum.map(& &1.node_id)
   end
 
   ## Executing one node --------------------------------------------------------
@@ -466,28 +378,39 @@ defmodule Atelier.Engine do
   end
 
   defp apply_result(run, node, claim_run, produced) do
-    case State.merge(run.execution["state"] || %{}, node, produced) do
-      {:ok, state} ->
-        id = node["id"]
-        iteration = claim_run.iteration
+    id = node["id"]
+    iteration = claim_run.iteration
 
-        execution =
-          run.execution
-          |> Map.put("state", state)
-          |> put_in_map("completed", id, iteration)
-          |> put_in_map("iterations", id, iteration)
-          |> Map.update("log", [], &(&1 ++ [%{"node" => id, "iteration" => iteration}]))
+    # Merged into the run as stored when the write lands, not as this driver
+    # last saw it: a second driver's node may have completed in between, and its
+    # keys are in the state this one has not read.
+    merged =
+      mutate(run, fn current ->
+        case State.merge((current.execution || %{})["state"] || %{}, node, produced) do
+          {:ok, state} ->
+            execution =
+              current.execution
+              |> Map.put("state", state)
+              |> put_in_map("completed", id, iteration)
+              |> put_in_map("iterations", id, iteration)
+              |> Map.update("log", [], &(&1 ++ [%{"node" => id, "iteration" => iteration}]))
 
-        {:ok, run} = save(run, %{execution: execution})
+            %{execution: execution}
 
+          {:error, reason} ->
+            {:abort, reason}
+        end
+      end)
+
+    case merged do
+      {:ok, run} ->
         # Re-read before closing it. The struct the engine has held since
         # `claim/2` predates the node actually running: `Runs.run/4` records the
         # request, the response and the execution *into that row*, and the
         # in-memory copy knows none of it. A host handed the stale one saw an
         # empty execution and so could not see what a node's tools had said —
         # which is exactly what `on_node(:completed, ...)` is for.
-        claim_run = repo().get(Run, claim_run.id) || claim_run
-        {:ok, claim_run} = save(claim_run, %{status: "completed"})
+        claim_run = close_claim(claim_run, %{status: "completed"})
 
         Host.on_node(:completed, run, node, %{
           run: claim_run,
@@ -505,7 +428,7 @@ defmodule Atelier.Engine do
           _ -> {:advanced, run}
         end
 
-      {:error, reason} ->
+      {:error, {:abort, reason}} ->
         fail(run, node, claim_run, reason)
     end
   end
@@ -545,18 +468,22 @@ defmodule Atelier.Engine do
           |> Enum.map(& &1["id"])
           |> Enum.filter(&(&1 == id or Topology.reaches?(topology, id, &1)))
 
-        execution =
-          run.execution
-          |> Map.update("completed", %{}, &Map.drop(&1, affected))
-          |> Map.update("skipped", %{}, &Map.drop(&1, affected))
-          |> Map.update("state", %{}, &Map.put(&1, "repair", to_string_reason(reason)))
-          |> then(fn execution ->
-            repairs = execution["repairs"] || %{}
-            Map.put(execution, "repairs", Map.update(repairs, id, 1, &(&1 + 1)))
-          end)
+        mutate(run, fn current ->
+          execution =
+            (current.execution || %{})
+            |> Map.update("completed", %{}, &Map.drop(&1, affected))
+            |> Map.update("skipped", %{}, &Map.drop(&1, affected))
+            |> Map.update("state", %{}, &Map.put(&1, "repair", to_string_reason(reason)))
+            |> then(fn execution ->
+              repairs = execution["repairs"] || %{}
+              Map.put(execution, "repairs", Map.update(repairs, id, 1, &(&1 + 1)))
+            end)
 
-        save(run, %{execution: execution, status: "running", error: nil})
+          %{execution: execution, status: "running", error: nil}
+        end)
     end
+  rescue
+    error in Store.Error -> {:error, error.reason}
   end
 
   # A node is named by id in a topology and by label in the authored form a
@@ -570,7 +497,7 @@ defmodule Atelier.Engine do
   # The node asked; this is the engine doing it, and then reporting it as a
   # repair of the node that goes again rather than of the one that refused.
   defp rewind(run, node, claim_run, target, reason) do
-    if claim_run, do: save(claim_run, %{status: "error", error: to_string_reason(reason)})
+    if claim_run, do: close_claim(claim_run, %{status: "error", error: to_string_reason(reason)})
 
     case rewind(run, target, reason) do
       {:ok, rewound} ->
@@ -604,16 +531,11 @@ defmodule Atelier.Engine do
       if claim_run do
         # Re-read for the same reason `apply_result/4` does: whatever the node got
         # as far as is on the row, not on the copy taken before it ran.
-        current = repo().get(Run, claim_run.id) || claim_run
-        {:ok, updated} = save(current, %{status: "error", error: to_string_reason(reason)})
-        updated
+        close_claim(claim_run, %{status: "error", error: to_string_reason(reason)})
       end
 
-    {:ok, failed} =
-      save(run, %{
-        status: "error",
-        error: "#{node["label"] || node["id"]}: #{to_string_reason(reason)}"
-      })
+    error = "#{node["label"] || node["id"]}: #{to_string_reason(reason)}"
+    {:ok, failed} = mutate(run, fn _current -> %{status: "error", error: error} end)
 
     Host.on_node(:failed, failed, node, %{run: claim_run, reason: reason})
 
@@ -633,11 +555,11 @@ defmodule Atelier.Engine do
     gated = gated_node(run)
 
     if gated do
-      {:ok, run} = save(run, %{status: "gated"})
+      {:ok, run} = mutate(run, fn _current -> %{status: "gated"} end)
       Host.on_node(:gated, run, gated, %{})
       {:gated, run, gated}
     else
-      {:ok, run} = save(run, %{status: "completed"})
+      {:ok, run} = mutate(run, fn _current -> %{status: "completed"} end)
       {:done, run}
     end
   end
@@ -676,18 +598,20 @@ defmodule Atelier.Engine do
   # completed with half its nodes in no state at all.
   defp skip_unreachable(run) do
     topology = topology(run)
-    execution = run.execution || %{}
-    completed = execution["completed"] || %{}
-    state = execution["state"] || %{}
 
-    case newly_skipped(topology, completed, execution["skipped"] || %{}, state) do
-      skipped when skipped == %{} ->
-        run
+    {:ok, run} =
+      mutate(run, fn current ->
+        execution = current.execution || %{}
+        already = execution["skipped"] || %{}
+        state = execution["state"] || %{}
 
-      skipped ->
-        {:ok, run} = save(run, %{execution: Map.put(execution, "skipped", skipped)})
-        run
-    end
+        case newly_skipped(topology, execution["completed"] || %{}, already, state) do
+          ^already -> :noop
+          skipped -> %{execution: Map.put(execution, "skipped", skipped)}
+        end
+      end)
+
+    run
   end
 
   defp newly_skipped(topology, completed, skipped, state) do
@@ -730,29 +654,61 @@ defmodule Atelier.Engine do
 
   defp topology(run) do
     version_id = run.execution["composition_version_id"]
-    repo().get(Atelier.Schema.CompositionVersion, version_id).topology
+    ok!(Store.composition_version(version_id), "read composition version #{version_id}").topology
   end
-
-  defp label(node, 1), do: node["label"] || node["id"]
-  defp label(node, iteration), do: "#{node["label"] || node["id"]} (visit #{iteration})"
 
   defp put_in_map(execution, key, id, value),
     do: Map.update(execution, key, %{id => value}, &Map.put(&1, id, value))
 
-  defp reload(run), do: repo().get(Run, run.id)
+  # How many times a write may lose to another driver before this one gives up.
+  # Each loss means somebody else changed the run in the moment between this
+  # driver reading it and writing it — rare once, and a sign of something
+  # pathological many times over.
+  @stale_retries 10
 
-  defp save(run, attrs), do: run |> Run.changeset(attrs) |> repo().update()
+  # Change a run through the store: `fun` is handed the run and answers the
+  # attributes to write, `:noop`, or `{:abort, reason}`. When the write loses to
+  # another driver's (`{:error, :stale}`), the run is read again and `fun` is
+  # asked again — so a change is always made to what is stored, never to what
+  # this driver happened to read earlier.
+  defp mutate(run, fun, attempts \\ @stale_retries) do
+    case fun.(run) do
+      :noop ->
+        {:ok, run}
 
-  defp next_seq(subject) do
-    Run
-    |> where(^Subject.where(subject))
-    |> select([r], max(r.seq))
-    |> repo().one()
-    |> case do
-      nil -> 0
-      max -> max + 1
+      {:abort, reason} ->
+        {:error, {:abort, reason}}
+
+      attrs ->
+        case Store.update_run(run, attrs) do
+          {:ok, updated} ->
+            {:ok, updated}
+
+          {:error, :stale} when attempts > 0 ->
+            mutate(fresh!(run), fun, attempts - 1)
+
+          {:error, reason} ->
+            raise Store.Error, operation: "update run #{run.id}", reason: reason
+        end
     end
   end
+
+  # A node's own row, closed. Re-read first: `Runs.run/4` recorded the node's
+  # request and response into it after this driver's copy was taken.
+  defp close_claim(claim_run, attrs) do
+    {:ok, closed} = mutate(fresh!(claim_run), fn _current -> attrs end)
+    closed
+  end
+
+  defp fresh!(run), do: ok!(Store.get_run(run.id), "read run #{run.id}")
+
+  defp ok!({:ok, value}, _operation), do: value
+
+  defp ok!({:error, reason}, operation),
+    do: raise(Store.Error, operation: operation, reason: reason)
+
+  defp describe(%Ecto.Changeset{} = changeset), do: Atelier.Errors.sentence(changeset)
+  defp describe(reason), do: to_string_reason(reason)
 
   defp actor_id(%{id: id}), do: id
   defp actor_id(actor) when is_binary(actor), do: actor
@@ -760,25 +716,4 @@ defmodule Atelier.Engine do
 
   defp to_string_reason(reason) when is_binary(reason), do: reason
   defp to_string_reason(reason), do: inspect(reason)
-
-  # Under Ecto's sandbox a spawned task has no connection unless it is given
-  # one. In shared mode it inherits; in ownership mode it does not, and a
-  # fan-out would fail for a reason that has nothing to do with the engine.
-  defp allow_sandbox(owner) do
-    repo = repo()
-
-    if function_exported?(Ecto.Adapters.SQL.Sandbox, :allow, 3) do
-      try do
-        Ecto.Adapters.SQL.Sandbox.allow(repo, owner, self())
-      rescue
-        _ -> :ok
-      catch
-        _, _ -> :ok
-      end
-    end
-
-    :ok
-  end
-
-  defp repo, do: Config.repo!()
 end

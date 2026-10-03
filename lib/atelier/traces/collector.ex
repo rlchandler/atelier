@@ -4,8 +4,10 @@ defmodule Atelier.Traces.Collector do
 
   Agents `record/1` here and move on — they never await a write, so capture
   cannot add latency to a model turn. The Collector assigns the per-trace
-  `seq`, batches inserts, upserts the trace rollups, and broadcasts for the
-  live screens.
+  `seq` and batches the writes, which go through `Atelier.Store` — the host's
+  database in-process, or the runner API from a sandbox. The store rolls the
+  trace up and tells the live screens; a write is idempotent on `(trace_id,
+  seq)`, so a batch retried after a lost answer cannot double anything.
 
   ## Backpressure
 
@@ -21,7 +23,7 @@ defmodule Atelier.Traces.Collector do
   `seq` is unique per trace in the database, so the in-memory counters cannot be
   the only record of where a trace is: a restarted Collector would start a live
   trace back at `0` and collide. They are a bounded cache over
-  `Atelier.Traces.next_seq/1` instead — a miss costs one query, and being able
+  `Atelier.Store.next_trace_seq/1` instead — a miss costs one query, and being able
   to miss is what lets the cache be bounded at all. A node that has served a
   million traces holds counters for a bounded recent set of them, not for all
   million.
@@ -36,7 +38,7 @@ defmodule Atelier.Traces.Collector do
 
   alias Atelier.Config
   alias Atelier.Observability
-  alias Atelier.Traces
+  alias Atelier.Store
 
   require Logger
 
@@ -78,7 +80,7 @@ defmodule Atelier.Traces.Collector do
 
   @impl true
   def init(_opts) do
-    case Application.get_env(:atelier, :pubsub) do
+    case Config.pubsub() do
       nil -> :ok
       pubsub -> Phoenix.PubSub.subscribe(pubsub, Observability.settings_topic())
     end
@@ -173,7 +175,7 @@ defmodule Atelier.Traces.Collector do
       # Not "no", but "not known here" — a counter can be evicted, and after a
       # restart none is held at all. The stored rows are what the answer comes
       # from then, which is the same source `next_seq/2` trusts.
-      :error -> Traces.next_seq(trace_id) > 0
+      :error -> stored_next_seq(trace_id) > 0
     end
   end
 
@@ -186,10 +188,20 @@ defmodule Atelier.Traces.Collector do
     seq =
       case seq_cached(state, trace_id) do
         {:ok, seq} -> seq
-        :error -> Traces.next_seq(trace_id) + pending_for(state.buffer, trace_id)
+        :error -> stored_next_seq(trace_id) + pending_for(state.buffer, trace_id)
       end
 
     {seq, remember_seq(state, trace_id, seq + 1)}
+  end
+
+  # What the store has. A store that cannot answer leaves the counter at 0 and
+  # the write to settle it: an event that collides with a stored one is skipped
+  # rather than doubled, so the cost of guessing low is that event.
+  defp stored_next_seq(trace_id) do
+    case Store.next_trace_seq(trace_id) do
+      {:ok, seq} -> seq
+      {:error, _reason} -> 0
+    end
   end
 
   defp seq_cached(%{seqs: seqs, cold_seqs: cold}, trace_id) do
@@ -223,14 +235,13 @@ defmodule Atelier.Traces.Collector do
   defp do_flush(state) do
     events = Enum.reverse(state.buffer)
 
-    case Traces.write_batch(events) do
+    case Store.write_trace_events(events) do
       {:ok, written} ->
-        broadcast(written)
         flush_drops(state)
 
         state
         |> cancel_timer()
-        |> Map.merge(%{buffer: [], written: state.written + length(written), drops_by_trace: %{}})
+        |> Map.merge(%{buffer: [], written: state.written + written, drops_by_trace: %{}})
 
       {:error, reason} ->
         salvage(state, events, inspect(reason))
@@ -255,14 +266,13 @@ defmodule Atelier.Traces.Collector do
     )
 
     {written, dropped} = retry_singly(events)
-    broadcast(written)
     flush_drops(state)
 
     state
     |> cancel_timer()
     |> Map.merge(%{
       buffer: [],
-      written: state.written + length(written),
+      written: state.written + written,
       dropped: state.dropped + dropped,
       drops_by_trace: %{}
     })
@@ -273,10 +283,10 @@ defmodule Atelier.Traces.Collector do
   # next batch too, which is why nothing here raises — including per event, since
   # an unwritable row raises rather than returning an error.
   defp retry_singly(events) do
-    Enum.reduce(events, {[], 0}, fn event, {written, dropped} ->
+    Enum.reduce(events, {0, 0}, fn event, {written, dropped} ->
       case write_one(event) do
-        {:ok, row} ->
-          {[row | written], dropped}
+        {:ok, count} ->
+          {written + count, dropped}
 
         {:error, reason} ->
           Logger.warning("[atelier] dropping one trace event: #{reason}")
@@ -286,28 +296,12 @@ defmodule Atelier.Traces.Collector do
   end
 
   defp write_one(event) do
-    case Traces.write_batch([event]) do
-      {:ok, [row]} -> {:ok, row}
+    case Store.write_trace_events([event]) do
+      {:ok, count} -> {:ok, count}
       other -> {:error, inspect(other)}
     end
   rescue
     error -> {:error, Exception.message(error)}
-  end
-
-  defp broadcast(events) do
-    Enum.each(events, fn event ->
-      Traces.broadcast(Traces.topic(event.trace_id), {:event, event})
-    end)
-
-    events
-    |> Enum.map(& &1.trace_id)
-    |> Enum.uniq()
-    |> Enum.each(fn trace_id ->
-      case Traces.get(trace_id) do
-        nil -> :ok
-        trace -> Traces.broadcast(Traces.index_topic(), {:trace, trace})
-      end
-    end)
   end
 
   # Drops are recorded against the trace so the screens can mark it incomplete.
@@ -323,7 +317,7 @@ defmodule Atelier.Traces.Collector do
 
   defp flush_drops(%{drops_by_trace: drops}) do
     Logger.warning("[atelier] shed #{Enum.sum(Map.values(drops))} trace events under load")
-    Enum.each(drops, fn {trace_id, count} -> Traces.record_drops(trace_id, count) end)
+    Enum.each(drops, fn {trace_id, count} -> Store.record_trace_drops(trace_id, count) end)
   end
 
   defp overloaded?, do: message_queue_len() > Config.setting(:collector_high_water)

@@ -8,6 +8,15 @@ defmodule Atelier.Resolver do
   right trade for something read constantly and written when someone publishes.
   Invalidation is a PubSub broadcast, so a publish on one node reaches all of them.
 
+  ## Where the database is not
+
+  The definition is read through `Atelier.Store`, so a runner in a sandbox reads
+  it from the runner API instead. A broadcast cannot reach a sandbox, so there a
+  cached definition **expires** (`config :atelier_runner, definition_ttl:`, 30
+  seconds by default) and is read again; the HTTP store makes that a conditional
+  request, usually answered with nothing changed. A failed re-read serves the
+  definition it already had, which is step 2 below.
+
   ## Failing safe, loudly
 
   Three steps, in order:
@@ -32,7 +41,7 @@ defmodule Atelier.Resolver do
 
   alias Atelier.Config
   alias Atelier.Definition
-  alias Atelier.Definitions
+  alias Atelier.Store
 
   @topic "atelier:versions"
 
@@ -65,15 +74,15 @@ defmodule Atelier.Resolver do
   # would either miss every time or poison the live entry; and the whole point
   # of a pin is that it is this version or an error.
   defp resolve_version(agent_key, version) when is_integer(version) do
-    with %{definition: stored} <- Definitions.get_version(agent_key, version),
-         {:ok, definition} <- Definition.from_map(stored) do
-      definition
-    else
-      nil ->
+    case Store.version_definition(agent_key, version) do
+      {:ok, %Definition{} = definition} ->
+        definition
+
+      {:error, :not_found} ->
         raise "no version #{version} of #{inspect(agent_key)} in this database"
 
       {:error, reason} ->
-        raise "version #{version} of #{inspect(agent_key)} does not parse: #{inspect(reason)}"
+        raise "version #{version} of #{inspect(agent_key)} cannot be read: #{inspect(reason)}"
     end
   end
 
@@ -84,16 +93,18 @@ defmodule Atelier.Resolver do
   # definition: a composition is an additional layer of intent, not an
   # additional way to fail.
   defp resolve_pinned(composition_key, agent_key, opts) do
-    case Atelier.Compositions.node_definition(composition_key, agent_key) do
-      %Definition{} = definition -> definition
+    case Store.node_definition(composition_key, agent_key) do
+      {:ok, %Definition{} = definition} -> definition
       _ -> resolve_live(agent_key, opts)
     end
+  rescue
+    _ -> resolve_live(agent_key, opts)
   end
 
   defp resolve_live(agent_key, opts) do
     case cached(agent_key) do
       {:ok, definition} ->
-        definition
+        if expired?(agent_key), do: load(agent_key, opts), else: definition
 
       :miss ->
         load(agent_key, opts)
@@ -133,6 +144,9 @@ defmodule Atelier.Resolver do
           "[atelier] serving last-known definition for #{agent_key} after #{inspect(reason)}"
         )
 
+        # Asked again after one more TTL, not on every call: a store that is
+        # down should not be asked a thousand times a second while it is.
+        unless Store.local?(), do: mark_read(agent_key)
         definition
 
       :miss ->
@@ -166,8 +180,8 @@ defmodule Atelier.Resolver do
     do: "cannot resolve #{inspect(agent_key)}: #{inspect(reason)}"
 
   defp safe_active_definition(agent_key) do
-    case Definitions.active_definition(agent_key) do
-      {:ok, definition, _version} -> {:ok, definition}
+    case Store.live_definition(agent_key) do
+      {:ok, %Definition{} = definition} -> {:ok, definition}
       {:error, reason} -> {:error, reason}
     end
   rescue
@@ -192,15 +206,20 @@ defmodule Atelier.Resolver do
   @spec invalidate_local(String.t()) :: :ok
   def invalidate_local(agent_key) do
     :persistent_term.erase(key(agent_key))
+    :persistent_term.erase(read_at_key(agent_key))
     :ok
   end
 
   @doc "Drop everything this node has cached."
   @spec invalidate_all() :: :ok
   def invalidate_all do
-    for {{__MODULE__, _} = k, _} <- :persistent_term.get(), do: :persistent_term.erase(k)
+    for {k, _} <- :persistent_term.get(), cache_key?(k), do: :persistent_term.erase(k)
     :ok
   end
+
+  defp cache_key?({__MODULE__, _}), do: true
+  defp cache_key?({__MODULE__, :read_at, _}), do: true
+  defp cache_key?(_), do: false
 
   defp cached(agent_key) do
     case :persistent_term.get(key(agent_key), :miss) do
@@ -213,7 +232,54 @@ defmodule Atelier.Resolver do
   # exactly what step 2 of the fallback sequence wants, so there is no second cache.
   defp last_known(agent_key), do: cached(agent_key)
 
-  defp put_cache(agent_key, definition), do: :persistent_term.put(key(agent_key), definition)
+  # A definition is rewritten only when it changed: `:persistent_term.put/2` of
+  # an existing key costs a scan of every process, and a remote store re-reads
+  # every TTL whether or not anybody published.
+  defp put_cache(agent_key, definition) do
+    case cached(agent_key) do
+      {:ok, ^definition} -> :ok
+      _ -> :persistent_term.put(key(agent_key), definition)
+    end
+
+    unless Store.local?(), do: mark_read(agent_key)
+    :ok
+  end
 
   defp key(agent_key), do: {__MODULE__, agent_key}
+
+  ## Expiry, for a store PubSub cannot reach --------------------------------
+
+  # When it was read, held apart from the definition so refreshing it is an
+  # atomics write rather than a `:persistent_term` rewrite.
+  defp read_at_key(agent_key), do: {__MODULE__, :read_at, agent_key}
+
+  defp mark_read(agent_key) do
+    ref =
+      case :persistent_term.get(read_at_key(agent_key), nil) do
+        nil ->
+          ref = :atomics.new(1, signed: true)
+          :persistent_term.put(read_at_key(agent_key), ref)
+          ref
+
+        ref ->
+          ref
+      end
+
+    :atomics.put(ref, 1, System.monotonic_time(:millisecond))
+  end
+
+  # A local store is kept current by PubSub and never expires. A remote one is
+  # re-read once its entry is older than the TTL.
+  defp expired?(agent_key) do
+    if Store.local?() do
+      false
+    else
+      case :persistent_term.get(read_at_key(agent_key), nil) do
+        nil -> true
+        ref -> System.monotonic_time(:millisecond) - :atomics.get(ref, 1) > ttl()
+      end
+    end
+  end
+
+  defp ttl, do: Config.env(:definition_ttl, 30_000)
 end

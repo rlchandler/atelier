@@ -100,8 +100,8 @@ defmodule Atelier.Middleware.Modules do
   end
 
   defp host_entries do
-    :atelier
-    |> Application.get_env(:middleware, [])
+    :middleware
+    |> Atelier.Config.env([])
     |> Enum.map(fn {name, spec} -> {to_string(name), normalise(spec)} end)
     |> Map.new()
   end

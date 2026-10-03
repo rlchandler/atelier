@@ -448,7 +448,7 @@ defmodule Atelier.Tests.Assertion do
   # not a composition run at all.
   defp composition_nodes(run) do
     with %{"composition_version_id" => id} when is_binary(id) <- run.execution || %{},
-         version when not is_nil(version) <- Atelier.Compositions.version(id) do
+         {:ok, version} <- Atelier.Store.composition_version(id) do
       Atelier.Compositions.Topology.nodes(version.topology)
     else
       _ -> []
