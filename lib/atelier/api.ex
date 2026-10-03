@@ -18,6 +18,9 @@ defmodule Atelier.API do
     Atelier.Runtime.LangChain,
     Atelier.Correlation.Ambient,
     Atelier.Migration,
+    Atelier.Store.Ecto,
+    Atelier.Store.HTTP,
+    Atelier.Blobs.Database,
     Atelier.API
   ]
 

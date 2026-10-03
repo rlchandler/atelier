@@ -91,6 +91,38 @@ defmodule Atelier.Middleware do
   defdelegate unimplemented(entries), to: Implementations
   defdelegate names(entries), to: Implementations
 
+  @doc """
+  Write a contract for every registered middleware that has none, so a fresh
+  database has the catalog its registry implies. It never overwrites: a
+  contract somebody edited in the builder is theirs.
+
+  Idempotent, never overwriting. Returns what happened to each name.
+  """
+  @spec seed() :: [{String.t(), :seeded | :present | {:error, term()}}]
+  def seed do
+    for {name, entry} <- Atelier.Middleware.Modules.entries() |> Enum.sort_by(&elem(&1, 0)) do
+      case get(name) do
+        nil -> {name, insert(name, entry)}
+        _existing -> {name, :present}
+      end
+    end
+  end
+
+  defp insert(name, entry) do
+    attrs = %{
+      name: name,
+      description: entry.description,
+      options: entry.options,
+      mutates_state: entry.mutates_state,
+      changelog: "Seeded from the registry"
+    }
+
+    case upsert(attrs) do
+      {:ok, _contract} -> :seeded
+      {:error, changeset} -> {:error, changeset}
+    end
+  end
+
   defp next_version(nil), do: 1
 
   defp next_version(name) do

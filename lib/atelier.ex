@@ -1002,7 +1002,7 @@ defmodule Atelier do
   additions; this gives each a catalog entry. Idempotent, and it never
   overwrites a contract somebody has edited.
   """
-  defdelegate seed_middleware_contracts(), to: Middleware.Modules, as: :seed
+  defdelegate seed_middleware_contracts(), to: Middleware, as: :seed
 
   # ── Compositions ───────────────────────────────────────────────────────────
 
