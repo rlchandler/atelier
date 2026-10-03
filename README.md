@@ -29,7 +29,7 @@ rather than code. From there:
 
 ## Install
 
-Five packages, and you take the ones you use:
+Six packages, and you take the ones you use:
 
 ```elixir
 def deps do
@@ -54,10 +54,14 @@ agent, `atelier_langchain` to run a [LangChain](https://hex.pm/packages/langchai
 chain directly. One that wants people editing prompts in a browser takes the
 builder. `atelier_spec` is what an adapter depends on and what a definition *is*:
 values, patterns, the wire format, and the ports — no database.
+`atelier_runner` is the part that runs agents — it arrives with `atelier`, and
+on its own it runs agents in a sandbox that cannot reach your database, through
+a runner API your app serves (see "Running agents somewhere else" below).
 
-Five packages and five repositories, one each:
+Six packages and six repositories, one each:
 [atelier](https://github.com/rlchandler/atelier),
 [atelier_spec](https://github.com/rlchandler/atelier_spec),
+[atelier_runner](https://github.com/rlchandler/atelier_runner),
 [atelier_web](https://github.com/rlchandler/atelier_web),
 [atelier_sagents](https://github.com/rlchandler/atelier_sagents),
 [atelier_langchain](https://github.com/rlchandler/atelier_langchain). Until the
@@ -419,10 +423,39 @@ publish gate that then depends on a third party being up.
 | `budget_cap` | `nil` | cost ceiling per suite run; unset measures instead of guessing |
 | `transfer_key` | `nil` | this environment's inbound transfer key; unset means the API does not exist |
 | `secret_key` | `nil` | encrypts peer API keys at rest |
+| `store` | `Atelier.Store.Ecto` | where the run path reads and writes: your database, or `{Atelier.Store.HTTP, base_url: ..., key: ...}` from a sandbox |
+| `runner_keys` | `[]` | named keys the runner API accepts; unset means the API does not exist |
+| `blobs` | `Atelier.Blobs.Database` | where the bytes of files a runner uploads are kept |
+| `max_file_bytes` | `10_000_000` | the largest file a runner may upload |
+| `definition_ttl` | `30_000` | with a remote store, how long a resolved definition is served before it is read again (ms) |
+| `sync_interval` | `definition_ttl` | with a remote store, how often the observability switches are copied (ms) |
 
 Every threshold is configuration rather than a constant, because another
 consumer's traffic, costs, and tolerance for flakiness will not match ours —
 and a number hardcoded here is a number that makes the library wrong for them.
+
+## Running agents somewhere else
+
+An agent that has to run in a sandbox — a Fly sprite, a VM with its own disk —
+that cannot reach your database runs there with `atelier_runner` alone, and
+reads and writes through a runner API your app serves:
+
+```elixir
+# your app's router
+scope "/" do
+  atelier_runner_api "/atelier/api/runner"
+end
+
+# your app's config
+config :atelier, runner_keys: [build_pool: System.get_env("ATELIER_RUNNER_KEY")]
+```
+
+The sandbox depends on `atelier_runner` and an adapter, configures
+`config :atelier_runner, store: {Atelier.Store.HTTP, base_url: ..., key: ...}`,
+and puts `Atelier.Runner` in its supervision tree. Runs, traces, suite results
+and the files its tools write land in your database, where the builder shows
+them. `docs/remote-runner.md` is the guide; `atelier_examples/hello_runner` is
+the smallest one.
 
 ## Mix tasks
 

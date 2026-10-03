@@ -1,6 +1,49 @@
 # Running agents away from the database: `atelier_runner` and the runner API
 
-*Written against `fb7e16b`. A plan, not a record: nothing here exists yet.*
+*Written against `fb7e16b` and implemented on the `feature/remote-runner`
+branches of every repository. The plan is kept as written so the reasoning
+stays readable; **"As built"** directly below records where the
+implementation went another way, and why. The user guide is
+`docs/remote-runner.md`.*
+
+## As built
+
+| The plan said | What was built | Why |
+|---|---|---|
+| The runner owns a split module's name; the control-plane half is renamed | A module that moves whole keeps its name. A mixed module keeps its name in `atelier` and delegates to a new run-path half in the runner: `Atelier.Runs.Execution`, `Atelier.Tools.Implementations`, `Atelier.Middleware.Implementations`, `Atelier.Tests.Playback`. `Atelier.Config` moved whole, because it only reads application env | No caller in `atelier`, `atelier_web` or a host renames anything. Only the adapters, which cannot see `atelier`, name the new halves |
+| A `V2` migration | **v25**, `Atelier.Migrations.V25` | v2 through v24 were squashed into v1. A host's old `to: 2` must keep meaning "part of v1" |
+| The server allocates trace `seq`; events carry client ids | The Collector still numbers events, and a batch is idempotent on `(trace_id, seq)`, which the unique index already enforces | The same guarantee with no new column and no change to the event format |
+| Optimistic locking for multi-driver safety | Optimistic locking, **plus** a claim decided in one transaction holding the composition run's row lock, **plus** a rule that a node whose answer is recorded but not yet merged is taken | The conformance suite found two races that let two drivers run one node: the first in-process, the second only over HTTP |
+| — | A claim carries an id chosen by the runner | A claim retried after a lost response returns the claim that landed, instead of `:taken` |
+| `PUT /v1/runs/:id/files/*path` | `PUT /v1/files?path=&trace_id=&run_id=` | A file is keyed by its trace, and the run id can be unknown |
+| The quarantine sweep runs after `POST /test_runs` | Not added | Nothing runs the sweep automatically in-process either. Adding it only on the remote path would make the two behave differently |
+| Gzip request bodies | Not done | A host's endpoint parses JSON before the router sees it, so a gzipped body fails there. Trace batches are bounded by the Collector's batch size |
+| Boot check: refuse an incompatible wire format | The URL check runs in `init`; the wire check runs on the first sync | A boot must not wait on the network. A mismatch still stops the runner, by failing its sync process until the supervisor gives up |
+| A Credo-style check that the run path never calls `Config.repo!/0` | `test/atelier/store_tripwire_test.exs`, which drives the whole run path with a Repo that records any call not made through the store, plus `atelier_runner`'s own boundary test | A test that runs the code catches what a pattern match on source would miss |
+
+The packages and what they depend on:
+
+```
+atelier_spec    → jason
+atelier_runner  → atelier_spec, ecto, phoenix_pubsub, req, telemetry
+atelier         → atelier_spec, atelier_runner, ecto_sql, …
+atelier_web     → atelier, phoenix, phoenix_live_view
+atelier_langchain, atelier_sagents → atelier_runner (atelier only in :test)
+```
+
+The modules that moved to `atelier_runner` are the ones in §3 below, with two
+differences in the schemas. `Trace` and `TraceEvent` stayed in `atelier`,
+because the Collector sends plain maps and only the server writes rows.
+`Agent`, `Version` and `Composition` moved, because `Atelier.Subject` matches
+on them. New in the runner: `Atelier.Runner` (the facade and child spec),
+`Atelier.Store.HTTP` with `Atelier.Store.Wire` (the one codec both ends use),
+`Atelier.Runner.Sync`, `Atelier.Files.Uploader`, and
+`Atelier.Test.StoreConformance`. New in `atelier`: `Atelier.Store.Ecto`,
+`Atelier.Blobs`, `Atelier.Blobs.Database`, `Atelier.RunnerKeys`, and
+`Atelier.Test.StoreWorld`. New in `atelier_web`: `Atelier.Web.RunnerAPI` and
+the `atelier_runner_api/1` router macro. New in `atelier_examples`:
+`hello_runner`.
+
 
 ## The problem
 
@@ -238,11 +281,9 @@ alternative — plain structs in the runner, Ecto schemas in `atelier`, mapped a
 the boundary — doubles every schema for no gain.
 
 **Naming note on `Atelier.Runs` and `Atelier.Config`.** Two packages cannot both
-define the same module. Where a module splits, the run-path half keeps the name
-(`Atelier.Runs`, `Atelier.Config`) and the control-plane half becomes a new
-module in `atelier` (`Atelier.Runs.Queries`, `Atelier.Config.ControlPlane`),
-with `Atelier`'s facade delegating so host code does not change. Settle the
-exact names in Phase 2; the rule is "the runner owns the original name".
+define the same module. Where a module splits, one half has to take a new name.
+The plan was for the runner to keep the original name; what was built does the
+reverse, which keeps every caller unchanged (see "As built").
 
 ---
 
@@ -558,8 +599,8 @@ behaviour a host can see.
    to run after `record_test_run`.
 7. `Atelier.Blobs` behaviour and `Atelier.Blobs.Database`; `Files.open/2` reads
    through it.
-8. Credo-style check (or a test like `Atelier.BoundaryTest`) that no module on
-   the run-path list calls `Config.repo!/0`.
+8. Credo-style check (or a boundary test) that no module on the run-path list
+   calls `Config.repo!/0`.
 
 *Done when:* the full suite passes, and the tripwire test passes with only the
 store doing database work.
