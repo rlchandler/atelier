@@ -429,6 +429,11 @@ publish gate that then depends on a third party being up.
 | `max_file_bytes` | `10_000_000` | the largest file a runner may upload |
 | `definition_ttl` | `30_000` | with a remote store, how long a resolved definition is served before it is read again (ms) |
 | `sync_interval` | `definition_ttl` | with a remote store, how often the observability switches are copied (ms) |
+| `stream_socket` | `nil` | in a sandbox: the host's runner socket, to stream over a channel (needs `slipstream`) |
+| `stream_fallback` | `true` | send a stream batch over the runner API when the channel cannot take it |
+| `stream_buffer` | `2000` | stream events a runner holds while it cannot send, before shedding deltas |
+| `stream_result_bytes` | `16384` | how much of a tool's result a `tool_result` stream event carries |
+| `stream_rate_limit` | `2000` | stream events a second the host accepts from one runner connection |
 
 Every threshold is configuration rather than a constant, because another
 consumer's traffic, costs, and tolerance for flakiness will not match ours —
@@ -449,6 +454,10 @@ end
 # your app's config
 config :atelier, runner_keys: [build_pool: System.get_env("ATELIER_RUNNER_KEY")]
 ```
+
+A run can also **stream** what its agent is doing — tokens, tool calls,
+composition nodes — onto your PubSub as it happens, from your app or from a
+sandbox: pass `stream: "conv-123"` and `Atelier.Stream.subscribe("conv-123")`.
 
 The sandbox depends on `atelier_runner` and an adapter, configures
 `config :atelier_runner, store: {Atelier.Store.HTTP, base_url: ..., key: ...}`,

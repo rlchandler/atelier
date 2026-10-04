@@ -7,7 +7,7 @@ defmodule Atelier.Assistant do
   transcript, held by the panel that opened it. A **turn** is one message
   from the person: under `Atelier.Assistant.Tasks`, the assistant's
   definition is run through the configured runtime with the transcript as
-  input, the surface's tools bound, and streaming callbacks that broadcast
+  input, the surface's tools bound, and an `:on_event` stream that broadcasts
   what happens on the session's topic. The runtime is the host's, so the
   spend is gated the way every builder run's is; with capture on, the turn
   is a trace under `atelier:assistant`.
@@ -137,7 +137,7 @@ defmodule Atelier.Assistant do
             mode: :integration,
             tools: tools,
             system_prompt: definition.system_prompt <> context,
-            callbacks: [callbacks(session.id)],
+            on_event: on_event(session.id),
             agent_id: agent_id,
             kind: "atelier:assistant",
             max_turns: @max_turns,
@@ -181,24 +181,17 @@ defmodule Atelier.Assistant do
     _ -> Baseline.definition()
   end
 
-  defp callbacks(id) do
-    %{
-      on_llm_new_delta: fn _chain, deltas ->
-        text = deltas |> List.wrap() |> Enum.map_join("", &delta_text/1)
-        if text != "", do: broadcast(id, {:delta, text})
-      end,
-      on_tool_execution_completed: fn _chain, call, _result ->
-        broadcast(id, {:tool, Map.get(call, :name) || "tool"})
-      end
-    }
+  # The runtime's neutral stream (`Atelier.Runtime`'s `:on_event`), turned
+  # into the panel's own events — so the assistant streams through whatever
+  # adapter is configured, the same way every run does, rather than through
+  # one framework's callbacks.
+  defp on_event(id) do
+    fn
+      {:delta, %{"text" => text}} when text != "" -> broadcast(id, {:delta, text})
+      {:tool_result, %{"name" => name}} -> broadcast(id, {:tool, name || "tool"})
+      _other -> :ok
+    end
   end
-
-  defp delta_text(%{content: content}) when is_binary(content), do: content
-
-  defp delta_text(%{content: parts}) when is_list(parts),
-    do: Atelier.Transcript.text_of(parts)
-
-  defp delta_text(_), do: ""
 
   defp broadcast(id, event) do
     Phoenix.PubSub.broadcast(Config.pubsub!(), topic(id), {:atelier_assistant, id, event})

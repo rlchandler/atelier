@@ -175,6 +175,8 @@ next to the database and in a sandbox without one.
 | `Atelier.Runner` **public** | The run path's facade and child spec, for a sandbox that has no `Atelier`. |
 | `Atelier.RunnerKeys` | Who may call the runner API, by name. |
 | `Atelier.Blobs` **public** | Where files a runner uploads are kept; `Atelier.Blobs.Database` by default. |
+| `Atelier.Stream` **public** | What an agent is doing, as it does it: `emit`, `subscribe`, and where events go (PubSub here, `Atelier.Stream.Remote` from a sandbox). |
+| `Atelier.Stream.Event` **public** | The stream format, in `atelier_spec` beside the trace format. |
 
 `Atelier.Test.StoreConformance` holds both stores to the same answers, including
 two drivers on one run; `test/atelier/store_tripwire_test.exs` fails if anything

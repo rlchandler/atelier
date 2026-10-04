@@ -21,7 +21,7 @@ defmodule Atelier.Test.StubRuntime do
   alias Atelier.Traces.Capture
 
   @impl Atelier.Runtime
-  def capabilities, do: %{modes: Atelier.Runtime.modes(), interrupts: false}
+  def capabilities, do: %{modes: Atelier.Runtime.modes(), interrupts: false, streaming: true}
 
   @impl Atelier.Runtime
   # Real construction, delegated to whatever runtime was configured before this
@@ -67,6 +67,7 @@ defmodule Atelier.Test.StubRuntime do
         :ok ->
           definition
           |> answer(input, request, mode, opts)
+          |> stream(opts)
           |> record(definition, request, opts)
 
         {:error, reason} ->
@@ -100,7 +101,8 @@ defmodule Atelier.Test.StubRuntime do
           composition_run_id: Keyword.get(opts, :composition_run_id),
           node_run_id: Keyword.get(opts, :node_run_id),
           iteration: Keyword.get(opts, :iteration),
-          node_label: Keyword.get(opts, :node_label)
+          node_label: Keyword.get(opts, :node_label),
+          stream: Keyword.get(opts, :stream_id)
         })
 
       messages = request["messages"] || []
@@ -122,6 +124,44 @@ defmodule Atelier.Test.StubRuntime do
   end
 
   defp record(other, _definition, _request, _opts), do: other
+
+  # A runtime that streams hands `:on_event` the reply as it is written; the
+  # stub does too, a word at a time, so a test can watch a stream without a
+  # framework. Tool calls and results it was told to answer with are streamed
+  # before the reply, in the order a real turn would make them.
+  defp stream({:ok, execution} = result, opts) do
+    case Keyword.get(opts, :on_event) do
+      nil ->
+        result
+
+      on_event ->
+        [interaction | _] = execution.interactions
+
+        for call <- interaction["tool_calls"] || [] do
+          on_event.({:tool_call, Map.take(call, ["name", "call_id", "arguments"])})
+        end
+
+        for tool_result <- interaction["tool_results"] || [] do
+          on_event.(
+            {:tool_result,
+             tool_result
+             |> Map.take(["name", "call_id", "result"])
+             |> Map.put("ok?", not Map.get(tool_result, "is_error", false))}
+          )
+        end
+
+        text = (execution.final_message || %{})["content"] || ""
+
+        text
+        |> String.split(~r/(?<= )/, trim: true)
+        |> Enum.each(&on_event.({:delta, %{"text" => &1}}))
+
+        on_event.({:message, %{"text" => text, "usage" => execution.token_usage}})
+        result
+    end
+  end
+
+  defp stream(other, _opts), do: other
 
   # `content:` is a string, or a function of the definition and the input — so
   # a chain's steps can each answer differently, and a stubbed step can say

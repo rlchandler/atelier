@@ -8,6 +8,17 @@ on it.
 
 ### Since the last note
 
+- **Runs stream what their agents do, as they do it.** `stream:` on
+  `Atelier.run/4`, compositions and `build_agent/2` sends deltas, tool calls
+  and results, whole messages and composition node changes to
+  `Atelier.Stream.subscribe/1` — on the host's PubSub, from the host itself or
+  from a runner in a sandbox (over `Atelier.Web.RunnerSocket` with
+  `slipstream`, or the runner API). `Atelier.Stream.Event` is the format;
+  `Atelier.Runtime` gains `:on_event` and `capabilities().streaming`, which
+  both adapters implement. The builder's trace screen, composition-run screen
+  and run dialog show a live run as it goes, and the assistant streams through
+  the same path. See `docs/remote-runner.md`.
+
 - **Agents can run where the database is not.** The run path — resolver,
   engine, recording runs, suites, capture — moved to a new package,
   `atelier_runner`, under the same module names, and reads and writes through

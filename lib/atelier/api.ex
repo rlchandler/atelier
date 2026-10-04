@@ -19,7 +19,13 @@ defmodule Atelier.API do
 
   # Structs a host holds, matches on, or builds. Public because a pattern match
   # names its module.
-  @values [Atelier.Definition, Atelier.Actor, Atelier.Subject, Atelier.Providers]
+  @values [
+    Atelier.Definition,
+    Atelier.Actor,
+    Atelier.Subject,
+    Atelier.Providers,
+    Atelier.Stream.Event
+  ]
 
   # Named in config, called directly, or referenced from a migration file.
   @named [
@@ -32,6 +38,7 @@ defmodule Atelier.API do
     Atelier.Migration,
     Atelier.Store.Ecto,
     Atelier.Store.HTTP,
+    Atelier.Stream,
     Atelier.Blobs.Database,
     Atelier.API
   ]
