@@ -13,6 +13,10 @@ defmodule Atelier.MixProject do
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
       elixirc_options: [warnings_as_errors: true],
+      # The suite runs against Postgres or SQLite (`ATELIER_DB`), and the test
+      # repo's adapter is chosen at compile time — so each database gets its own
+      # build, and switching between them never runs a stale one.
+      build_path: build_path(),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
@@ -37,6 +41,13 @@ defmodule Atelier.MixProject do
   # tools, the cases — moved into `lib/atelier/test/` and ships. A sibling
   # cannot compile another repository's `test/support`, and a second copy of a
   # seed drifts; shipping it is what makes one seed possible across five repos.
+  defp build_path do
+    case System.get_env("ATELIER_DB") do
+      "sqlite" -> "_build/sqlite"
+      _ -> "_build"
+    end
+  end
+
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_env), do: ["lib"]
 
@@ -90,6 +101,7 @@ defmodule Atelier.MixProject do
       # The suite runs against a database, the way a host does. Neither reaches
       # a host: a host brings its own adapter.
       {:postgrex, ">= 0.0.0", only: :test},
+      {:ecto_sqlite3, "~> 0.25", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
   end

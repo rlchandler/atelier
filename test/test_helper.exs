@@ -19,4 +19,8 @@ Ecto.Adapters.SQL.Sandbox.mode(Atelier.TestRepo, :manual)
 # publish and `Resolver` never reads it, so a 0% publish routes to everyone.
 #
 #     mix test --include unwired     # see exactly what is still wrong
-ExUnit.start(exclude: [:unwired])
+# The suite runs against Postgres or SQLite (`ATELIER_DB`). What is about one
+# database in particular is tagged with it and skipped on the other.
+other_database = if System.get_env("ATELIER_DB") == "sqlite", do: :postgres, else: :sqlite
+
+ExUnit.start(exclude: [:unwired, other_database])

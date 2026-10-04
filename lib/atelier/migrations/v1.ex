@@ -375,7 +375,7 @@ defmodule Atelier.Migrations.V1 do
       add(:name, :string, null: false)
       add(:version, :integer, null: false, default: 1)
       add(:description, :text)
-      add(:options, :map, default: fragment("'[]'::jsonb"))
+      add(:options, :map, default: Atelier.Dialect.for(repo()).json_default([]))
       add(:status, :string, null: false, default: "awaiting_implementation")
       add(:mutates_state, :boolean, null: false, default: false)
       add(:content_hash, :string)
@@ -634,7 +634,7 @@ defmodule Atelier.Migrations.V1 do
       add(:sandbox_mode, :map)
       add(:content_hash, :string, null: false)
       add(:changelog, :text)
-      add(:inputs, :map, default: fragment("'[]'::jsonb"))
+      add(:inputs, :map, default: Atelier.Dialect.for(repo()).json_default([]))
       add(:output, :map)
 
       timestamps(type: :utc_datetime_usec)

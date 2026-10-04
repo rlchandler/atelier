@@ -14,8 +14,18 @@ jobs:
   precommit:
     runs-on: ubuntu-latest
 
+    # The whole suite on each database Atelier supports, on every PR: a SQLite
+    # break is found in the change that caused it.
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgres, sqlite]
+
+    name: precommit (${{ matrix.db }})
+
     env:
       MIX_ENV: test
+      ATELIER_DB: ${{ matrix.db }}
       # The siblings come from the checkouts this job makes, not from git. A pull
       # request has to be tested against the code beside it; resolving the git
       # dependency would test it against whatever `main` happened to hold.
@@ -69,8 +79,8 @@ jobs:
           path: |
             atelier/deps
             atelier/_build
-          key: ${{ runner.os }}-atelier-${{ hashFiles(format('{0}/mix.lock', 'atelier')) }}
-          restore-keys: ${{ runner.os }}-atelier-
+          key: ${{ runner.os }}-atelier-${{ matrix.db }}-${{ hashFiles(format('{0}/mix.lock', 'atelier')) }}
+          restore-keys: ${{ runner.os }}-atelier-${{ matrix.db }}-
 
       - run: mix deps.get
         working-directory: atelier

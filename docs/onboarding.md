@@ -296,6 +296,17 @@ change request.
 
 ---
 
+### On which database
+
+`Atelier.Dialect` holds every difference between Postgres and SQLite —
+placeholders and list parameters in raw SQL, how ids and maps are passed,
+table and column introspection, JSON defaults, the claim's row lock, prefixes,
+and the SQLite boot checks — chosen from the Repo's adapter. Raw SQL is written
+once with `$n` placeholders and passed through `Atelier.Dialect.sql/2`. Both
+suites run on both databases (`ATELIER_DB=sqlite`); see `docs/sqlite.md`.
+
+---
+
 ## 10. The web layer
 
 All under `lib/atelier/web/`. Mounted by the host through `Atelier.Router`; the

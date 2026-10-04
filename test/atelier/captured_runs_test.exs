@@ -86,15 +86,11 @@ defmodule Atelier.CapturedRunsTest do
   end
 
   test "the experiment tables are gone" do
-    refute Atelier.TestRepo.query!("SELECT to_regclass('atelier_experiments') IS NOT NULL").rows ==
-             [[true]]
+    # Asked through the dialect, so the check means the same on both databases.
+    dialect = Atelier.Dialect.for(Atelier.TestRepo)
+    refute dialect.table_exists?(Atelier.TestRepo, "atelier_experiments", [])
 
-    columns =
-      Atelier.TestRepo.query!(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'atelier_runs'"
-      ).rows
-      |> List.flatten()
-
+    {:ok, columns} = dialect.columns(Atelier.TestRepo, "atelier_runs", [])
     refute "experiment_id" in columns
   end
 end

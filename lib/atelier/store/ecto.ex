@@ -208,10 +208,12 @@ defmodule Atelier.Store.Ecto do
   defp claim_node(run, claim, retries) do
     result =
       repo().transaction(fn ->
+        # Postgres holds the row; SQLite's single writer already serializes the
+        # whole transaction, which begins IMMEDIATE (`Atelier.Dialect.SQLite`).
         stored =
           Run
           |> where([r], r.id == ^run.id)
-          |> lock("FOR UPDATE")
+          |> Atelier.Dialect.current().claim_lock()
           |> repo().one()
 
         case next_visit(stored, claim.node_id) do

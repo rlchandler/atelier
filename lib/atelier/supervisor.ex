@@ -16,6 +16,10 @@ defmodule Atelier.Supervisor do
 
   @impl true
   def init(_opts) do
+    # A Repo Atelier cannot be correct on is refused here, at boot, with the
+    # setting named — not discovered later as a confusing failure under load.
+    Atelier.Dialect.current().check!(Atelier.Config.repo!())
+
     children = [
       Atelier.Runner.Supervisor,
       # Assistant turns run here: a provider call with tools, one per message.

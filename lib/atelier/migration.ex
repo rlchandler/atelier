@@ -7,9 +7,13 @@ defmodule Atelier.Migration do
       defmodule MyApp.Repo.Migrations.AddAtelier do
         use Ecto.Migration
 
-        def up, do: Atelier.Migration.up(version: 25)
+        def up, do: Atelier.Migration.up(version: 26)
         def down, do: Atelier.Migration.down(version: 0)
       end
+
+  The same migration on Postgres and SQLite: what differs between them is
+  `Atelier.Dialect`'s, chosen from the Repo's adapter. The applied version is
+  recorded in `atelier_schema` (v26 on).
 
   Deliberately not a generator that copies migration files into the host. A
   generator hands ownership of the DDL to the consumer, which means every
@@ -30,14 +34,18 @@ defmodule Atelier.Migration do
   use Ecto.Migration
 
   @initial_version 1
-  @current_version 25
+  @current_version 26
 
   # The versions that exist as code. Everything between 1 and 24 was squashed
   # into v1 (below), so the next version after the squash is 25, not 2: a host
   # whose old migration files say `to: 2` meant a piece of what v1 now is, and
   # reusing the number for something new would hand them a schema they never
   # asked for.
-  @versions [1, 25]
+  @versions [1, 25, 26]
+
+  # The version that created `atelier_schema`, where every version since is
+  # recorded. Below it, Postgres recorded a table comment instead.
+  @schema_table_version 26
 
   # The twenty-four versions this library shipped before its first release were
   # squashed into v1. A host that migrated one version per file — which is what
@@ -51,6 +59,7 @@ defmodule Atelier.Migration do
   @doc "Migrate up to `:version` (defaults to the newest this build knows)."
   @spec up(keyword()) :: :ok
   def up(opts \\ []) do
+    dialect().prefix!(opts)
     target = opts |> Keyword.get(:version, @current_version) |> clamp!()
     applied = migrated_version(opts)
 
@@ -64,6 +73,8 @@ defmodule Atelier.Migration do
   @doc "Migrate down to `:version` (defaults to removing everything)."
   @spec down(keyword()) :: :ok
   def down(opts \\ []) do
+    dialect().prefix!(opts)
+
     target =
       opts
       |> Keyword.get(:version, @initial_version - 1)
@@ -86,17 +97,10 @@ defmodule Atelier.Migration do
   """
   @spec correlation_diff(keyword()) :: [atom()]
   def correlation_diff(opts \\ []) do
-    prefix = Keyword.get(opts, :prefix, "public")
     repo = Keyword.get_lazy(opts, :repo, &migration_or_configured_repo/0)
 
-    query = """
-    SELECT column_name FROM information_schema.columns
-    WHERE table_schema = '#{prefix}' AND table_name = 'atelier_traces'
-    """
-
-    case repo.query(query, [], log: false) do
-      {:ok, %{rows: rows}} ->
-        present = Enum.map(rows, fn [name] -> name end)
+    case Atelier.Dialect.for(repo).columns(repo, "atelier_traces", opts) do
+      {:ok, present} ->
         Atelier.Correlation.names() |> Enum.reject(&(to_string(&1) in present))
 
       _ ->
@@ -314,8 +318,11 @@ defmodule Atelier.Migration do
         prefix -> ~s("#{prefix}"."atelier_tool_contracts")
       end
 
+    repo = migration_repo()
+    sql = Atelier.Dialect.sql(Atelier.Dialect.for(repo), "DELETE FROM #{table} WHERE name = $1")
+
     for name <- names do
-      Ecto.Adapters.SQL.query!(migration_repo(), "DELETE FROM #{table} WHERE name = $1", [name])
+      Ecto.Adapters.SQL.query!(repo, sql, [name])
     end
 
     :ok
@@ -487,30 +494,36 @@ defmodule Atelier.Migration do
   @doc """
   The schema version currently applied.
 
-  Recorded as a comment on the versions table rather than in a table of our own:
-  one fewer object to create, and it cannot drift out of sync with the thing it
-  describes because it is attached to it.
+  Read from `atelier_schema` (v26 on). A Postgres database migrated by an older
+  build has no such table and recorded its version as a comment on
+  `atelier_agent_versions`; that is read instead, so an upgrade finds where it
+  starts. Nothing recorded at all is version 0.
   """
   @spec migrated_version(keyword()) :: non_neg_integer()
   def migrated_version(opts \\ []) do
-    prefix = Keyword.get(opts, :prefix, "public")
     repo = Keyword.get_lazy(opts, :repo, &migration_or_configured_repo/0)
+    dialect = Atelier.Dialect.for(repo)
 
-    # `to_regclass`, never `::regclass` — the cast raises when the table does not
-    # exist, and raising inside a migration's transaction aborts it, so the very
-    # first `up/1` on a fresh database would fail on the check meant to make it
-    # safe. `to_regclass` returns NULL instead, and `obj_description(NULL, ...)`
-    # is NULL, which is exactly "no version applied yet".
-    query = """
-    SELECT obj_description(to_regclass('#{prefix}.atelier_agent_versions'), 'pg_class')
-    """
-
-    case repo.query(query, [], log: false) do
-      {:ok, %{rows: [[version]]}} when is_binary(version) -> String.to_integer(version)
-      _ -> 0
+    # Asked first rather than caught: a failed query inside a migration's
+    # transaction aborts it, so the first `up/1` on a fresh database would fail
+    # on the very check meant to make it safe.
+    if dialect.table_exists?(repo, "atelier_schema", opts) do
+      case repo.query("SELECT version FROM #{schema_table(opts)}", [], log: false) do
+        {:ok, %{rows: [[version] | _]}} -> version
+        _ -> 0
+      end
+    else
+      dialect.legacy_version(repo, opts) || 0
     end
   rescue
     _ -> 0
+  end
+
+  defp schema_table(opts) do
+    case Keyword.get(opts, :prefix) do
+      nil -> "atelier_schema"
+      prefix -> "#{prefix}.atelier_schema"
+    end
   end
 
   defp change(from, to, direction, opts) do
@@ -543,13 +556,27 @@ defmodule Atelier.Migration do
     do_record_version(below || 0, opts)
   end
 
+  # In `atelier_schema` from v26 on, and on SQLite always — a SQLite database
+  # has no comments to fall back on, so it gets the table from its first
+  # migration. A Postgres database taken back below v26 records the comment the
+  # builds before v26 read.
   defp do_record_version(version, opts) do
-    prefix = Keyword.get(opts, :prefix, "public")
+    dialect = dialect()
 
-    if version >= @initial_version do
-      execute("COMMENT ON TABLE #{prefix}.atelier_agent_versions IS '#{version}'", "")
+    if version >= @schema_table_version or dialect == Atelier.Dialect.SQLite do
+      table = schema_table(opts)
+
+      if dialect == Atelier.Dialect.SQLite,
+        do: execute("CREATE TABLE IF NOT EXISTS #{table} (version INTEGER NOT NULL)", "")
+
+      execute("DELETE FROM #{table}", "")
+      execute("INSERT INTO #{table} (version) VALUES (#{version})", "")
+    else
+      dialect.record_legacy_version(version, opts)
     end
   end
+
+  defp dialect, do: Atelier.Dialect.for(migration_or_configured_repo())
 
   # A version the squash folded into v1 is already applied by v1. One that never
   # existed is a mistake worth naming.
@@ -565,12 +592,13 @@ defmodule Atelier.Migration do
 
   defp unknown_version(version) do
     "Atelier has no schema version #{inspect(version)}. This build ships " <>
-      "#{Enum.map_join(@versions, " and ", &"v#{&1}")}; v1 is the squash of " <>
+      "#{Enum.map_join(@versions, ", ", &"v#{&1}")}; v1 is the squash of " <>
       "everything up to v#{@squashed_through}."
   end
 
   defp module_for(1), do: Atelier.Migrations.V1
   defp module_for(25), do: Atelier.Migrations.V25
+  defp module_for(26), do: Atelier.Migrations.V26
 
   # Inside a migration the runner owns the repo; outside one — an ops check, a
   # health endpoint, a test asserting the schema is current — there is no runner,
