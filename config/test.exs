@@ -28,7 +28,11 @@ if System.get_env("ATELIER_DB") == "sqlite" do
     database:
       Path.expand("../tmp/atelier_test#{System.get_env("MIX_TEST_PARTITION")}.db", __DIR__),
     pool: Ecto.Adapters.SQL.Sandbox,
-    pool_size: 5,
+    # One connection: SQLite has one writer, and a sandbox transaction holds
+    # it for the whole test, so a second connection can only ever wait on the
+    # first — and, when the previous test's owner exits mid-transaction, find
+    # the database busy.
+    pool_size: 1,
     journal_mode: :wal,
     busy_timeout: 5_000,
     default_transaction_mode: :immediate,

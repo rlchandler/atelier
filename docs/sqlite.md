@@ -88,7 +88,10 @@ database. Litestream streams one continuously.
 
 ## Testing a host on SQLite
 
-The Ecto sandbox works with `ecto_sqlite3`. Writers take turns, so tests that
-write should not run `async: true` against the same file. Atelier's own suites
+The Ecto sandbox works with `ecto_sqlite3`. A sandbox test holds SQLite's one
+write lock for its whole transaction, so give the test Repo **`pool_size: 1`**:
+with more connections, a second one can only wait on the first, and finds the
+database busy when a test's owner exits mid-transaction. For the same reason,
+tests that write should not run `async: true`. Atelier's own suites
 run in full on both databases in CI (`ATELIER_DB=postgres|sqlite`), and
 `atelier_examples/hello_agent` runs on SQLite with `ATELIER_DB=sqlite`.
