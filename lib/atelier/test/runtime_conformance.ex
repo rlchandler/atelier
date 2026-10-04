@@ -27,6 +27,9 @@ defmodule Atelier.Test.RuntimeConformance do
       `Atelier.Traces.Payload.valid?/2`.
     * a captured `llm_interaction` rebuilds into a request, for an adapter that
       says it can.
+    * an adapter that says it streams (`capabilities().streaming`) hands
+      `:on_event` the reply in order, as deltas that join to the whole message,
+      then the message — given a model from `@model.streaming/1`.
 
   ## The model it runs against
 
@@ -35,6 +38,8 @@ defmodule Atelier.Test.RuntimeConformance do
     * `answering(text)` — a model that answers with `text` and stops.
     * `calling(tool_name, text, arguments)` — a model that asks for `tool_name`
       once with those arguments, then answers with `text`.
+    * `streaming(text)` — optional: a model that streams `text` in pieces, for
+      an adapter that says it streams.
 
   It is the adapter's because a chat model is a framework's struct, and a suite
   that built one would be a suite that knows the framework. It is handed over
@@ -85,6 +90,15 @@ defmodule Atelier.Test.RuntimeConformance do
         )
       end
 
+      # Every delta already in the mailbox, in order.
+      defp collect_deltas(acc) do
+        receive do
+          {:on_event, {:delta, %{"text" => text}}} -> collect_deltas([text | acc])
+        after
+          0 -> Enum.reverse(acc)
+        end
+      end
+
       defp conformance_input(text \\ "hello"),
         do: %{"messages" => [%{"role" => "user", "content" => text}]}
 
@@ -96,6 +110,35 @@ defmodule Atelier.Test.RuntimeConformance do
           assert capabilities.modes != []
           assert Enum.all?(capabilities.modes, &(&1 in Atelier.Runtime.modes()))
           assert is_boolean(capabilities.interrupts)
+        end
+
+        test "an adapter that says it streams hands :on_event the reply as it is written" do
+          # Only for an adapter that claims to, and only with a model the adapter
+          # can make stream — `@model.streaming/1` — because what a streaming
+          # model is, like every model, is the framework's.
+          if Map.get(@runtime.capabilities(), :streaming, false) and
+               function_exported?(@model, :streaming, 1) do
+            test = self()
+            on_event = fn event -> send(test, {:on_event, event}) end
+
+            for mode <- [:replay, :stubbed] do
+              {:ok, _execution} =
+                @runtime.run(conformance_definition(), conformance_input(),
+                  mode: mode,
+                  chat_model: @model.streaming("streamed in several words"),
+                  on_event: on_event
+                )
+
+              deltas = collect_deltas([])
+
+              assert length(deltas) > 1,
+                     "#{mode}: expected the reply in more than one delta, got #{inspect(deltas)}"
+
+              assert Enum.join(deltas) == "streamed in several words"
+
+              assert_received {:on_event, {:message, %{"text" => "streamed in several words"}}}
+            end
+          end
         end
 
         test "a replay is one interaction, with a request and a response" do

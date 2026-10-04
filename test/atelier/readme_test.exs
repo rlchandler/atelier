@@ -33,7 +33,8 @@ defmodule Atelier.ReadmeTest do
          transfer_key transfer_read_only secret_key
          correlation_links capture sample_rate redact retention_days only_kinds
          only_correlation collector_high_water assistant files providers
-         store runner_keys blobs max_file_bytes definition_ttl sync_interval)
+         store runner_keys blobs max_file_bytes definition_ttl sync_interval
+         stream_socket stream_fallback stream_buffer stream_result_bytes stream_rate_limit)
 
     named =
       ~r/^\s{2}(\w+):/m
@@ -59,7 +60,7 @@ defmodule Atelier.ReadmeTest do
   # Documents that describe a system that does not exist yet. The checks below
   # read every other file in `docs/` as a claim about the code as it stands, and
   # a plan is not that — it names modules on purpose before they are written.
-  @planning ~w(packaging-plans.md development-plan.md)
+  @planning ~w(packaging-plans.md development-plan.md runner-streaming-plan.md)
 
   defp current_docs do
     @docs

@@ -203,7 +203,76 @@ blindly. It fails as `{:error, :unavailable}`, and the engine stops where it is.
 
 ---
 
-## 4. On Fly.io
+## 4. Streaming what the agent is doing
+
+A run, a composition or an agent you build yourself can **stream** what it
+does as it does it — the reply token by token, tool calls, composition nodes
+starting and finishing — to the host's PubSub, from wherever it runs:
+
+```elixir
+# in the sandbox (or anywhere)
+Atelier.Runner.run(subject, definition, input, stream: "conv-123")
+Atelier.Runner.run_composition(version, input, stream: true)   # the run's own id
+{:ok, agent} = Atelier.Runner.build_agent("support", stream: "conv-123")
+# … execute it, then close the stream yourself:
+Atelier.Stream.done("conv-123")
+
+# in the host — a LiveView, say
+Atelier.Stream.subscribe("conv-123")
+
+def handle_info({:atelier_stream, "conv-123", %Atelier.Stream.Event{type: :delta} = e}, socket),
+  do: {:noreply, update(socket, :reply, &(&1 <> e.data["text"]))}
+```
+
+Events are `Atelier.Stream.Event`s: `started`, `delta`, `thinking`,
+`tool_call`, `tool_result`, `message`, `node`, `gap`, and a closing `done` or
+`error`. A composition run keeps its stream on the run, so every later drive —
+another job, another runner, an `Atelier.Engine.Driver` — streams to the same
+place without being told.
+
+**How events reach the host.** Next to the database they go straight onto
+PubSub. From a sandbox, `Atelier.Stream.Remote` batches them (every 30 ms) and
+sends them one of two ways:
+
+- **Over a Phoenix channel**, when the runner installs
+  [`slipstream`](https://hex.pm/packages/slipstream) and names the host's
+  runner socket. The host mounts the socket in its **endpoint**:
+
+  ```elixir
+  # the host's endpoint
+  socket "/atelier/runner_socket", Atelier.Web.RunnerSocket,
+    websocket: [connect_info: [:x_headers]], longpoll: false
+  ```
+
+  ```elixir
+  # the sandbox
+  config :atelier_runner,
+    stream_socket: "wss://my-app.fly.dev/atelier/runner_socket/websocket"
+  ```
+
+  It authenticates with the runner's existing key, and reconnects with backoff.
+- **Over the runner API** (`POST /v1/streams/events`), otherwise — and for any
+  batch the channel cannot take while it reconnects, unless
+  `stream_fallback: false`. No extra dependency; a request per batch.
+
+**What a stream promises.** Best effort. Nothing in it is stored; the run and
+its trace are the record. When the runner cannot keep up it drops the oldest
+`delta`/`thinking` events — never `done`, `error`, `node`, `message` or a tool
+event — and sends a `gap` with the count. A listener that needs the exact final
+text reads the recorded run after `done`.
+
+**What leaves the agent.** `tool_call` arguments and `tool_result` bodies are
+redacted when the `redact` switch is on, as capture redacts them, and a result
+is cut at `stream_result_bytes` (16 KB). The host's channel accepts at most
+`stream_rate_limit` events a second per connection (2,000), and a runner can
+publish only to `atelier:stream:*` topics — never a topic it names itself.
+
+**In the builder**, the trace screen, the composition-run screen and the run
+dialog show a live run's stream as it arrives, then the record once it is done.
+
+---
+
+## 5. On Fly.io
 
 **Reaching the host.** Use whichever of these the sandbox can reach:
 
