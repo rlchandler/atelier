@@ -73,7 +73,8 @@ definition into that path, or to observe what happened after.
 5. `atelier_langchain/lib/atelier/runtime/lang_chain.ex` — how a definition becomes a running chain.
 6. `atelier_sagents/lib/atelier/runtime/sagents.ex` — the same, for an agent framework on top of it.
 7. `atelier_spec/lib/atelier/ports.ex` — every behaviour a host or an adapter writes.
-8. `atelier_examples/hello_agent/` — the smallest complete host, ~10 files.
+8. `atelier_examples/hello_agent/` — the smallest complete host, ~10 files. Then
+   `story_by_hand/` and `story_driver/` beside it, for a composition.
 
 ---
 
@@ -391,9 +392,12 @@ The library's own suite lives in `test/` and runs against a real database:
 - `test/support/tools/*.ex` are four stub tool implementations the seeded
   contracts point at.
 
-The example host is `atelier_examples/hello_agent/`, in its own repository — one agent, one tool, one
-composition, the builder mounted at `/atelier`. It has its own `mix.exs` and its own Postgres
-database.
+The example hosts are in their own repository, `atelier_examples`, one Elixir
+project each, every one with its own `mix.exs` and its own Postgres database:
+`hello_agent/` — one agent, one tool, the builder mounted at `/atelier`, and
+on SQLite too with `ATELIER_DB=sqlite` — and `story_by_hand/` and
+`story_driver/`, one composition run by the host's loop and by
+`Atelier.Engine.Driver`.
 
 ---
 

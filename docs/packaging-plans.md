@@ -199,8 +199,8 @@ not collapsing them.
 `Chains.Host` with `step_context/2`, `build_opts/2`, `verify/3`, `on_step/4`,
 `verifications/0`, registered through `config :atelier, chain_host:`.
 
-`atelier_examples/hello_agent` shows the split on purpose: one chain, two pages, one
-hand-looped and one driven.
+`atelier_examples` shows the split on purpose: one chain, two projects,
+`story_by_hand` hand-looped and `story_driver` driven.
 
 ### What it becomes
 
