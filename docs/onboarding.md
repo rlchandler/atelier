@@ -394,9 +394,10 @@ The library's own suite lives in `test/` and runs against a real database:
 
 The example hosts are in their own repository, `atelier_examples`, one Elixir
 project each, every one with its own `mix.exs` and its own Postgres database:
-`hello_agent/` — one agent, one tool, the builder mounted at `/atelier` — and
-`story_by_hand/` and `story_driver/`, one composition run by the host's loop
-and by `Atelier.Engine.Driver`.
+`hello_agent/` — one agent, one tool, the builder mounted at `/atelier`, and
+on SQLite too with `ATELIER_DB=sqlite` — and `story_by_hand/` and
+`story_driver/`, one composition run by the host's loop and by
+`Atelier.Engine.Driver`.
 
 ---
 
