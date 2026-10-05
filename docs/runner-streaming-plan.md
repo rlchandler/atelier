@@ -10,7 +10,7 @@ of `docs/remote-runner.md`.*
 | The plan said | What was built | Why |
 |---|---|---|
 | Client module `Atelier.Stream.Socket`; sinks as modules | `Atelier.Stream` decides where an event goes (PubSub where the store is local, `Atelier.Stream.Remote` where it is not). `Atelier.Stream.Remote` batches, sheds and retries; `Atelier.Stream.Remote.Channel` is the Slipstream client | Batching, shedding and retry belong to the link, not the transport. With them in one place, the channel and HTTP become two ways to send a batch |
-| HTTP when `stream: :http` is set | HTTP is the transport whenever no `stream_socket` is configured. With a socket, a batch it cannot take goes over HTTP unless `stream_fallback: false` | A runner configured with a store can always stream, and needs no extra setting |
+| HTTP when `stream: :http` is set | HTTP is the transport whenever no `stream_socket` is configured. With a socket, a batch it cannot take goes over HTTP unless `stream_fallback: false` | A runner configured with a store can always stream, and needs no extra setting. **Kept as the default by decision, 2026-10-04** |
 | A per-connection rate limit | Per connection in `Atelier.Web.RunnerChannel` (`stream_rate_limit`). Over HTTP, a batch is capped at 500 events | A request is already bounded by its body |
 | — | Traces record their stream id (`trace_started` meta `"stream"`), and runs started from the builder stream | The trace screen needs to know what to listen to; nothing else connects a trace to a stream id chosen by the caller |
 | — | The run dialog runs fixtures off the LiveView's process (`start_async`), through hooks it attaches itself | The page has to keep rendering while the run goes. Hooks mean none of the six screens that open it needed changing |
@@ -253,6 +253,10 @@ uses it when `stream_socket:` is unset but `stream: :http` is (or when the
 socket cannot connect and `stream_fallback: true`). Cheap to add because the
 validation and broadcast are shared with the channel — one module,
 `Atelier.Web.StreamRelay`, used by both.
+
+*Decided after building (2026-10-04): HTTP is the default rather than opt-in.
+A runner with no `stream_socket` streams over the runner API without a
+`stream:` setting, which does not exist. See **As built**.*
 
 ## 7. In the builder
 
