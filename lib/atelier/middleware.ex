@@ -38,11 +38,21 @@ defmodule Atelier.Middleware do
   @doc "Every contract, newest version of each, retired ones omitted."
   @spec list() :: [MiddlewareContract.t()]
   def list do
-    repo().all(
+    # The newest non-retired version of each name, by joining to the highest
+    # version per name — what `DISTINCT ON` says on Postgres, written so SQLite
+    # can run it too.
+    newest =
       from(c in MiddlewareContract,
         where: c.status != "retired",
-        distinct: c.name,
-        order_by: [asc: c.name, desc: c.version]
+        group_by: c.name,
+        select: %{name: c.name, version: max(c.version)}
+      )
+
+    repo().all(
+      from(c in MiddlewareContract,
+        join: n in subquery(newest),
+        on: c.name == n.name and c.version == n.version,
+        order_by: [asc: c.name]
       )
     )
   end

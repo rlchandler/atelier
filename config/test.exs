@@ -15,8 +15,34 @@ config :atelier, Atelier.TestRepo,
   database: "atelier_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
+  # A test runs a migration inside its sandbox (`Atelier.MigrationV26Test`); the
+  # migrator's lock would hold the one connection the migration needs.
+  migration_lock: false,
   # The migrations live with the test support, not in priv/, which ships.
   priv: "test/support/repo"
+
+# `ATELIER_DB=sqlite` runs the same suite against SQLite, configured the way
+# `docs/sqlite.md` tells a host to.
+if System.get_env("ATELIER_DB") == "sqlite" do
+  config :atelier, Atelier.TestRepo,
+    database:
+      Path.expand("../tmp/atelier_test#{System.get_env("MIX_TEST_PARTITION")}.db", __DIR__),
+    pool: Ecto.Adapters.SQL.Sandbox,
+    # One connection: SQLite has one writer, and a sandbox transaction holds
+    # it for the whole test, so a second connection can only ever wait on the
+    # first — and, when the previous test's owner exits mid-transaction, find
+    # the database busy.
+    pool_size: 1,
+    journal_mode: :wal,
+    busy_timeout: 5_000,
+    default_transaction_mode: :immediate,
+    # Before WAL: SQLite takes `auto_vacuum` only on a database it still
+    # considers new, and exqlite's own `:auto_vacuum` is applied after the
+    # journal mode has already written to the file.
+    custom_pragmas: [auto_vacuum: "INCREMENTAL"],
+    migration_lock: false,
+    priv: "test/support/repo"
+end
 
 config :atelier, ecto_repos: [Atelier.TestRepo]
 

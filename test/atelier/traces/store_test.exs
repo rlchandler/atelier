@@ -205,9 +205,9 @@ defmodule Atelier.TracesStoreTest do
 
       assert {0, _} = Atelier.prune_traces(1)
 
-      Atelier.TestRepo.query!(
-        "UPDATE atelier_traces SET inserted_at = now() - interval '10 days'"
-      )
+      ten_days_ago = DateTime.add(DateTime.utc_now(), -10 * 86_400, :second)
+
+      Atelier.TestRepo.update_all(Atelier.Schema.Trace, set: [inserted_at: ten_days_ago])
 
       assert {1, _} = Atelier.prune_traces(7)
       assert Atelier.trace(trace.id) == nil

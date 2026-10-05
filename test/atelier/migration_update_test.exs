@@ -110,8 +110,8 @@ defmodule Atelier.MigrationRepinTest do
     end
 
     test "a version that never existed says so" do
-      assert_raise ArgumentError, ~r/has no schema version 26/, fn ->
-        Atelier.Migration.up(version: 26)
+      assert_raise ArgumentError, ~r/has no schema version 27/, fn ->
+        Atelier.Migration.up(version: 27)
       end
 
       assert_raise ArgumentError, ~r/has no schema version/, fn ->

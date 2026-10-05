@@ -60,7 +60,7 @@ defmodule Atelier.ReadmeTest do
   # Documents that describe a system that does not exist yet. The checks below
   # read every other file in `docs/` as a claim about the code as it stands, and
   # a plan is not that — it names modules on purpose before they are written.
-  @planning ~w(packaging-plans.md development-plan.md runner-streaming-plan.md)
+  @planning ~w(packaging-plans.md development-plan.md runner-streaming-plan.md sqlite-plan.md)
 
   defp current_docs do
     @docs

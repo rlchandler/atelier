@@ -112,14 +112,17 @@ children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
 ```
 
 **3. Migrate.** Versioned rather than one big schema, so upgrading the package
-gives you a migration to run rather than a diff to reconstruct.
+gives you a migration to run rather than a diff to reconstruct. Your Repo can be
+**Postgres or SQLite**. On SQLite it needs `default_transaction_mode: :immediate`
+and a few recommended settings, all in `docs/sqlite.md`; Atelier checks them at
+boot.
 
 ```elixir
 # priv/repo/migrations/..._add_atelier.exs
 defmodule MyApp.Repo.Migrations.AddAtelier do
   use Ecto.Migration
 
-  def up, do: Atelier.migrate(to: 25)
+  def up, do: Atelier.migrate(to: 26)
   def down, do: Atelier.migrate(down_to: 0)
 end
 ```
@@ -397,7 +400,7 @@ publish gate that then depends on a third party being up.
 
 | Key | Default | What it does |
 |---|---|---|
-| `repo` | — | your `Ecto.Repo` (required) |
+| `repo` | — | your `Ecto.Repo` (required): Postgres, or SQLite through `ecto_sqlite3` (`docs/sqlite.md`) |
 | `providers` | `[]` | how to reach each provider: module, credential, endpoint |
 | `runtime` | — | your `Atelier.Runtime` (required to run anything; `Atelier.Runtime.Sagents` ships) |
 | `tools` | `[]` | the modules implementing `Atelier.Tool` |

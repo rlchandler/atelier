@@ -8,6 +8,20 @@ on it.
 
 ### Since the last note
 
+- **SQLite.** A host whose Repo uses `ecto_sqlite3` runs all of Atelier. What
+  differed from Postgres — raw SQL in the bundle writer and migrations,
+  `DISTINCT ON`, the claim's row lock, prefixes — goes through
+  `Atelier.Dialect`, chosen from the Repo's adapter, so there is nothing to
+  configure. On SQLite, Atelier refuses to start without
+  `default_transaction_mode: :immediate` or below SQLite 3.35. It promises one
+  driver per composition run there. Pruning traces vacuums incrementally. See
+  `docs/sqlite.md`. Both test suites run on both databases in CI.
+- **Schema v26.** Run `Atelier.migrate(to: 26)`. The applied version is recorded
+  in an `atelier_schema` table on every database, no longer as a Postgres table
+  comment. A database still on v25 is read the old way until it migrates; that
+  fallback goes with the first Hex release, so migrate to v26 before upgrading
+  past it.
+
 - **Runs stream what their agents do, as they do it.** `stream:` on
   `Atelier.run/4`, compositions and `build_agent/2` sends deltas, tool calls
   and results, whole messages and composition node changes to

@@ -89,13 +89,15 @@ defmodule Atelier.Bundle.Writer do
     table = table("atelier_agents", opts)
     versions = table("atelier_agent_versions", opts)
 
+    {in_keys, params} = dialect(repo).in_list("key", keys, 1)
+
     query!(
       repo,
-      "DELETE FROM #{versions} WHERE agent_id IN (SELECT id FROM #{table} WHERE key = ANY($1))",
-      [keys]
+      "DELETE FROM #{versions} WHERE agent_id IN (SELECT id FROM #{table} WHERE #{in_keys})",
+      params
     )
 
-    query!(repo, "DELETE FROM #{table} WHERE key = ANY($1)", [keys])
+    query!(repo, "DELETE FROM #{table} WHERE #{in_keys}", params)
     :ok
   end
 
@@ -107,14 +109,16 @@ defmodule Atelier.Bundle.Writer do
     table = table("atelier_compositions", opts)
     versions = table("atelier_composition_versions", opts)
 
+    {in_keys, params} = dialect(repo).in_list("key", keys, 1)
+
     query!(
       repo,
       "DELETE FROM #{versions} WHERE composition_id IN " <>
-        "(SELECT id FROM #{table} WHERE key = ANY($1))",
-      [keys]
+        "(SELECT id FROM #{table} WHERE #{in_keys})",
+      params
     )
 
-    query!(repo, "DELETE FROM #{table} WHERE key = ANY($1)", [keys])
+    query!(repo, "DELETE FROM #{table} WHERE #{in_keys}", params)
     :ok
   end
 
@@ -247,7 +251,7 @@ defmodule Atelier.Bundle.Writer do
     query!(
       repo,
       "UPDATE #{table("atelier_agents", opts)} SET draft_version_id = $1, updated_at = $2 WHERE id = $3",
-      [dump_uuid(version_id), now, dump_uuid(agent["id"])]
+      [dump_uuid(repo, version_id), now, dump_uuid(repo, agent["id"])]
     )
 
     %{empty() | drafted: [key]}
@@ -278,7 +282,7 @@ defmodule Atelier.Bundle.Writer do
 
     case query!(repo, sql, [key]).rows do
       [[id, live, draft]] ->
-        %{"id" => load_uuid(id), "live_hash" => live, "draft_hash" => draft}
+        %{"id" => load_uuid(repo, id), "live_hash" => live, "draft_hash" => draft}
 
       _ ->
         nil
@@ -289,7 +293,7 @@ defmodule Atelier.Bundle.Writer do
     sql =
       "SELECT COALESCE(MAX(version), 0) + 1 FROM #{table("atelier_agent_versions", opts)} WHERE agent_id = $1"
 
-    case query!(repo, sql, [dump_uuid(agent_id)]).rows do
+    case query!(repo, sql, [dump_uuid(repo, agent_id)]).rows do
       [[version]] -> version
       _ -> 1
     end
@@ -442,7 +446,7 @@ defmodule Atelier.Bundle.Writer do
   end
 
   defp case_exists?(repo, columns, name, opts) do
-    {clause, params} = subject_clause(columns)
+    {clause, params} = subject_clause(repo, columns)
 
     query!(
       repo,
@@ -451,14 +455,14 @@ defmodule Atelier.Bundle.Writer do
     ).rows != []
   end
 
-  defp subject_clause(%{"subject" => "composition", "composition_id" => id}),
-    do: {"subject = $1 AND composition_id = $2", ["composition", dump_uuid(id)]}
+  defp subject_clause(repo, %{"subject" => "composition", "composition_id" => id}),
+    do: {"subject = $1 AND composition_id = $2", ["composition", dump_uuid(repo, id)]}
 
-  defp subject_clause(%{"subject" => "tool", "tool_name" => name}),
+  defp subject_clause(_repo, %{"subject" => "tool", "tool_name" => name}),
     do: {"subject = $1 AND tool_name = $2", ["tool", name]}
 
-  defp subject_clause(%{"agent_id" => id}),
-    do: {"subject = $1 AND agent_id = $2", ["agent", dump_uuid(id)]}
+  defp subject_clause(repo, %{"agent_id" => id}),
+    do: {"subject = $1 AND agent_id = $2", ["agent", dump_uuid(repo, id)]}
 
   # A bundle names a case's subject the way a person would — an agent key, a
   # composition key, a tool name — because a row id means nothing in another
@@ -475,7 +479,7 @@ defmodule Atelier.Bundle.Writer do
                "SELECT id FROM #{table("atelier_compositions", opts)} WHERE key = $1",
                [key]
              ).rows do
-          [[id]] -> {:ok, %{"subject" => "composition", "composition_id" => load_uuid(id)}}
+          [[id]] -> {:ok, %{"subject" => "composition", "composition_id" => load_uuid(repo, id)}}
           _ -> :error
         end
 
@@ -493,7 +497,7 @@ defmodule Atelier.Bundle.Writer do
     row = Enum.reject(row, fn {_k, v} -> is_nil(v) end)
     columns = Enum.map_join(row, ", ", fn {k, _} -> "\"#{k}\"" end)
     placeholders = row |> Enum.with_index(1) |> Enum.map_join(", ", fn {_, i} -> "$#{i}" end)
-    values = Enum.map(row, fn {k, v} -> encode_value(k, v) end)
+    values = Enum.map(row, fn {k, v} -> encode_value(repo, k, v) end)
 
     query!(
       repo,
@@ -502,15 +506,27 @@ defmodule Atelier.Bundle.Writer do
     )
   end
 
-  # Postgrex wants a dumped binary for a uuid column and a plain map for jsonb;
-  # everything else goes as it is.
-  defp encode_value(key, value) when is_binary(value) do
-    if String.ends_with?(key, "_id") or key == "id", do: dump_uuid(value), else: value
+  # An id the way the driver stores one — a 16-byte binary for Postgres, its text
+  # for SQLite — and everything else as the dialect passes it (`dump_value/1`).
+  defp encode_value(repo, key, value) when is_binary(value) do
+    if String.ends_with?(key, "_id") or key == "id", do: dump_uuid(repo, value), else: value
   end
 
-  defp encode_value(_key, value), do: value
+  defp encode_value(_repo, _key, value), do: value
 
-  defp query!(repo, sql, params), do: Ecto.Adapters.SQL.query!(repo, sql, params)
+  # Written once, with Postgres placeholders, and rewritten for the database the
+  # repo is on (`Atelier.Dialect.sql/2`).
+  defp query!(repo, sql, params) do
+    dialect = dialect(repo)
+
+    Ecto.Adapters.SQL.query!(
+      repo,
+      Atelier.Dialect.sql(dialect, sql),
+      Enum.map(params, &dialect.dump_value/1)
+    )
+  end
+
+  defp dialect(repo), do: Atelier.Dialect.for(repo)
 
   defp table(name, opts) do
     case Keyword.get(opts, :prefix) do
@@ -522,8 +538,8 @@ defmodule Atelier.Bundle.Writer do
   defp agent_key(entry), do: entry["key"] || get_in(entry, ["definition", "agent_key"])
 
   defp uuid, do: Ecto.UUID.generate()
-  defp dump_uuid(value), do: Ecto.UUID.dump!(value)
-  defp load_uuid(value) when is_binary(value), do: Ecto.UUID.load!(value)
+  defp dump_uuid(repo, value), do: dialect(repo).dump_id(value)
+  defp load_uuid(repo, value) when is_binary(value), do: dialect(repo).load_id(value)
 
   defp now, do: DateTime.utc_now()
 

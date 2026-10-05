@@ -70,7 +70,24 @@ defmodule Atelier.ImportTest do
           "agents" => [entry.("first_agent"), entry.(too_long)]
         })
 
-      assert_raise Postgrex.Error, fn -> Atelier.Migration.import_bundle(bundle) end
+      # SQLite does not enforce a column's length, so there the same limit is a
+      # trigger — what is under test is that the failure takes the whole import
+      # with it, not how the database noticed.
+      error =
+        case Atelier.Dialect.for(Atelier.TestRepo) do
+          Atelier.Dialect.SQLite ->
+            Atelier.TestRepo.query!("""
+            CREATE TRIGGER atelier_agents_key_length BEFORE INSERT ON atelier_agents
+            WHEN length(NEW.key) > 255 BEGIN SELECT RAISE(ABORT, 'key too long'); END
+            """)
+
+            Exqlite.Error
+
+          _ ->
+            Postgrex.Error
+        end
+
+      assert_raise error, fn -> Atelier.Migration.import_bundle(bundle) end
 
       assert Atelier.agent("first_agent") == nil
       assert Atelier.agent(too_long) == nil

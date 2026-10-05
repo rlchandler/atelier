@@ -355,9 +355,14 @@ defmodule Atelier.Traces do
     # outliving them would keep exactly the bytes nobody can navigate to.
     Atelier.Blobs.prune(days)
 
-    Trace
-    |> where([t], t.inserted_at < ^cutoff)
-    |> repo().delete_all()
+    result =
+      Trace
+      |> where([t], t.inserted_at < ^cutoff)
+      |> repo().delete_all()
+
+    # SQLite does not return freed pages to the filesystem on its own.
+    Atelier.Dialect.current().after_prune(repo())
+    result
   end
 
   ## Internal -----------------------------------------------------------------
