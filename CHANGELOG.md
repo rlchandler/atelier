@@ -39,7 +39,9 @@ on it.
   `Atelier.Store`. In-process that is `Atelier.Store.Ecto`, the default, and
   nothing changes for a host. In a sandbox it is `Atelier.Store.HTTP`, calling
   the runner API that `atelier_web` serves (`atelier_runner_api/1`), keyed by
-  `config :atelier, runner_keys:`. See `docs/remote-runner.md`.
+  `config :atelier, runner_keys:`, or by tokens the host issues itself and
+  checks with an `Atelier.RunnerKeys.Verifier` (`runner_key_verifier:`), such
+  as one that expires with a single sandboxed run. See `docs/remote-runner.md`.
 - **Schema v25.** Run `Atelier.migrate(to: 25)`: `lock_version` and `runner`
   on runs, `runner` on test runs, and tables for files a runner uploads
   (`Atelier.Blobs`, kept in the database by default). Versions 2 to 24 still

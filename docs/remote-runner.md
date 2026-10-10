@@ -60,6 +60,30 @@ config :atelier,
 A key shorter than 16 bytes, or `nil`, is not a key. To rotate one, add the new
 key under a second name, redeploy the runners with it, then remove the old one.
 
+**Or issue your own.** A key in config lives as long as the config does. A
+host that starts a sandbox for one run, and would rather the credential it hands
+over expire with that run, implements `Atelier.RunnerKeys.Verifier`:
+
+```elixir
+defmodule MyApp.RunTokens do
+  @behaviour Atelier.RunnerKeys.Verifier
+
+  @impl true
+  def verify(token) do
+    case Phoenix.Token.verify(MyAppWeb.Endpoint, "runner", token, max_age: 3600) do
+      {:ok, run_id} -> {:ok, "sandbox/run:#{run_id}"}
+      {:error, _} -> :error
+    end
+  end
+end
+
+config :atelier, runner_key_verifier: MyApp.RunTokens
+```
+
+A token is checked against `runner_keys:` first; only one none of them matches
+reaches `verify/1`. The name it answers is recorded on writes exactly as a key's
+name is. With a verifier configured the API is served even with no keys.
+
 **Migrate to v25.** Running agents remotely needs columns and tables that v1
 does not have:
 

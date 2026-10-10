@@ -428,6 +428,7 @@ publish gate that then depends on a third party being up.
 | `secret_key` | `nil` | encrypts peer API keys at rest |
 | `store` | `Atelier.Store.Ecto` | where the run path reads and writes: your database, or `{Atelier.Store.HTTP, base_url: ..., key: ...}` from a sandbox |
 | `runner_keys` | `[]` | named keys the runner API accepts; unset means the API does not exist |
+| `runner_key_verifier` | `nil` | your `Atelier.RunnerKeys.Verifier`, for runner tokens you issue yourself, such as one per sandboxed run |
 | `blobs` | `Atelier.Blobs.Database` | where the bytes of files a runner uploads are kept |
 | `max_file_bytes` | `10_000_000` | the largest file a runner may upload |
 | `definition_ttl` | `30_000` | with a remote store, how long a resolved definition is served before it is read again (ms) |
