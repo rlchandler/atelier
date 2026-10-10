@@ -188,6 +188,7 @@ defmodule Atelier.MixProject do
          Atelier.Engine.Driver,
          Atelier.Correlation.Links,
          Atelier.Files,
+         Atelier.RunnerKeys.Verifier,
          Atelier.Assistant.Surface
        ]},
       {"Values you hold", [Atelier.Subject]},

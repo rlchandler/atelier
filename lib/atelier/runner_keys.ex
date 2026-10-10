@@ -17,23 +17,27 @@ defmodule Atelier.RunnerKeys do
   Separate from the transfer key on purpose: a transfer key lands drafts, a
   runner key writes runs and traces, and neither should imply the other.
 
-  Fails closed. With no key configured, `serving?/0` is false and the runner
-  API answers 404 to everything — an API nobody deliberately opened is not
-  quietly open.
+  A host that issues its own short-lived credentials — one per sandboxed run —
+  configures an `Atelier.RunnerKeys.Verifier` as well, and a token no key
+  matches is passed to it.
+
+  Fails closed. With no key and no verifier configured, `serving?/0` is false
+  and the runner API answers 404 to everything — an API nobody deliberately
+  opened is not quietly open.
 
   Internal. The public API is `Atelier`.
   """
 
   @doc "Whether the runner API is served at all."
   @spec serving?() :: boolean()
-  def serving?, do: keys() != []
+  def serving?, do: keys() != [] or verifier() != nil
 
   @doc """
   The name of the key `token` matches, or `:error`.
 
   Every configured key is compared, in constant time, whatever matched first —
   so how long the answer took does not say which key, or how much of one, was
-  right.
+  right. A token no key matches goes to the verifier, when there is one.
   """
   @spec authenticate(term()) :: {:ok, String.t()} | :error
   def authenticate(token) when is_binary(token) and token != "" do
@@ -42,12 +46,28 @@ defmodule Atelier.RunnerKeys do
       if Plug.Crypto.secure_compare(token, key) and is_nil(found), do: name, else: found
     end)
     |> case do
-      nil -> :error
+      nil -> verify(token)
       name -> {:ok, name}
     end
   end
 
   def authenticate(_token), do: :error
+
+  # A verifier that answers anything but a name has not said who this is.
+  defp verify(token) do
+    case verifier() do
+      nil ->
+        :error
+
+      verifier ->
+        case verifier.verify(token) do
+          {:ok, name} when is_binary(name) and name != "" -> {:ok, name}
+          _ -> :error
+        end
+    end
+  end
+
+  defp verifier, do: Atelier.Config.env(:runner_key_verifier)
 
   # Configured keys that are actually keys. An unset environment variable is a
   # nil, and a nil is not a key that matches the empty string.
