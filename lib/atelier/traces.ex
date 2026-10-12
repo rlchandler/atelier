@@ -230,8 +230,33 @@ defmodule Atelier.Traces do
       |> Enum.group_by(& &1.trace_id)
       |> Enum.each(fn {trace_id, trace_events} -> upsert_trace!(trace_id, trace_events) end)
 
-      Enum.map(fresh, &insert_event!/1)
+      inserted = Enum.map(fresh, &insert_event!/1)
+
+      fresh
+      |> Enum.filter(&(&1.type == "token_usage"))
+      |> Enum.map(& &1.trace_id)
+      |> Enum.uniq()
+      |> Enum.each(&total_usage!/1)
+
+      inserted
     end)
+  end
+
+  # A trace's usage is the sum of every `token_usage` event it has stored,
+  # read back after this batch's are in. Each batch's own sum, set on the
+  # trace, kept only the last batch's calls: a trace whose model calls
+  # arrived over several batches reported a fraction of what it used.
+  defp total_usage!(trace_id) do
+    usage =
+      TraceEvent
+      |> where([e], e.trace_id == ^trace_id and e.type == "token_usage")
+      |> select([e], e.payload)
+      |> repo().all()
+      |> Enum.reduce(%{}, &merge_usage(&2, &1 || %{}))
+
+    Trace
+    |> where([t], t.id == ^trace_id)
+    |> repo().update_all(set: [token_usage: usage])
   end
 
   defp unstored(events) do
@@ -449,7 +474,8 @@ defmodule Atelier.Traces do
   end
 
   # Only fields a later batch can legitimately learn: the model actually used,
-  # the final state, terminal status, and accumulated usage.
+  # the final state and terminal status. Usage is summed over every stored
+  # event once the batch is in (`total_usage!/1`), not set from one batch.
   defp conflict_updates(events) do
     [updated_at: DateTime.utc_now()]
     |> maybe_put(
@@ -464,17 +490,6 @@ defmodule Atelier.Traces do
     |> maybe_put(:error, latest(events, ["error"], &inspect_error/1))
     |> maybe_put(:status, terminal_status(events))
     |> maybe_put(:ended_at, terminal_status(events) && DateTime.utc_now())
-    |> maybe_put(:token_usage, usage_total(events))
-  end
-
-  defp usage_total(events) do
-    case Enum.filter(events, &(&1.type == "token_usage")) do
-      [] ->
-        nil
-
-      usages ->
-        Enum.reduce(usages, %{}, fn event, acc -> merge_usage(acc, event.payload || %{}) end)
-    end
   end
 
   defp terminal_status(events) do

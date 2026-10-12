@@ -92,6 +92,27 @@ defmodule Atelier.TracesStoreTest do
       assert Enum.map(Atelier.trace_events(trace_id), & &1.seq) == [0, 1, 2, 3]
     end
 
+    test "a trace's usage is every model call's, however many batches they arrived in" do
+      # Each batch used to set the trace's usage to its own sum, so a trace
+      # whose calls were flushed apart reported only the last batch's.
+      alias Atelier.Traces.Capture
+
+      trace_id = Ecto.UUID.generate()
+
+      Capture.emit(trace_id, "trace_started", %{"trace" => %{"agent_id" => "a", "kind" => "chat"}})
+
+      Capture.emit(trace_id, "token_usage", %{"input" => 100, "output" => 10})
+      T.flush_traces()
+      Capture.emit(trace_id, "token_usage", %{"input" => 200, "output" => 20})
+      Capture.emit(trace_id, "token_usage", %{"input" => 300, "output" => 30})
+      T.flush_traces()
+      Capture.emit(trace_id, "llm_message", %{"role" => "assistant", "content" => "done"})
+      Capture.finish(trace_id, %{})
+      T.flush_traces()
+
+      assert Atelier.trace(trace_id).token_usage == %{"input" => 600, "output" => 60}
+    end
+
     test "a restarted Collector continues a live trace's seq instead of colliding" do
       # The counters are in memory and `seq` is unique per trace in the database,
       # so a Collector that restarts mid-trace used to start back at 0, violate
