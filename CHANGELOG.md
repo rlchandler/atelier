@@ -16,6 +16,9 @@ on it.
   `default_transaction_mode: :immediate` or below SQLite 3.35. It promises one
   driver per composition run there. Pruning traces vacuums incrementally. See
   `docs/sqlite.md`. Both test suites run on both databases in CI.
+  `auto_vacuum` is set by `after_connect: {Atelier, :sqlite_after_connect, []}`,
+  no longer by `custom_pragmas`, which wrote on every connection and made
+  another transaction's next write fail with "Database busy" now and then.
 - **Schema v26.** Run `Atelier.migrate(to: 26)`. The applied version is recorded
   in an `atelier_schema` table on every database, no longer as a Postgres table
   comment. A database still on v25 is read the old way until it migrates; that

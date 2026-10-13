@@ -80,7 +80,7 @@ defmodule Atelier.DialectTest do
       log = ExUnit.CaptureLog.capture_log(fn -> assert :ok = SQLite.check!(FakeRepo) end)
       assert log =~ "journal_mode: :wal"
       assert log =~ "busy_timeout"
-      assert log =~ ~s|auto_vacuum: "INCREMENTAL"|
+      assert log =~ "{Atelier, :sqlite_after_connect, []}"
     end
 
     test "has no prefixes to offer, and says why" do

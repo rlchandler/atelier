@@ -837,6 +837,16 @@ defmodule Atelier do
   @doc "Delete traces older than `days`. When this runs is the host's."
   defdelegate prune_traces(days), to: Traces, as: :prune
 
+  @doc """
+  A SQLite Repo's `after_connect`, so pruned traces free disk space:
+
+      config :my_app, MyApp.Repo, after_connect: {Atelier, :sqlite_after_connect, []}
+
+  Makes a new, empty database one with `auto_vacuum = INCREMENTAL`, and writes
+  nothing on any other. See `docs/sqlite.md`.
+  """
+  defdelegate sqlite_after_connect(conn), to: Atelier.Dialect.SQLite, as: :after_connect
+
   @doc "A trace's events regrouped into model turns, causally ordered."
   defdelegate trace_timeline(events), to: Traces.Timeline, as: :build
 
