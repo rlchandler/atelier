@@ -25,7 +25,7 @@ config :my_app, MyApp.Repo,
   default_transaction_mode: :immediate,         # required
   journal_mode: :wal,
   busy_timeout: 5_000,
-  custom_pragmas: [auto_vacuum: "INCREMENTAL"]
+  after_connect: {Atelier, :sqlite_after_connect, []}
 ```
 
 | Setting | Why |
@@ -33,7 +33,7 @@ config :my_app, MyApp.Repo,
 | `default_transaction_mode: :immediate` | **Required.** A composition claims each node in a transaction that reads the run and then writes the claim. On Postgres a row lock keeps two claims from interleaving. On SQLite the single writer does it, but only if the transaction takes the write lock when it begins. With SQLite's default (`DEFERRED`), two claims can both read before either writes, and one then fails with `SQLITE_BUSY` instead of being told the node is taken. **Atelier refuses to start without this setting.** |
 | `journal_mode: :wal` | Readers do not block the writer. The builder reads a great deal while runs and traces are written. |
 | `busy_timeout` | A write that finds another one in progress waits rather than failing. Atelier writes from several processes at once — the trace Collector, a fan-out's nodes, the builder, the runner API. |
-| `auto_vacuum` (as a custom pragma) | Pruning traces gives the disk space back (see "Traces and disk space"). It has to be in `custom_pragmas`, because SQLite only takes it on a new database, and `ecto_sqlite3`'s own `:auto_vacuum` option is applied after the switch to WAL has already written to the file. |
+| `after_connect: {Atelier, :sqlite_after_connect, []}` | Pruning traces gives the disk space back (see "Traces and disk space"). It makes a new, empty database one with `auto_vacuum = INCREMENTAL`, and writes nothing on any other. Not `ecto_sqlite3`'s own `:auto_vacuum` option, which comes after the switch to WAL has written to the file, too late for SQLite to take it. Not `custom_pragmas` either: it sets the pragma on every connection, which writes even when the database has it already, and a write from a connection opening mid-transaction makes another transaction's next write fail with "Database busy". Under a test sandbox, that is a test failing now and then. |
 
 Atelier checks the first at boot and refuses to start without it. It warns at
 boot about each of the other three when it is missing.

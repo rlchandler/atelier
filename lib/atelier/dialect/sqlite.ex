@@ -16,12 +16,16 @@ defmodule Atelier.Dialect.SQLite do
         journal_mode: :wal,
         busy_timeout: 5_000,
         default_transaction_mode: :immediate,
-        custom_pragmas: [auto_vacuum: "INCREMENTAL"]
+        after_connect: {Atelier, :sqlite_after_connect, []}
 
-  `auto_vacuum` goes in `custom_pragmas` rather than `exqlite`'s own option:
-  SQLite takes it only on a database it still considers new, and `exqlite`
-  applies its option after switching to WAL, which has already written to the
-  file. Custom pragmas run first.
+  `after_connect/1` makes a new, empty database one with
+  `auto_vacuum = INCREMENTAL`, and leaves any other alone. Neither of the
+  Repo's own ways does that: `exqlite`'s `:auto_vacuum` is applied after the
+  switch to WAL has written to the file, too late for SQLite to take it, and
+  `custom_pragmas` sets it on every connection, which writes even when the
+  database has it already. A write from a connection opening while another is
+  in a transaction that has read makes that transaction's next write fail at
+  once with "Database busy"; under a test sandbox, that is a test failing.
 
   See `docs/sqlite.md`.
 
@@ -145,13 +149,32 @@ defmodule Atelier.Dialect.SQLite do
       do:
         warn(
           repo,
-          ~s|custom_pragmas: [auto_vacuum: "INCREMENTAL"]|,
+          "after_connect: {Atelier, :sqlite_after_connect, []}",
           "pruned traces will not free disk space (on an existing database, " <>
             "run PRAGMA auto_vacuum = INCREMENTAL then VACUUM once)"
         )
 
     :ok
   end
+
+  @doc """
+  A connection's `after_connect`: a new, empty database becomes one with
+  `auto_vacuum = INCREMENTAL`. Nothing is written on any other.
+  """
+  def after_connect(conn) do
+    query = &apply(connection(), :query, [conn, &1, [], []])
+
+    with {:ok, %{rows: [[mode]]}} when mode != 2 <- query.("PRAGMA auto_vacuum"),
+         {:ok, %{rows: [[0]]}} <- query.("SELECT count(*) FROM sqlite_master") do
+      {:ok, _} = query.("PRAGMA auto_vacuum = INCREMENTAL")
+      {:ok, _} = query.("VACUUM")
+    end
+
+    :ok
+  end
+
+  # ecto_sqlite3 is the host's dependency, not Atelier's.
+  defp connection, do: Module.concat([Ecto, Adapters, SQLite3, Connection])
 
   defp incremental_vacuum?(repo) do
     case repo.query("PRAGMA auto_vacuum", [], log: false) do

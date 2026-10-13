@@ -36,10 +36,7 @@ if System.get_env("ATELIER_DB") == "sqlite" do
     journal_mode: :wal,
     busy_timeout: 5_000,
     default_transaction_mode: :immediate,
-    # Before WAL: SQLite takes `auto_vacuum` only on a database it still
-    # considers new, and exqlite's own `:auto_vacuum` is applied after the
-    # journal mode has already written to the file.
-    custom_pragmas: [auto_vacuum: "INCREMENTAL"],
+    after_connect: {Atelier, :sqlite_after_connect, []},
     migration_lock: false,
     priv: "test/support/repo"
 end
