@@ -538,6 +538,34 @@ defmodule Atelier.EngineTest do
       assert run.status == "error"
       refute_receive {:node, :repairing, "n1", _payload}
     end
+
+    # A node handed only the run's messages took the repair reason as an
+    # upstream hand-off, and the messages went: the second attempt was asked
+    # to fix an answer to a question it was never shown.
+    test "a node reading the run's messages keeps them when it's repaired" do
+      topology = %{
+        "nodes" => [
+          node("n1", "Answer", ["messages"], ["a"], %{
+            "verify" => "validates",
+            "repair" => %{"max" => 1}
+          })
+        ],
+        "edges" => []
+      }
+
+      version = composition!("repair_messages", topology, supplied: ["messages"])
+      Process.put(:verify_failures, 1)
+      question = %{"role" => "user", "content" => "Where is open called?"}
+
+      assert {:ok, run} = Engine.run(version, %{"messages" => [question]})
+      assert run.status == "completed"
+
+      first = Atelier.Test.assert_request()
+      repaired = Atelier.Test.assert_request()
+      assert inspect(first) =~ "Where is open called?"
+      assert inspect(repaired) =~ "Where is open called?"
+      assert inspect(repaired) =~ "does not validate"
+    end
   end
 
   describe "repair from an earlier node" do
