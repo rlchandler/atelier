@@ -54,6 +54,71 @@ defmodule Atelier.Compositions do
   end
 
   @doc """
+  The compositions an agent is in: each with the nodes that run it, in its
+  live version (`live`) and in its open draft (`draft`), as `%{label,
+  agent_version}` (the version a node pins, nil when it follows live). A
+  composition the agent is only in the draft of is listed too, with `live:
+  []`, so a change on its way shows before it's published. By key.
+  """
+  @spec using(String.t()) :: [
+          %{composition: Composition.t(), live: [map()], draft: [map()]}
+        ]
+  def using(agent_key) when is_binary(agent_key) do
+    for {composition, live, draft} <- with_versions(),
+        uses = %{
+          composition: composition,
+          live: nodes_running(live, agent_key),
+          draft: nodes_running(draft, agent_key)
+        },
+        uses.live != [] or uses.draft != [],
+        do: uses
+  end
+
+  @doc """
+  Every agent in a composition, by key, with the keys of the compositions it's
+  in (live version or open draft), for a list of agents to say so without a
+  lookup per agent.
+  """
+  @spec keys_by_agent() :: %{String.t() => [String.t()]}
+  def keys_by_agent do
+    for {composition, live, draft} <- with_versions(),
+        version <- [live, draft],
+        version != nil,
+        node <- Atelier.Compositions.Topology.nodes(version.topology),
+        is_binary(node["agent_key"]),
+        uniq: true do
+      {node["agent_key"], composition.key}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  # Every composition with its live version and open draft, two queries.
+  defp with_versions do
+    compositions = list()
+
+    ids =
+      compositions
+      |> Enum.flat_map(&[&1.active_version_id, &1.draft_version_id])
+      |> Enum.reject(&is_nil/1)
+
+    versions =
+      CompositionVersion |> where([v], v.id in ^ids) |> repo().all() |> Map.new(&{&1.id, &1})
+
+    for composition <- compositions,
+        do:
+          {composition, versions[composition.active_version_id],
+           versions[composition.draft_version_id]}
+  end
+
+  defp nodes_running(nil, _agent_key), do: []
+
+  defp nodes_running(%CompositionVersion{topology: topology}, agent_key) do
+    for node <- Atelier.Compositions.Topology.nodes(topology),
+        node["agent_key"] == agent_key,
+        do: %{label: node["label"] || node["id"], agent_version: node["agent_version"]}
+  end
+
+  @doc """
   Create a composition and its first version from an authored form.
 
   The pattern normalises what was authored into a topology, so a chain is still
