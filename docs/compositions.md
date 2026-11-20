@@ -105,6 +105,15 @@ def up do
 end
 ```
 
+A host whose prompts change only through migrations can have its compositions
+follow their agents instead, so each `update_definitions/2` takes effect with
+no re-pin to forget. Republish them once with every node following live; a
+plain re-pin afterwards keeps them following:
+
+```elixir
+Atelier.Migration.repin_compositions(["infra_build"], follow_live: true)
+```
+
 ## Patterns
 
 A pattern decides which shapes are legal and what the author writes. The engine
