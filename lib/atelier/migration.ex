@@ -252,12 +252,17 @@ defmodule Atelier.Migration do
         Atelier.Migration.repin_compositions(["infra_build"], changelog: "Steps stream")
       end
 
+  With `follow_live: true`, every node follows its agent's live version
+  instead of pinning one: an agent published afterwards (a migration's
+  `update_definitions/2`) is what the composition runs, with no re-pin.
+
   A composition the database does not have, or one with no live version, raises.
   """
   @spec repin_compositions([String.t()], keyword()) :: [{String.t(), pos_integer()}]
   def repin_compositions(keys, opts \\ []) when is_list(keys) do
     ensure_tables!(opts)
     changelog = Keyword.get(opts, :changelog, "Re-pinned by a migration")
+    follow_live? = Keyword.get(opts, :follow_live, false)
 
     for key <- keys do
       composition =
@@ -272,7 +277,7 @@ defmodule Atelier.Migration do
       # live version; a node that follows live carries no pin either way. The
       # edges travel unchanged, because re-pinning is about versions and not
       # about shape.
-      topology = Map.put(live.topology, "nodes", unpinned(live.topology))
+      topology = Map.put(live.topology, "nodes", unpinned(live.topology, follow_live?))
 
       {:ok, version} =
         Atelier.Compositions.create_version(composition, topology,
@@ -299,7 +304,14 @@ defmodule Atelier.Migration do
     end
   end
 
-  defp unpinned(topology) do
+  defp unpinned(topology, true) do
+    Enum.map(
+      Atelier.Compositions.Topology.nodes(topology),
+      &(&1 |> Map.put("agent_version", nil) |> Map.put("follow_live", true))
+    )
+  end
+
+  defp unpinned(topology, false) do
     Enum.map(Atelier.Compositions.Topology.nodes(topology), fn
       %{"agent_version" => nil} = node ->
         node |> Map.delete("agent_version") |> Map.put("follow_live", true)

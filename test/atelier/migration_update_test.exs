@@ -87,6 +87,24 @@ defmodule Atelier.MigrationRepinTest do
     assert Atelier.definition(key, composition: Seed.composition_key()).model["model"] == "grok-3"
   end
 
+  test "follow_live: every node follows its agent's live version, with no re-pin after" do
+    key = Seed.infra_build_key("Terraform Generator")
+
+    assert [{"infra_build", _n}] =
+             Migration.repin_compositions([Seed.composition_key()], follow_live: true)
+
+    nodes = nodes_of(Atelier.composition_version(Seed.composition_key()))
+    assert Enum.all?(nodes, &(&1["follow_live"] == true and &1["agent_version"] == nil))
+
+    Migration.update_definitions([{key, %{model: %{"provider" => "grok", "model" => "grok-3"}}}])
+    assert Atelier.definition(key, composition: Seed.composition_key()).model["model"] == "grok-3"
+
+    # A plain re-pin keeps them following.
+    Migration.repin_compositions([Seed.composition_key()])
+    nodes = nodes_of(Atelier.composition_version(Seed.composition_key()))
+    assert Enum.all?(nodes, &(&1["follow_live"] == true and &1["agent_version"] == nil))
+  end
+
   test "an unknown composition raises" do
     assert_raise ArgumentError, ~r/no composition "ghost"/, fn ->
       Migration.repin_compositions(["ghost"])
