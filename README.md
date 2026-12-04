@@ -1,85 +1,153 @@
 # Atelier
 
-Versioned agent definitions for [Sagents](https://hex.pm/packages/sagents): edit
-a prompt, test it, review the change, publish it without a deploy, and roll it
-back.
+**Versioned agent definitions for Elixir.** Atelier stores an AI agent's prompt,
+tools, model, output schema and middleware as data in your database instead of
+in your code. You can then edit a prompt in the browser, test it against saved
+inputs, have someone else review the change, publish it without a deploy, and
+roll it back in one step.
 
-`sagents_live_debugger` shows you what an agent is doing right now and keeps
-nothing. This is the other half — what an agent *is*, as data you can version,
-test, review, and ship.
+It runs agents built on [Sagents](https://hex.pm/packages/sagents) or
+[LangChain](https://hex.pm/packages/langchain). Tools you write stay ordinary
+Elixir modules in your application.
 
-> **Status: not published.** The definition format becomes a public API the
-> moment it is, so it should survive real use before anyone else builds on it.
+> **Status: pre-release.** Atelier is not on Hex yet, and the definition format
+> may still change before the first release. Install it from git (see
+> [Installation](#installation)).
 
-## What you get
+## What it does
 
-An agent's prompt, tools, model, output schema, and middleware become rows
-rather than code. From there:
+Most agent code hardcodes the prompt. Changing a single sentence then means a
+pull request, a deploy and no easy way to tell whether the new prompt is better.
+Atelier turns the agent into a record with a lifecycle:
 
-- a **draft** you can edit and run against saved inputs, without touching what
-  is live
-- a **regression library** whose cases outlive the version they were written
-  against
-- a **change request** somebody other than the author approves — the only route
-  to production
-- **rollback** that needs no approval, because requiring quorum to undo a bad
-  publish makes the outage longer
-- **transfer between environments**, where the strongest thing a transfer can do
-  is create a draft
+1. **Draft.** Edit a copy of the live definition. Run it against saved inputs
+   without touching what is in production.
+2. **Test.** Keep a regression library of *fixtures* (saved inputs) and *test
+   cases* (fixtures plus assertions about the answer). The cases outlive the
+   version they were written against.
+3. **Review.** Open a *change request*. Someone other than the author approves
+   it. This is the only way a change reaches production.
+4. **Publish.** The new version goes live on every node without a deploy.
+5. **Roll back.** Restoring the previous version needs no approval, because
+   requiring a quorum to undo a bad publish only makes the outage longer.
 
-## Install
+Around that lifecycle:
 
-Six packages, and you take the ones you use:
+- **A builder UI.** LiveView screens for the agent list, the draft editor, diffs,
+  change requests, the test suite, runs and traces, mounted inside your own
+  router.
+- **Compositions.** Several agents versioned and reviewed as one unit: chains,
+  graphs, routers and parallel judges, with shared state, approval gates and
+  repair. See [docs/compositions.md](docs/compositions.md).
+- **Traces.** Capture what an agent did in production, filter it by your own
+  fields (a conversation, a job), and turn any captured turn into a fixture.
+- **Moving between environments.** A *bundle* is one JSON file that serves as
+  the backup, the restore, the seed and what a transfer moves. An imported
+  change always arrives as a draft, never as a publish.
+- **Remote runners.** Run agents in a sandbox with no database access (a Fly
+  sprite, a VM, a CI box), with everything they record landing in your database.
+- **An assistant.** An **Ask** button on every screen. It reads the page and
+  edits on the person's behalf, and it is itself an Atelier agent you can
+  edit and publish.
+
+### What it looks like
+
+These screenshots come from the
+[`hello_agent`](https://github.com/rlchandler/atelier_examples/tree/main/hello_agent)
+and [`story_driver`](https://github.com/rlchandler/atelier_examples/tree/main/story_driver)
+example apps.
+
+**An agent and its live version.** The prompt, model, tools and context
+variables all come from the database.
+
+![The hello agent's page in the builder, showing its live version, model, tools and system prompt](docs/images/agent.png)
+
+**Editing a draft.** Changes stay in the draft until a change request publishes
+them. The sidebar shows what has changed from the live version.
+
+![The draft editor with an edited system prompt](docs/images/draft.png)
+
+**Reviewing a change request.** The reviewer sees the diff, what the change
+reaches and the test evidence before approving.
+
+![A change request showing a two-line prompt diff and its evidence](docs/images/change-request.png)
+
+**A captured trace.** Every turn, tool call and token count from a production
+run. Any turn can become a test fixture.
+
+![A trace of the hello agent calling the clock tool, with Create fixture buttons on each turn](docs/images/trace.png)
+
+**A composition.** Two agents versioned as one, each pinned to an agent version,
+with an approval gate before the second.
+
+![The story composition: an outline node and a write node with an approval gate](docs/images/composition.png)
+
+### What it will not do
+
+- **Run tools authored in a web form.** A tool's contract (name, description,
+  input schema) is data you can edit. Its behaviour stays Elixir in your
+  application, reviewed as code. Arbitrary tool code written in a browser would
+  be remote code execution with a nicer UI.
+- **Let a definition choose where the money goes.** A definition names its
+  provider as a string. Only your config turns that string into credentials,
+  and a name that is not in your config resolves to nothing.
+- **Publish anything without a person.** There is no direct publish path.
+  Break-glass exists for incidents and is permanently recorded.
+- **Consume MCP servers.** Atelier *serves* your tool catalog as MCP, but it will
+  not import someone else's tools behind your publish gate.
+
+### The packages
+
+Atelier is six packages, each in its own repository. Take the ones you use.
+
+| Package | What it is | You need it when |
+|---|---|---|
+| [`atelier`](https://github.com/rlchandler/atelier) | The control plane: definitions, versions, review, publish, traces, bundles, migrations | always |
+| [`atelier_web`](https://github.com/rlchandler/atelier_web) | The builder's LiveView screens, and the API remote runners call | people edit agents in a browser, or you run agents remotely |
+| [`atelier_sagents`](https://github.com/rlchandler/atelier_sagents) | Runtime adapter for Sagents | your agents are Sagents agents |
+| [`atelier_langchain`](https://github.com/rlchandler/atelier_langchain) | Runtime adapter for LangChain | you run LangChain chains directly |
+| [`atelier_runner`](https://github.com/rlchandler/atelier_runner) | The run path, with no database | comes with `atelier`; on its own, in a sandbox |
+| [`atelier_spec`](https://github.com/rlchandler/atelier_spec) | What a definition *is*: values, patterns, the wire format | comes with the others; for writing a new adapter |
+
+Dependencies point one way: `atelier_spec` ← `atelier_runner` ← `atelier` ←
+`atelier_web`, with the adapters built on `atelier_runner`.
+
+## Installation
+
+### Requirements
+
+- Elixir 1.15 or later (CI runs Elixir 1.19 on OTP 28)
+- An Ecto repo on **Postgres** or **SQLite** (SQLite needs a few settings; see
+  [docs/sqlite.md](docs/sqlite.md))
+- `Phoenix.PubSub`
+- For the builder screens: Phoenix 1.7+ and Phoenix LiveView 1.0+
+- To run agents: Sagents or LangChain, and credentials for a model provider
+
+### Add the dependencies
+
+Until the first release, take the packages from git:
 
 ```elixir
+# mix.exs
 def deps do
   [
-    # The control plane: definitions, versions, review, publish, the engine.
-    # No Phoenix and no agent framework — it brings `atelier_spec` with it.
-    {:atelier, "~> 0.1"},
-
-    # The builder's screens, mounted into your own router.
-    {:atelier_web, "~> 0.1"},
-
-    # A runtime adapter. One per agent framework — take the one you run.
-    {:atelier_sagents, "~> 0.1"},
-    {:atelier_langchain, "~> 0.1"}
+    {:atelier, github: "rlchandler/atelier"},
+    # optional: the builder's screens
+    {:atelier_web, github: "rlchandler/atelier_web"},
+    # one runtime adapter: the one for the framework you run
+    {:atelier_sagents, github: "rlchandler/atelier_sagents"}
+    # or {:atelier_langchain, github: "rlchandler/atelier_langchain"}
   ]
 end
 ```
 
-A host that only stores and reviews definitions takes the first. One that runs
-them takes an adapter: `atelier_sagents` for a [Sagents](https://hex.pm/packages/sagents)
-agent, `atelier_langchain` to run a [LangChain](https://hex.pm/packages/langchain)
-chain directly. One that wants people editing prompts in a browser takes the
-builder. `atelier_spec` is what an adapter depends on and what a definition *is*:
-values, patterns, the wire format, and the ports — no database.
-`atelier_runner` is the part that runs agents — it arrives with `atelier`, and
-on its own it runs agents in a sandbox that cannot reach your database, through
-a runner API your app serves (see "Running agents somewhere else" below).
+Each package brings the ones it depends on. Once published, these become
+`{:atelier, "~> 0.1"}` and so on.
 
-Six packages and six repositories, one each:
-[atelier](https://github.com/rlchandler/atelier),
-[atelier_spec](https://github.com/rlchandler/atelier_spec),
-[atelier_runner](https://github.com/rlchandler/atelier_runner),
-[atelier_web](https://github.com/rlchandler/atelier_web),
-[atelier_sagents](https://github.com/rlchandler/atelier_sagents),
-[atelier_langchain](https://github.com/rlchandler/atelier_langchain). Until the
-first release they are not on Hex, so take them from git — the version
-requirements above are what the deps become once they are published:
+### 1. Configure it
 
-```elixir
-{:atelier, github: "rlchandler/atelier"}
-```
-
-Which adapter you run is `config :atelier, runtime:`, and the library never names
-one. Writing a third is `Atelier.Runtime` plus
-`Atelier.Test.RuntimeConformance`, the suite both shipped adapters pass.
-
-Five steps, and then you are done. Each is one line except the config block.
-
-**1. Configure it.** Your repo, your pubsub, the providers you reach, and the
-tools you wrote.
+Tell Atelier about your repo, your PubSub, the providers you use, your runtime
+adapter, and your tools:
 
 ```elixir
 # config/config.exs
@@ -96,29 +164,26 @@ config :atelier,
   tools: [MyApp.Tools.Weather]
 ```
 
-A tool is a module implementing `Atelier.Tool` — a name, the arguments it
-reads, what it returns, and `run/2`. Listing it is what registers it: the
-publish gate, the catalog, and the runtime all read that list. Middleware
-works the same way when you have your own (`middleware: [Audit: MyApp.Audit]`);
-the framework's own middleware is registered already.
+Credentials are read when they are used, not when config loads. Every other
+option has a default; see the [configuration reference](#configuration).
 
-**2. Add it to your supervision tree**, after the repo and the pubsub — it
-starts the subscriber that drops a cached definition when another node
-publishes one.
+### 2. Add it to your supervision tree
+
+After the repo and PubSub. It drops cached definitions when another node
+publishes.
 
 ```elixir
 # lib/my_app/application.ex
-children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier]
+children = [MyApp.Repo, {Phoenix.PubSub, name: MyApp.PubSub}, Atelier, MyAppWeb.Endpoint]
 ```
 
-**3. Migrate.** Versioned rather than one big schema, so upgrading the package
-gives you a migration to run rather than a diff to reconstruct. Your Repo can be
-**Postgres or SQLite**. On SQLite it needs `default_transaction_mode: :immediate`
-and a few recommended settings, all in `docs/sqlite.md`; Atelier checks them at
-boot.
+### 3. Run the migrations
+
+Atelier's schema is versioned, so upgrading the package gives you one more
+migration to run, not a diff to reconstruct.
 
 ```elixir
-# priv/repo/migrations/..._add_atelier.exs
+# priv/repo/migrations/20260101000000_add_atelier.exs
 defmodule MyApp.Repo.Migrations.AddAtelier do
   use Ecto.Migration
 
@@ -127,10 +192,15 @@ defmodule MyApp.Repo.Migrations.AddAtelier do
 end
 ```
 
-**4. Mount the screens.** They expand inside your router rather than behind a
-`forward`, so your pipelines apply and LiveView connects the way it does
-everywhere else. Authentication is yours: the library has no idea who a user is
-and should not pretend to.
+On SQLite your repo needs `default_transaction_mode: :immediate`. Atelier checks
+the settings it needs at boot. See [docs/sqlite.md](docs/sqlite.md).
+
+### 4. Mount the builder (optional, needs `atelier_web`)
+
+The screens expand inside your router rather than behind a `forward`, so your
+pipelines and authentication apply. Atelier never authenticates anyone. Your
+pipeline puts an `Atelier.Actor` in `conn.assigns.atelier_actor`, saying who the
+person is and what they may do (view, draft, execute, approve, publish).
 
 ```elixir
 # lib/my_app_web/router.ex
@@ -139,40 +209,36 @@ defmodule MyAppWeb.Router do
   use Atelier.Router
 
   scope "/" do
-    pipe_through [:browser, :require_admin]
-    atelier "/agents", on_mount: [MyAppWeb.RequireAdmin]
+    pipe_through [:browser, :require_admin, MyAppWeb.Plugs.AtelierActor]
+    atelier "/agents"
   end
 end
 ```
 
-**5. Write your tools.** One module per tool, implementing `Atelier.Tool`,
-listed in config. That is the only behaviour an ordinary host writes.
+```elixir
+# lib/my_app_web/plugs/atelier_actor.ex
+defmodule MyAppWeb.Plugs.AtelierActor do
+  @behaviour Plug
 
-Everything else has a shipped default or is optional. These are the names you
-meet when the default does not fit, because `@behaviour` names a module and
-hiding it would hide the compiler's "function required by behaviour X is not
-implemented" message — one of the most useful things you get.
+  def init(opts), do: opts
 
-| Behaviour | When you would implement it |
-|---|---|
-| `Atelier.Tool` | **always** — one per tool |
-| `Atelier.Runtime` | never, usually: `Atelier.Runtime.Sagents` ships. Whether a node may spend is `config :atelier, spend:`, not a runtime of your own |
-| `Atelier.Tools.Registry` | tools discovered some way other than a list of modules |
-| `Atelier.Middleware.Registry` | middleware discovered some way other than `config :atelier, middleware:` |
-| `Atelier.Context.Registry` | *optional* — which context variables each agent's call site supplies, so publishing refuses a prompt that asks for one it cannot get |
-| `Atelier.Engine.Host` | *optional* — what you add *inside* a composition's node: context, agent options, checks, node events |
-| `Atelier.Engine.Driver` | *optional* — the loop *between* nodes: `use` it and implement the decisions, not the loop |
-| `Atelier.Files` | *optional* — which tools write files and where they may be read back, so a trace or run can show the file in a modal |
+  def call(conn, _opts) do
+    user = conn.assigns.current_user
 
-The smallest working host is
-[`hello_agent`](https://github.com/rlchandler/atelier_examples/tree/main/hello_agent)
-in `atelier_examples`: one agent, one tool,
-and the builder's screens on a port.
+    actor =
+      Atelier.Actor.new(user.id,
+        name: user.name,
+        permissions: Atelier.Actor.permissions()
+      )
 
-The builder's pages load **your** LiveView client bundle — the client has to
-match your `phoenix_live_view` version, so vendoring a copy here would skew the
-first time you upgraded. It defaults to `/assets/js/app.js`, and configuring your
-endpoint lets it resolve the digested path in production:
+    Plug.Conn.assign(conn, :atelier_actor, actor)
+  end
+end
+```
+
+The builder loads **your** LiveView client bundle, so the client always matches
+your `phoenix_live_view` version. Point it at the bundle, and give it your
+endpoint so it resolves the digested path in production:
 
 ```elixir
 config :atelier,
@@ -180,55 +246,159 @@ config :atelier,
   live_socket_js: "/assets/js/app.js"
 ```
 
-Without `endpoint` the raw path is used, which works but means browsers may cache
-a stale bundle across a deploy.
+### 5. Write your tools
 
-## Using it
+A tool is a module implementing `Atelier.Tool`, listed under `tools:` in config.
+For most hosts it is the only behaviour they write. See
+[Defining a tool](#defining-a-tool) below.
 
-**`Atelier` is the API.** Everything an application does goes through that
-one module, named for what you are trying to do rather than how the library
-stores it:
+## Usage
+
+### Start from an example
+
+The [atelier_examples](https://github.com/rlchandler/atelier_examples)
+repository has complete, tested host applications. Each is its own Mix project:
+
+| Example | What it shows |
+|---|---|
+| [`hello_agent`](https://github.com/rlchandler/atelier_examples/tree/main/hello_agent) | **Start here.** The smallest host: one agent, one tool, and the builder at `/atelier` |
+| [`story_by_hand`](https://github.com/rlchandler/atelier_examples/tree/main/story_by_hand) | A two-agent composition with an approval gate, driven by your own loop |
+| [`story_driver`](https://github.com/rlchandler/atelier_examples/tree/main/story_driver) | The same composition, with the loop handed to `Atelier.Engine.Driver` |
+| [`hello_runner`](https://github.com/rlchandler/atelier_examples/tree/main/hello_runner) | `hello_agent`'s agent run from a project with no database |
+
+The snippets below come from `hello_agent`.
+
+### Defining a tool
+
+The tool's *contract* (the name and schema the model sees) is data in
+Atelier's catalog. Its *code* is a module in your app. `inputs/0` and
+`output/0` say what the code reads and returns, and Atelier checks them against
+the contract before it publishes.
 
 ```elixir
-# bring agents in from a migration, so they can be edited without a deploy —
-# the one supported way into a fresh database. Compositions travel in the same
-# bundle, and arrive with it.
-Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))
+defmodule HelloAgent.Tools.Clock do
+  @behaviour Atelier.Tool
 
-# build the agent your runtime would run, and get it back instead of running
-# it: the live definition, resolved through the cache, its prompt's variables
-# filled from `context:`, its tools bound to the modules you listed
-{:ok, agent} = Atelier.build_agent("conversation",
-  agent_id: conversation_id, context: %{"customer" => name})
+  @impl true
+  def name, do: "clock"
 
-# the definition itself, when you want to look at it — cache, then database,
-# then this node's last-known copy. Raises if none of them can answer.
-Atelier.definition("conversation")
+  @impl true
+  def inputs, do: []
 
-# the review path: nothing reaches production any other way
+  @impl true
+  def output, do: %{"type" => "string", "description" => "The current UTC time, ISO 8601."}
+
+  @impl true
+  def run(_args, _context) do
+    {:ok, DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()}
+  end
+end
+```
+
+### Bringing agents into the database
+
+Import your first agents in a migration, so that every database starts out
+identical. From then on the database is the source of truth: edits happen in
+the builder and go through review.
+
+```elixir
+defmodule HelloAgent.Repo.Migrations.ImportHello do
+  use Ecto.Migration
+
+  def up do
+    Atelier.Migration.import_tools([
+      %{
+        name: "clock",
+        description: "The current time, in UTC.",
+        input_schema: %{"type" => "object", "properties" => %{}},
+        output: %{"type" => "string", "description" => "The current UTC time, ISO 8601."},
+        side_effect_free: true
+      }
+    ])
+
+    Atelier.Migration.import_definitions([
+      %{
+        agent_key: "hello",
+        name: "Hello",
+        system_prompt: """
+        You are a cheerful greeter. The person you are talking to is called {{name}}.
+        Greet them by name, then tell them the current time using the clock tool.
+        """,
+        context_variables: [%{name: "name", required: true, description: "Who to greet."}],
+        tools: ["clock"],
+        model: %{"provider" => "anthropic", "model" => "claude-haiku-5-5"}
+      }
+    ])
+  end
+
+  def down do
+    Atelier.Migration.remove_definitions(["hello"])
+    Atelier.Migration.remove_tools(["clock"])
+  end
+end
+```
+
+You can also import a whole bundle exported from another environment:
+`Atelier.import_bundle(File.read!("priv/repo/seeds/agents.json"))`.
+
+### Building and running an agent
+
+`Atelier.build_agent/2` resolves the live version (from cache, then the
+database), fills the prompt's variables from `context:`, binds each tool name to
+your module, and returns the agent your framework runs. Running it stays in your
+code.
+
+```elixir
+{:ok, agent} =
+  Atelier.build_agent("hello",
+    agent_id: conversation_id,
+    context: %{"name" => "Ada"},
+    # stream tokens and tool calls as they happen; see Atelier.Stream.subscribe/1
+    stream: conversation_id
+  )
+
+state = Sagents.State.new!(%{messages: [LangChain.Message.new_user!("Hi!")]})
+
+Sagents.Agent.execute(agent, state,
+  callbacks: Sagents.Middleware.collect_callbacks(agent.middleware)
+)
+```
+
+`hello_agent`'s `lib/hello_agent.ex` shows the whole loop, including handling
+each result `execute/3` can return and closing the stream.
+
+`Atelier.definition("hello")` returns the definition itself when you only want to
+look at it.
+
+### Changing an agent
+
+Everything an application does goes through the `Atelier` module. The review
+path from code:
+
+```elixir
 {:ok, draft} = Atelier.open_draft(agent, actor)
-{:ok, _} = Atelier.save_draft(draft, Atelier.put_prompt(definition, new), actor)
+{:ok, _} = Atelier.save_draft(draft, Atelier.put_prompt(definition, "Be terse."), actor)
 {:ok, cr} = Atelier.propose(agent, actor, %{title: "Be terse"})
-[] = Atelier.blockers(cr, reviewer)
+
+[] = Atelier.blockers(cr, reviewer)   # what still stands in the way
 {:ok, cr} = Atelier.approve(cr, reviewer)
 {:ok, _} = Atelier.publish(cr, reviewer)
 ```
 
-`h Atelier` is the tour; the moduledoc groups every function by what it is
-for. The other names you will ever write are the behaviours above, the three
-structs you pattern-match — `Atelier.Definition`, `Atelier.Actor`, and
-`Atelier.Subject` — `Atelier.Router`, and `Atelier.Runtime.Sagents` in config.
+In the builder this is the draft editor, the diff and the change request screen.
+In IEx, `h Atelier` is the tour: the moduledoc groups every function by what it
+is for.
 
-Everything else in the package is internal. It is fully documented — run
-`mix docs.internal` if you are debugging the library — but naming it from your
-application couples you to something that will move, and a boundary test in this
-repo says so.
+The other names you will write are the behaviours below, the structs you
+pattern-match (`Atelier.Definition`, `Atelier.Actor`, `Atelier.Subject`),
+`Atelier.Router`, and your adapter in config. Everything else is internal, and a
+boundary test keeps it that way.
 
-## Testing
+### Testing your agents
 
-`Atelier.Test` carries what a test suite needs and application code should
-never have: a stub runtime that records instead of spending, draft and change
-request builders, `force_publish/2`, assertions.
+`Atelier.Test` carries what a test suite needs: a stub runtime that records
+calls instead of spending money, draft and change-request builders,
+`force_publish/2`, and assertions.
 
 ```elixir
 defmodule MyApp.AgentTest do
@@ -241,44 +411,36 @@ defmodule MyApp.AgentTest do
   end
 
   test "a terser prompt still names the tool" do
-    {_agent, cr} = propose("conversation", author(), &Atelier.put_prompt(&1, "Be terse."))
+    {_agent, cr} = propose("hello", author(), &Atelier.put_prompt(&1, "Be terse."))
     {:ok, _} = approve_and_publish(cr, reviewer())
 
-    assert Atelier.definition("conversation").system_prompt == "Be terse."
+    assert Atelier.definition("hello").system_prompt == "Be terse."
   end
 end
 ```
 
-It ships in the package and is loaded in every environment, the same way
-`Phoenix.ConnTest` and `Ecto.Adapters.SQL.Sandbox` are. Test-env-only is not
-something Mix can express within a single package — a dependency compiles under
-its own `MIX_ENV`, which is `:prod` whatever the parent is doing — so what keeps
-`force_publish/2` out of application code is a boundary test rather than the
-module's absence. That is the stronger of the two anyway: it fails the build
-with a file and a line.
+`use Atelier.Test.Suite` generates one ExUnit test per case in a committed
+bundle, so your agent suite runs in a fresh checkout with no database and no API
+keys, in the same CI step as everything else.
 
-`use Atelier.Test.Suite` generates one ExUnit test per case in a bundle, read
-from the committed file rather than the database, so your agent suite runs in a
-fresh checkout with no database and no API keys — in the same CI step, with the
-same output, as everything else. A bundle is frozen, so it checks the cases that
-were frozen, not every case the database now holds.
+### Fixtures, test cases and runs
 
-### Fixtures, test cases, runs
+One vocabulary covers an agent, a tool or a composition (an `Atelier.Subject`):
 
-One vocabulary, for an agent, a tool, or a composition — the `Atelier.Subject`:
-
-- a **fixture** is a saved input: messages and context for an agent or a
-  composition, arguments for a tool
-- a **test case** is a fixture plus what has to be true of the answer, as
-  assertions, and records how much of the agent it runs (`replay`, `stubbed`,
-  `integration`)
-- a **run** is what happened when a fixture or a case was run against a
-  target — a draft, a version, the unsaved working copy, a tool's contract, a
-  composition version
+- a **fixture** is a saved input
+- a **test case** is a fixture plus assertions, and a class saying how much of
+  the agent it runs (`replay`, `stubbed`, `integration`)
+- a **run** is what happened when a fixture or case ran against a draft, a
+  version or a composition
 
 ```elixir
 subject = Atelier.Subject.agent(agent)
-{:ok, fixture} = Atelier.create_fixture(subject, %{name: "asks about deploys", input: %{"messages" => [...]}})
+
+{:ok, fixture} =
+  Atelier.create_fixture(subject, %{
+    name: "asks about deploys",
+    input: %{"messages" => [%{"role" => "user", "content" => "How do I roll back?"}]}
+  }, actor)
 
 {:ok, _case} =
   Atelier.create_test_case(subject, %{
@@ -286,32 +448,30 @@ subject = Atelier.Subject.agent(agent)
     fixture_id: fixture.id,
     test_class: "stubbed",
     assertions: [%{"tier" => "textual", "kind" => "contains", "config" => %{"text" => "rollback"}}]
-  })
+  }, actor)
 
-# the suite, or a selection — a selection is a partial run and never publish evidence
 {:ok, test_run} = Atelier.run_suite(subject, definition)
-{:ok, partial} = Atelier.run_suite(subject, definition, case_ids: [id])
+```
 
-# a composition, through the engine production drives; a host adds context and
-# checks via Atelier.Engine.Host, and drives it with Atelier.Engine.Driver
+### Compositions
+
+A composition runs several agents as one versioned unit. Each node reads and
+writes shared state, gates pause for a person, and failed checks can repair in
+place or rewind upstream.
+
+```elixir
 {:ok, run} = Atelier.run_composition(version, input, mode: :stubbed)
 ```
 
-The same three screens serve every subject in the UI, and a run dialog opens
-from the draft editor, an agent's page, a version, a tool, or a composition
-without leaving it.
+Add context and checks inside a node with `Atelier.Engine.Host`. Hand the loop
+between nodes to `Atelier.Engine.Driver`. [docs/compositions.md](docs/compositions.md)
+covers patterns, state, gates, repair and the review path.
+`story_by_hand` and `story_driver` in the examples show both ways to drive one.
 
-Compositions have more to them than one line can carry — patterns, shared
-state, gates, verification and repair, and the review path an arrangement takes
-to production. [docs/compositions.md](docs/compositions.md) is the whole of
-it.
+### Traces
 
-## Traces
-
-Capture is the library's too. Declare the fields a trace should carry from
-your application — a conversation, a run, a job — name the shipped middleware
-in your registry, and a trace appears under its agent as soon as the switch is
-on:
+Declare the fields a trace should carry from your application, turn capture on,
+and each agent run is recorded under its agent and version:
 
 ```elixir
 config :atelier,
@@ -319,188 +479,210 @@ config :atelier,
     conversation_id: [type: :binary_id, label: "Conversation", filter: true, index: true],
     oban_job_id: [type: :integer, column_type: :bigint, label: "Job", filter: true]
   ],
-  correlation_links: MyApp.CorrelationLinks,   # Atelier.Correlation.Links: where a value leads
-  files: MyApp.AgentFiles,                     # Atelier.Files: the files tool calls wrote, read back
-  capture: false, sample_rate: 1.0, redact: true, retention_days: 7
+  capture: false,
+  sample_rate: 1.0,
+  redact: true,
+  retention_days: 7
+```
 
-# what only the process knows — set by your job runner, read by every trace inside it
+```elixir
+# what only the process knows, set by your job runner
 Atelier.Correlation.Ambient.put(oban_job_id: job.id)
 
-Atelier.set_observability(:capture, true)      # cluster-wide, until the next restart
-Atelier.traces(agent_key: "conversation", filter: [conversation_id: id])
+Atelier.set_observability(:capture, true)   # cluster-wide, until the next restart
+Atelier.traces(agent_key: "hello", filter: [conversation_id: id])
+
+# turn a bad production answer into a fixture, with what production said as its baseline
+{:ok, fixture} = Atelier.fixture_from_trace(trace, event, actor)
 ```
 
-The columns for your declared fields are generated by the library's migration;
-`Atelier.correlation_diff/0` names any you declared afterwards. A trace records
-the agent key and version it was built from, so *what did v7 do in production*
-is a filter rather than a reconstruction.
+The library's migration generates the columns for your declared fields.
+`Atelier.correlation_diff/0` names any you declared afterwards. Implement
+`Atelier.Correlation.Links` to make a correlation value link somewhere in your
+app, and `Atelier.Files` to show the files a tool wrote.
 
-Every captured turn can become a **fixture** on its agent, with what
-production answered recorded as a `baseline` run against it; the draft
-editor opens on that fixture, and each run of the edited prompt reads
-against the baseline on the runs screen. That is the whole loop from "this
-went wrong in production" to "here is the prompt that fixes it", and it goes
-through a change request like any other edit.
+### The assistant
+
+Every builder screen has an **Ask** button backed by an agent that reads the
+page and edits on the person's behalf. It acts as the signed-in person, it
+cannot approve, publish or delete, and its edits land unsaved in the form. It is
+itself an Atelier agent (`atelier:assistant`), so its prompt is yours to edit.
 
 ```elixir
-{:ok, fixture} = Atelier.fixture_from_trace(trace, event)
-[baseline] = Atelier.runs(agent.id, fixture_id: fixture.id)   # target "captured"
+config :atelier, assistant: [provider: "anthropic", model: "claude-sonnet-5-5"]
 ```
 
-## The assistant
+The model is read when the migration runs. Implement
+`Atelier.Assistant.Surface` to give one of your own screens the assistant.
 
-Every screen has an **Ask** button. Behind it is an agent that reads what is
-on the page and edits it on the person's behalf: a terser prompt on the
-working copy, a fixture written from a sentence, assertions from "it must
-mention the rollback command", a prompt fix proposed from a bad run. Its
-edits land where the person's would — in the form, unsaved — and it acts as
-the signed-in person with their permissions. It cannot approve, publish, or
-delete, and it is itself an Atelier agent (`atelier:assistant`): the library's
-own migration writes it into your database, and from then on its prompt is
-yours to edit, test, and publish like any other.
+### Running agents somewhere else
 
-```elixir
-config :atelier, assistant: [provider: "anthropic", model: "claude-sonnet-5"]
-```
-
-The model is read at migration time, so an environment pointed at another
-provider gets that provider.
-
-A screen of your own gets the assistant by implementing
-`Atelier.Assistant.Surface` — what it can read there, what it may do — and
-attaching it in the LiveView; the panel, the streaming, and the spend gate
-are the library's. Each turn runs through your `Atelier.Runtime`, so the
-switch that gates every builder run gates this one, and with capture on the
-turn is a trace under `atelier:assistant`.
-
-## What this package will not do
-
-**Run tools you author in a web form.** Contracts — name, description, input
-schema — are data and editable here. Behaviour stays Elixir in your application,
-reviewed as code. Arbitrary tool behaviour authored through a browser is remote
-code execution with a nicer UI, and there is no mechanism for it.
-
-**Let a definition choose where the money goes.** A definition names a provider
-as a *string* — it is a row somebody edited in a browser, restored from a
-backup, or pushed from another environment. `providers:` is what turns that
-string into something that can spend, and it lives in config, which no
-definition can reach. A name that is not in the table resolves to nothing
-rather than to an atom minted from a stored value, and the credential is read
-at the moment it is used rather than held.
-
-**Publish anything without a person.** There is no direct publish path, and one
-added "to be gated later" never gets gated. Break-glass exists for incidents and
-is permanently recorded.
-
-**Consume MCP servers.** It *serves* your tool catalog as MCP. It will not import
-someone else's tools: that is remote execution you do not control, behind a
-publish gate that then depends on a third party being up.
-
-## Configuration
-
-| Key | Default | What it does |
-|---|---|---|
-| `repo` | — | your `Ecto.Repo` (required): Postgres, or SQLite through `ecto_sqlite3` (`docs/sqlite.md`) |
-| `providers` | `[]` | how to reach each provider: module, credential, endpoint |
-| `runtime` | — | your `Atelier.Runtime` (required to run anything; `Atelier.Runtime.Sagents` ships) |
-| `tools` | `[]` | the modules implementing `Atelier.Tool` |
-| `middleware` | `[]` | your own middleware, by name: `[Audit: MyApp.Audit]` or `[Audit: [module: ..., description: ..., options: [...]]]` |
-| `tool_registry` | shipped | your `Atelier.Tools.Registry`, if a list of modules does not describe your tools |
-| `middleware_registry` | shipped | your `Atelier.Middleware.Registry`, likewise |
-| `context_registry` | `nil` | your `Atelier.Context.Registry` |
-| `spend` | `true` | whether this node may call a provider for a builder run or an assistant turn: a boolean, a zero-arity function, or an MFA. A host's own `trusted: true` runs are not asked |
-| `pubsub` | — | your `Phoenix.PubSub` (required) |
-| `correlation` | `[]` | declared trace correlation fields |
-| `correlation_links` | `nil` | your `Atelier.Correlation.Links`: where a correlation value leads |
-| `files` | `nil` | your `Atelier.Files`: which tool calls wrote files, and reading them back for the "View file" modal |
-| `capture` | `false` | whether traces are recorded at all |
-| `sample_rate` | `1.0` | the fraction of traces kept, decided once per trace |
-| `redact` | `true` | mark secret-looking values in captured payloads |
-| `retention_days` | `7` | how long `Atelier.prune_traces/1` keeps a trace |
-| `only_kinds`, `only_correlation` | `nil` | capture allowlists, for debugging one thing in production |
-| `collector_high_water` | `5000` | buffered events before the collector sheds, counting what it dropped |
-| `assistant` | `[]` | the assistant's model, `[provider:, model:]`; unset means the Ask panel cannot run |
-| `quarantine_flips` | `3` | flip-flops before a flaky case is demoted |
-| `quarantine_max_age_days` | `30` | how long a case may sit quarantined |
-| `cassette_cadence` | `:weekly` | how often recordings refresh |
-| `budget_cap` | `nil` | cost ceiling per suite run; unset measures instead of guessing |
-| `transfer_key` | `nil` | this environment's inbound transfer key; unset means the API does not exist |
-| `secret_key` | `nil` | encrypts peer API keys at rest |
-| `store` | `Atelier.Store.Ecto` | where the run path reads and writes: your database, or `{Atelier.Store.HTTP, base_url: ..., key: ...}` from a sandbox |
-| `runner_keys` | `[]` | named keys the runner API accepts; unset means the API does not exist |
-| `runner_key_verifier` | `nil` | your `Atelier.RunnerKeys.Verifier`, for runner tokens you issue yourself, such as one per sandboxed run |
-| `blobs` | `Atelier.Blobs.Database` | where the bytes of files a runner uploads are kept |
-| `max_file_bytes` | `10_000_000` | the largest file a runner may upload |
-| `definition_ttl` | `30_000` | with a remote store, how long a resolved definition is served before it is read again (ms) |
-| `sync_interval` | `definition_ttl` | with a remote store, how often the observability switches are copied (ms) |
-| `stream_socket` | `nil` | in a sandbox: the host's runner socket, to stream over a channel (needs `slipstream`) |
-| `stream_fallback` | `true` | send a stream batch over the runner API when the channel cannot take it |
-| `stream_buffer` | `2000` | stream events a runner holds while it cannot send, before shedding deltas |
-| `stream_result_bytes` | `16384` | how much of a tool's result a `tool_result` stream event carries |
-| `stream_rate_limit` | `2000` | stream events a second the host accepts from one runner connection |
-
-Every threshold is configuration rather than a constant, because another
-consumer's traffic, costs, and tolerance for flakiness will not match ours —
-and a number hardcoded here is a number that makes the library wrong for them.
-
-## Running agents somewhere else
-
-An agent that has to run in a sandbox — a Fly sprite, a VM with its own disk —
-that cannot reach your database runs there with `atelier_runner` alone, and
-reads and writes through a runner API your app serves:
+An agent that must run in a sandbox with no database access runs there with
+`atelier_runner` and an adapter. It reads and writes through a runner API your
+app serves (from `atelier_web`):
 
 ```elixir
 # your app's router
 scope "/" do
   atelier_runner_api "/atelier/api/runner"
 end
+```
 
+```elixir
 # your app's config
 config :atelier, runner_keys: [build_pool: System.get_env("ATELIER_RUNNER_KEY")]
 ```
 
-A run can also **stream** what its agent is doing — tokens, tool calls,
-composition nodes — onto your PubSub as it happens, from your app or from a
-sandbox: pass `stream: "conv-123"` and `Atelier.Stream.subscribe("conv-123")`.
+Runs, traces, suite results and the files a sandboxed tool writes all land in
+your database. Runs can also stream tokens and tool calls to your PubSub with
+`Atelier.Stream.subscribe/1`. [docs/remote-runner.md](docs/remote-runner.md)
+is the guide, and `hello_runner` in the examples is the smallest one.
 
-The sandbox depends on `atelier_runner` and an adapter, configures
-`config :atelier_runner, store: {Atelier.Store.HTTP, base_url: ..., key: ...}`,
-and puts `Atelier.Runner` in its supervision tree. Runs, traces, suite results
-and the files its tools write land in your database, where the builder shows
-them. `docs/remote-runner.md` is the guide; `atelier_examples/hello_runner` is
-the smallest one.
+### Optional behaviours
 
-## Mix tasks
+Everything beyond tools has a shipped default. These are the behaviours you
+implement when a default does not fit:
 
-Each links to its own page: `Mix.Tasks.Atelier.Snapshot`,
-`Mix.Tasks.Atelier.Import`, `Mix.Tasks.Atelier.Test`,
-`Mix.Tasks.Atelier.Pull`, `Mix.Tasks.Atelier.Push`.
+| Behaviour | When you would implement it |
+|---|---|
+| `Atelier.Tool` | **always**, one per tool |
+| `Atelier.Runtime` | to support another agent framework. Both shipped adapters pass `Atelier.Test.RuntimeConformance` |
+| `Atelier.Tools.Registry` | tools discovered some way other than a list of modules |
+| `Atelier.Middleware.Registry` | middleware discovered some way other than `config :atelier, middleware:` |
+| `Atelier.Context.Registry` | to declare which context variables each call site supplies, so publishing refuses a prompt that asks for one it cannot get |
+| `Atelier.Engine.Host` | to add context, options, checks or events inside a composition node |
+| `Atelier.Engine.Driver` | to drive a composition's loop: `use` it and implement the decisions |
+| `Atelier.Files` | to show the files a tool wrote in a trace or run |
+
+### Mix tasks
 
 ```
 mix atelier.snapshot --out FILE     freeze this database as one bundle
 mix atelier.snapshot --agent KEY    one agent, with the contracts it names
 mix atelier.snapshot --composition K one composition, with the agents its nodes pin
 mix atelier.import FILE             read a bundle in; --on-conflict skip|draft
-                                    skip leaves a duplicate alone; draft opens
-                                    one for it, or updates the one already open
-mix atelier.test [--live]           every agent, tool, and composition suite
+mix atelier.test [--live]           every agent, tool and composition suite
 mix atelier.test --agent KEY        one subject; also --tool NAME, --composition KEY
 mix atelier.pull --from NAME        bring definitions from another environment
 mix atelier.push --to NAME          send one there, where it lands as a draft
 ```
 
-A bundle is the backup, the restore, the migration's initial import, and what
-a transfer moves — one artifact in one format. Neither `import` nor `pull`
-publishes: a change reaches production through a change request, however it
-arrived.
+Neither `import` nor `pull` publishes. A change reaches production through a
+change request, however it arrived.
 
-## The rule this package is built under
+### Configuration
 
-Nothing in `lib/` references a host application. It takes its repo, its model
-construction, and its correlation fields through configuration and behaviours,
-and it is compiled as a separate application so the compiler — not a convention —
-enforces it.
+| Key | Default | What it does |
+|---|---|---|
+| `repo` | (required) | your `Ecto.Repo`: Postgres, or SQLite through `ecto_sqlite3` ([docs/sqlite.md](docs/sqlite.md)) |
+| `pubsub` | (required) | your `Phoenix.PubSub` |
+| `runtime` | (required to run) | your adapter: `Atelier.Runtime.Sagents` or `Atelier.Runtime.LangChain` |
+| `providers` | `[]` | how to reach each provider: module, credential, endpoint |
+| `tools` | `[]` | the modules implementing `Atelier.Tool` |
+| `middleware` | `[]` | your own middleware, by name: `[Audit: MyApp.Audit]` |
+| `tool_registry` | shipped | your `Atelier.Tools.Registry` |
+| `middleware_registry` | shipped | your `Atelier.Middleware.Registry` |
+| `context_registry` | `nil` | your `Atelier.Context.Registry` |
+| `spend` | `true` | whether this node may call a provider for a builder run or assistant turn: a boolean, a zero-arity function, or an MFA |
+| `endpoint` | `nil` | your endpoint, to resolve the digested LiveView bundle path |
+| `live_socket_js` | `"/assets/js/app.js"` | the LiveView client bundle the builder loads |
+| `correlation` | `[]` | declared trace correlation fields |
+| `correlation_links` | `nil` | your `Atelier.Correlation.Links` |
+| `files` | `nil` | your `Atelier.Files` |
+| `capture` | `false` | whether traces are recorded |
+| `sample_rate` | `1.0` | the fraction of traces kept |
+| `redact` | `true` | mark secret-looking values in captured payloads |
+| `retention_days` | `7` | how long `Atelier.prune_traces/1` keeps a trace |
+| `only_kinds`, `only_correlation` | `nil` | capture allowlists, for debugging one thing in production |
+| `collector_high_water` | `5000` | buffered trace events before the collector sheds |
+| `assistant` | `[]` | the assistant's `[provider:, model:]`; unset disables the Ask panel |
+| `quarantine_flips` | `3` | flip-flops before a flaky test case is quarantined |
+| `quarantine_max_age_days` | `30` | how long a case may stay quarantined |
+| `cassette_cadence` | `:weekly` | how often recordings refresh |
+| `budget_cap` | `nil` | cost ceiling per suite run |
+| `transfer_key` | `nil` | this environment's inbound transfer key; unset disables the transfer API |
+| `secret_key` | `nil` | encrypts peer API keys at rest |
+| `store` | `Atelier.Store.Ecto` | where the run path reads and writes; `{Atelier.Store.HTTP, base_url: ..., key: ...}` in a sandbox |
+| `runner_keys` | `[]` | named keys the runner API accepts; unset disables the API |
+| `runner_key_verifier` | `nil` | verifies runner tokens you issue yourself |
+| `blobs` | `Atelier.Blobs.Database` | where uploaded file bytes are kept |
+| `max_file_bytes` | `10_000_000` | the largest file a runner may upload |
+| `definition_ttl` | `30_000` | with a remote store, how long a resolved definition is cached (ms) |
+| `sync_interval` | `definition_ttl` | with a remote store, how often observability switches are copied (ms) |
+| `stream_socket` | `nil` | in a sandbox: stream over the host's runner socket (needs `slipstream`) |
+| `stream_fallback` | `true` | send stream batches over the runner API when the socket cannot |
+| `stream_buffer` | `2000` | stream events held while a runner cannot send |
+| `stream_result_bytes` | `16384` | how much of a tool result a stream event carries |
+| `stream_rate_limit` | `2000` | stream events per second accepted from one runner |
+
+Every threshold is configuration, not a constant: your traffic, costs and
+tolerance for flakiness will not match anyone else's.
+
+## Contributing
+
+Contributions are welcome: bug reports, documentation fixes and pull requests.
+For anything larger than a small fix, please open an issue first so we can agree
+on the approach before you write the code.
+
+### Development setup
+
+The toolchain is pinned in `.tool-versions` (Elixir 1.19.2 on OTP 28.2). The
+suite needs Postgres. It connects as `PGUSER`/`PGPASSWORD`/`PGHOST`, falling
+back to your local user, or reads a gitignored `config/test_local.exs`.
+
+```bash
+git clone https://github.com/rlchandler/atelier.git
+cd atelier
+mix setup          # deps.get, and create the test database
+mix test
+ATELIER_DB=sqlite mix test   # the same suite on SQLite
+```
+
+### Working across packages
+
+By default each package pulls its Atelier siblings from git `main`, not from
+your local checkouts. If your change touches more than one package, clone the
+repositories side by side and set `ATELIER_DEPS=path`:
+
+```bash
+ls ..   # atelier  atelier_runner  atelier_spec  atelier_web  ...
+ATELIER_DEPS=path mix test
+```
+
+CI does the same. For each sibling it checks out the branch with the same name
+as yours if one exists, and `main` otherwise. A change spanning several
+repositories should therefore use the same branch name in each.
+
+### Before you open a pull request
+
+```bash
+mix precommit
+```
+
+That is what CI runs: compile with warnings as errors, drop unused deps from `mix.lock`,
+check formatting (run `mix format` to fix it), and run the tests. CI runs it on
+both Postgres and SQLite.
+
+Some rules the code is built under, enforced by tests:
+
+- **`Atelier` is the only public facade.** `Atelier.API` lists the modules a
+  host may name. Adding a public module means adding it there and to the doc
+  groups in `mix.exs`.
+- **Nothing in `lib/` references a host application.** Everything host-specific
+  arrives through config and behaviours.
+- **No direct publish path.** Production changes go through a change request.
+- **Thresholds are configuration**, never constants.
+- **This README is tested.** The config keys, modules, migration version and mix
+  tasks it names must exist.
+
+[docs/onboarding.md](docs/onboarding.md) is the module-by-module map of the
+internals, and `ATELIER_INTERNAL_DOCS=1 mix docs` builds docs that include them.
+`AUDIT.md` lists known open issues.
 
 ## License
 
-Apache-2.0, matching `sagents` and `sagents_live_debugger`.
+Atelier is licensed under the [Apache License, Version 2.0](LICENSE).
+
+Unless you explicitly state otherwise, any contribution you intentionally submit
+for inclusion in this work is licensed as above, without any additional terms or
+conditions.
