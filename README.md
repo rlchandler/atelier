@@ -264,6 +264,7 @@ repository has complete, tested host applications. Each is its own Mix project:
 | [`hello_agent`](https://github.com/rlchandler/atelier_examples/tree/main/hello_agent) | **Start here.** The smallest host: one agent, one tool, and the builder at `/atelier` |
 | [`story_by_hand`](https://github.com/rlchandler/atelier_examples/tree/main/story_by_hand) | A two-agent composition with an approval gate, driven by your own loop |
 | [`story_driver`](https://github.com/rlchandler/atelier_examples/tree/main/story_driver) | The same composition, with the loop handed to `Atelier.Engine.Driver` |
+| [`launch_graph`](https://github.com/rlchandler/atelier_examples/tree/main/launch_graph) | An eight-agent graph: fan-out, a conditional branch, a join, repair and an approval gate |
 | [`hello_runner`](https://github.com/rlchandler/atelier_examples/tree/main/hello_runner) | `hello_agent`'s agent run from a project with no database |
 
 The snippets below come from `hello_agent`.
