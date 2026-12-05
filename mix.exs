@@ -155,6 +155,8 @@ defmodule Atelier.MixProject do
       extras:
         ["README.md", "docs/compositions.md", "docs/trace-format-review.md", "CHANGELOG.md"] ++
           internal_extras(),
+      # The README's screenshots, at the same relative path as on GitHub.
+      assets: %{"docs/images" => "docs/images"},
       output: if(internal_docs?(), do: "doc/internal", else: "doc"),
       filter_modules: fn module, _metadata ->
         internal_docs?() or

@@ -118,7 +118,7 @@ Dependencies point one way: `atelier_spec` ← `atelier_runner` ← `atelier` �
 
 - Elixir 1.15 or later (CI runs Elixir 1.19 on OTP 28)
 - An Ecto repo on **Postgres** or **SQLite** (SQLite needs a few settings; see
-  [docs/sqlite.md](docs/sqlite.md))
+  [docs/sqlite.md](https://github.com/rlchandler/atelier/blob/main/docs/sqlite.md))
 - `Phoenix.PubSub`
 - For the builder screens: Phoenix 1.7+ and Phoenix LiveView 1.0+
 - To run agents: Sagents or LangChain, and credentials for a model provider
@@ -193,7 +193,7 @@ end
 ```
 
 On SQLite your repo needs `default_transaction_mode: :immediate`. Atelier checks
-the settings it needs at boot. See [docs/sqlite.md](docs/sqlite.md).
+the settings it needs at boot. See [docs/sqlite.md](https://github.com/rlchandler/atelier/blob/main/docs/sqlite.md).
 
 ### 4. Mount the builder (optional, needs `atelier_web`)
 
@@ -536,7 +536,7 @@ config :atelier, runner_keys: [build_pool: System.get_env("ATELIER_RUNNER_KEY")]
 
 Runs, traces, suite results and the files a sandboxed tool writes all land in
 your database. Runs can also stream tokens and tool calls to your PubSub with
-`Atelier.Stream.subscribe/1`. [docs/remote-runner.md](docs/remote-runner.md)
+`Atelier.Stream.subscribe/1`. [docs/remote-runner.md](https://github.com/rlchandler/atelier/blob/main/docs/remote-runner.md)
 is the guide, and `hello_runner` in the examples is the smallest one.
 
 ### Optional behaviours
@@ -575,7 +575,7 @@ change request, however it arrived.
 
 | Key | Default | What it does |
 |---|---|---|
-| `repo` | (required) | your `Ecto.Repo`: Postgres, or SQLite through `ecto_sqlite3` ([docs/sqlite.md](docs/sqlite.md)) |
+| `repo` | (required) | your `Ecto.Repo`: Postgres, or SQLite through `ecto_sqlite3` ([docs/sqlite.md](https://github.com/rlchandler/atelier/blob/main/docs/sqlite.md)) |
 | `pubsub` | (required) | your `Phoenix.PubSub` |
 | `runtime` | (required to run) | your adapter: `Atelier.Runtime.Sagents` or `Atelier.Runtime.LangChain` |
 | `providers` | `[]` | how to reach each provider: module, credential, endpoint |
@@ -676,13 +676,13 @@ Some rules the code is built under, enforced by tests:
 - **This README is tested.** The config keys, modules, migration version and mix
   tasks it names must exist.
 
-[docs/onboarding.md](docs/onboarding.md) is the module-by-module map of the
+[docs/onboarding.md](https://github.com/rlchandler/atelier/blob/main/docs/onboarding.md) is the module-by-module map of the
 internals, and `ATELIER_INTERNAL_DOCS=1 mix docs` builds docs that include them.
 `AUDIT.md` lists known open issues.
 
 ## License
 
-Atelier is licensed under the [Apache License, Version 2.0](LICENSE).
+Atelier is licensed under the [Apache License, Version 2.0](https://github.com/rlchandler/atelier/blob/main/LICENSE).
 
 Unless you explicitly state otherwise, any contribution you intentionally submit
 for inclusion in this work is licensed as above, without any additional terms or
